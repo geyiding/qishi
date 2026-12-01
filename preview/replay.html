@@ -73,12 +73,18 @@ function fillBox(path, b) {
     ctx.fillStyle = b.ic;
     ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, Math.max(0, Math.min(b.r, b.w / 2, b.h / 2))); ctx.fill();
   } else {
-    // 内阴影：先铺外色，再用模糊形状抠掉中间
-    ctx.fillStyle = b.oc; ctx.fill(path);
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.filter = `blur(${Math.max(0.5, b.f * sc / 2.2)}px)`;
-    ctx.fillStyle = 'rgba(0,0,0,1)';
-    ctx.beginPath(); ctx.roundRect(b.x + b.f / 2, b.y + b.f / 2, Math.max(1, b.w - b.f), Math.max(1, b.h - b.f), b.r); ctx.fill();
+    // 内阴影：在离屏画布上「外色 − 模糊内框」，再叠回主画布（不破坏底下已画的内容）
+    const off = fillBox.off || (fillBox.off = document.createElement('canvas'));
+    off.width = cv.width; off.height = cv.height;
+    const o = off.getContext('2d');
+    o.setTransform(ctx.getTransform());
+    o.fillStyle = b.oc; o.fill(path);
+    o.globalCompositeOperation = 'destination-out';
+    o.filter = `blur(${Math.max(0.5, b.f * sc / 2.2)}px)`;
+    o.fillStyle = 'rgba(0,0,0,1)';
+    o.beginPath(); o.roundRect(b.x + b.f / 2, b.y + b.f / 2, Math.max(1, b.w - b.f), Math.max(1, b.h - b.f), b.r); o.fill();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(off, 0, 0);
   }
   ctx.restore();
 }

@@ -1,10 +1,10 @@
 -- TableArt.lua
--- 牌桌渲染（伪 3D）：透视桌面 + 真 3D 旋转骰子 + 空中翻面的牌 + 旋转的硬币 + 落影 / 尘土 / 拖尾 / 配对光线。
+-- 牌桌渲染（纯俯视 + 伪 3D 物体）：铺满的桌面 + 真 3D 旋转骰子 + 空中翻面的牌 + 旋转的硬币 + 落影 / 尘土 / 拖尾 / 配对光线。
 -- 所有坐标都在「牌桌逻辑空间」（Tray.VIEW_W × Tray.VIEW_H）里，调用方先 nvgTranslate/nvgScale 到控件。
 --
 -- 立体感来源（给落地贴图的 AI 参考）：
---   1. 透视：远处缩小（f = 1/(1+y/520)），桌面画成梯形
---   2. 高度：物体离桌面越高 → 越往上、落影越大越淡、与本体分离
+--   1. 纯俯视相机：物体离桌面越高越大（f = CAM/(CAM-z)），出手时从屏幕下方外侧「飞进来」
+--   2. 高度：离桌面越高 → 落影越往右下偏、越大越淡、与本体分离
 --   3. 明暗：固定左上方光源，骰子三个可见面亮度不同；牌/币翻面时亮度随法线变化
 --   4. 每个面用仿射变换（nvgTransform）贴图，牌面文字/骰点跟着透视一起变形
 
@@ -19,8 +19,8 @@ local P = Tray.Project
 local abs, sqrt, sin, cos, min, max, floor, pi = math.abs, math.sqrt, math.sin, math.cos, math.min, math.max, math.floor, math.pi
 
 -- 视线方向（指向观察者）与光源方向（单位向量）
-local VX, VY, VZ = 0, -0.55, 0.835
-local LX, LY, LZ = -0.36, -0.46, 0.81
+local VX, VY, VZ = 0, 0, 1                -- 纯俯视：视线垂直桌面
+local LX, LY, LZ = -0.38, 0.38, 0.84      -- 光源在左上（世界 +y = 屏幕上方）
 
 -- 骰点布局（面内 [-1,1] 坐标）
 local PIPS = {
@@ -42,124 +42,59 @@ local function affine(nvg, cx, cy, ax, ay, bx, by)
 end
 
 ---------------------------------------------------------------------------
--- 桌子
+-- 桌子（纯俯视，铺满控件）
 ---------------------------------------------------------------------------
-local RIM_H = 20
-
 function TableArt.DrawTable(nvg, t)
-    local W, D = Tray.W, Tray.D
-    -- 桌框外沿（木）
-    local ax, ay = P(-16, -14, 0)
-    local bx, by = P(W + 16, -14, 0)
-    local cx2, cy2 = P(W + 16, D + 12, RIM_H)
-    local dx, dy = P(-16, D + 12, RIM_H)
-    nvgBeginPath(nvg)
-    nvgMoveTo(nvg, ax, ay); nvgLineTo(nvg, bx, by); nvgLineTo(nvg, cx2, cy2); nvgLineTo(nvg, dx, dy)
-    nvgClosePath(nvg)
-    nvgFillPaint(nvg, nvgLinearGradient(nvg, 0, dy, 0, ay, col(PAL.woodLight, 1, 0.85), col(PAL.woodLight, 1, 1.05)))
+    local VW, VH, R = Tray.VIEW_W, Tray.VIEW_H, Tray.RIM
+    -- 木框
+    nvgBeginPath(nvg); nvgRoundedRect(nvg, 0, 0, VW, VH, 12)
+    nvgFillPaint(nvg, nvgLinearGradient(nvg, 0, 0, 0, VH, col(PAL.woodLight), col(PAL.woodDark, 1, 1.1)))
     nvgFill(nvg)
-
     -- 毡布
-    local f1x, f1y = P(0, 0, 0)
-    local f2x, f2y = P(W, 0, 0)
-    local f3x, f3y = P(W, D, 0)
-    local f4x, f4y = P(0, D, 0)
-    nvgBeginPath(nvg)
-    nvgMoveTo(nvg, f1x, f1y); nvgLineTo(nvg, f2x, f2y); nvgLineTo(nvg, f3x, f3y); nvgLineTo(nvg, f4x, f4y)
-    nvgClosePath(nvg)
-    local mx, my = P(W / 2, D * 0.45, 0)
-    nvgFillPaint(nvg, nvgRadialGradient(nvg, mx, my, 20, 200, col(PAL.feltCenter, 1, 1.12), col(PAL.feltEdge)))
+    local fx, fy, fw, fh = R, R, VW - R * 2, VH - R * 2
+    nvgBeginPath(nvg); nvgRoundedRect(nvg, fx, fy, fw, fh, 6)
+    nvgFillPaint(nvg, nvgRadialGradient(nvg, VW / 2, VH / 2, fh * 0.2, fw * 0.62, col(PAL.feltCenter, 1, 1.12), col(PAL.feltEdge)))
     nvgFill(nvg)
-
-    -- 毡布纹理：极淡的菱形格（透视下自然收拢）
+    -- 毡布菱形暗纹
     nvgBeginPath(nvg)
-    for i = 0, 8 do
-        local x0 = i * W / 8
-        local sx1, sy1 = P(x0, 0, 0)
-        local sx2, sy2 = P(min(W, x0 + D * 0.6), min(D, (W - x0) / 0.6), 0)
-        nvgMoveTo(nvg, sx1, sy1); nvgLineTo(nvg, sx2, sy2)
-        local sx3, sy3 = P(max(0, x0 - D * 0.6), min(D, x0 / 0.6), 0)
-        nvgMoveTo(nvg, sx1, sy1); nvgLineTo(nvg, sx3, sy3)
+    local step = 30
+    for k = -math.ceil(fh / step), math.ceil(fw / step) do
+        local x0 = fx + k * step
+        nvgMoveTo(nvg, x0, fy); nvgLineTo(nvg, x0 + fh, fy + fh)
+        nvgMoveTo(nvg, x0 + fh, fy); nvgLineTo(nvg, x0, fy + fh)
     end
-    nvgStrokeColor(nvg, nvgRGBA(255, 255, 255, 10)); nvgStrokeWidth(nvg, 1); nvgStroke(nvg)
-
-    -- 四叶草水印（贴在桌面上，用仿射压扁）
-    do
-        local cx, cy, f = P(W / 2, D * 0.5, 0)
-        local _, cy2b = P(W / 2, D * 0.5 + 10, 0)
-        nvgSave(nvg)
-        affine(nvg, cx, cy, f, 0, 0, (cy - cy2b) / 10)
-        Art.Clover(nvg, 0, 0, 46, false, 0.9)
-        nvgRestore(nvg)
-    end
-
-    -- 远边 / 左右挡板内侧（立起来的木条，投下阴影）
-    local function wall(x1, y1, x2, y2, shade)
-        local p1x, p1y = P(x1, y1, 0)
-        local p2x, p2y = P(x2, y2, 0)
-        local p3x, p3y = P(x2, y2, RIM_H)
-        local p4x, p4y = P(x1, y1, RIM_H)
-        nvgBeginPath(nvg)
-        nvgMoveTo(nvg, p1x, p1y); nvgLineTo(nvg, p2x, p2y); nvgLineTo(nvg, p3x, p3y); nvgLineTo(nvg, p4x, p4y)
-        nvgClosePath(nvg)
-        nvgFillColor(nvg, col(PAL.woodDark, 1, shade)); nvgFill(nvg)
-        -- 顶边黄铜包边
-        nvgBeginPath(nvg); nvgMoveTo(nvg, p4x, p4y); nvgLineTo(nvg, p3x, p3y)
-        nvgStrokeColor(nvg, col(PAL.brass, 0.9)); nvgStrokeWidth(nvg, 1.6); nvgStroke(nvg)
-    end
-    wall(0, D, W, D, 1.15)
-    wall(0, 0, 0, D, 0.95)
-    wall(W, 0, W, D, 1.35)
-    -- 挡板在毡布上的接触阴影
-    local s1x, s1y = P(0, D, 0)
-    local s2x, s2y = P(W, D, 0)
-    local _, s3y = P(W, D - 26, 0)
-    nvgBeginPath(nvg)
-    nvgMoveTo(nvg, s1x, s1y); nvgLineTo(nvg, s2x, s2y); nvgLineTo(nvg, s2x, s3y); nvgLineTo(nvg, s1x, s3y)
-    nvgClosePath(nvg)
-    nvgFillPaint(nvg, nvgLinearGradient(nvg, 0, s1y, 0, s3y, nvgRGBA(0, 0, 0, 90), nvgRGBA(0, 0, 0, 0)))
+    nvgStrokeColor(nvg, nvgRGBA(255, 255, 255, 9)); nvgStrokeWidth(nvg, 1); nvgStroke(nvg)
+    -- 四叶草水印
+    Art.Clover(nvg, VW / 2, VH / 2 - 8, min(fw, fh) * 0.22, false, 0.9)
+    -- 挡板投在毡布上的内阴影（四周）
+    nvgBeginPath(nvg); nvgRoundedRect(nvg, fx, fy, fw, fh, 6)
+    nvgFillPaint(nvg, nvgBoxGradient(nvg, fx + 2, fy + 3, fw - 4, fh - 4, 8, 14, nvgRGBA(0, 0, 0, 0), nvgRGBA(0, 0, 0, 110)))
     nvgFill(nvg)
-
-    -- 黄铜角钉
-    for _, cp in ipairs(TableArt.CORNERS) do
-        local px, py, f = P(cp[1], cp[2], cp[3])
-        nvgBeginPath(nvg); nvgCircle(nvg, px, py, 4.5 * f); nvgFillColor(nvg, col(PAL.brassDark)); nvgFill(nvg)
-        nvgBeginPath(nvg); nvgCircle(nvg, px - 0.8, py - 0.8, 3 * f); nvgFillColor(nvg, col(PAL.brass)); nvgFill(nvg)
+    -- 黄铜包边 + 角钉
+    nvgBeginPath(nvg); nvgRoundedRect(nvg, fx - 1, fy - 1, fw + 2, fh + 2, 7)
+    nvgStrokeColor(nvg, col(PAL.brass, 0.9)); nvgStrokeWidth(nvg, 1.6); nvgStroke(nvg)
+    for _, c in ipairs(TableArt.CORNERS) do
+        local px, py = c[1] * VW + c[3] * R * 0.5, c[2] * VH + c[4] * R * 0.5
+        nvgBeginPath(nvg); nvgCircle(nvg, px, py, R * 0.36); nvgFillColor(nvg, col(PAL.brassDark)); nvgFill(nvg)
+        nvgBeginPath(nvg); nvgCircle(nvg, px - 0.6, py - 0.6, R * 0.24); nvgFillColor(nvg, col(PAL.brass)); nvgFill(nvg)
     end
 end
-do
-    local W, D = Tray.W, Tray.D
-    TableArt.CORNERS = { { -8, -7, 0 }, { W + 8, -7, 0 }, { -8, D + 6, RIM_H }, { W + 8, D + 6, RIM_H } }
-end
-
---- 近边（桌子前沿立面）——在物体之前画；飞在空中靠近玩家的物体会盖住它
-function TableArt.DrawFrontEdge(nvg)
-    local W = Tray.W
-    local ax, ay = P(-16, -14, 0)
-    local bx, by = P(W + 16, -14, 0)
-    nvgBeginPath(nvg)
-    nvgRect(nvg, ax, ay, bx - ax, 16)
-    nvgFillPaint(nvg, nvgLinearGradient(nvg, 0, ay, 0, ay + 16, col(PAL.woodDark, 1, 1.2), col(PAL.woodDark, 1, 0.7)))
-    nvgFill(nvg)
-    nvgBeginPath(nvg); nvgMoveTo(nvg, ax, ay + 1); nvgLineTo(nvg, bx, by + 1)
-    nvgStrokeColor(nvg, col(PAL.brass)); nvgStrokeWidth(nvg, 2); nvgStroke(nvg)
-end
+TableArt.CORNERS = { { 0, 0, 1, 1 }, { 1, 0, -1, 1 }, { 0, 1, 1, -1 }, { 1, 1, -1, -1 } }
 
 ---------------------------------------------------------------------------
 -- 落影
 ---------------------------------------------------------------------------
 local function shadow(nvg, o, size)
-    local gx, gy, f = P(o.x, max(o.y, -8), 0)
+    local gx, gy = P(o.x, o.y, 0)
     local lift = max(0, o.z - size * 0.5)
     local k = 1 / (1 + lift / 55)
-    local rx = size * f * (1.05 + lift / 90)
-    local ry = rx * 0.5
-    -- 光源在左上 → 影子略偏右下
-    gx = gx + lift * 0.18 * f
-    gy = gy + lift * 0.06 * f
+    local rx = size * (1.05 + lift / 90)
+    -- 光源在左上 → 影子随高度往右下偏移
+    gx = gx + lift * 0.35
+    gy = gy + lift * 0.35
     nvgBeginPath(nvg)
-    nvgEllipse(nvg, gx, gy, rx * 1.3, ry * 1.3)
-    nvgFillPaint(nvg, nvgRadialGradient(nvg, gx, gy, rx * 0.3, rx * 1.3, nvgRGBA(0, 0, 0, floor(150 * k * (o.alpha or 1))), nvgRGBA(0, 0, 0, 0)))
+    nvgEllipse(nvg, gx, gy, rx * 1.25, rx * 1.15)
+    nvgFillPaint(nvg, nvgRadialGradient(nvg, gx, gy, rx * 0.3, rx * 1.25, nvgRGBA(0, 0, 0, floor(150 * k * (o.alpha or 1))), nvgRGBA(0, 0, 0, 0)))
     nvgFill(nvg)
 end
 
@@ -189,8 +124,8 @@ function TableArt.DrawDie(nvg, o, t)
     if o.glow then
         local gx, gy, f = P(o.x, o.y, 0)
         local p = 0.65 + 0.35 * sin(o.glowT * 7)
-        nvgBeginPath(nvg); nvgCircle(nvg, gx, gy - 6 * f, h * 2.6 * f)
-        nvgFillPaint(nvg, nvgRadialGradient(nvg, gx, gy - 6 * f, h * 0.6 * f, h * 2.6 * f, col(o.glow, 0.7 * p), col(o.glow, 0)))
+        nvgBeginPath(nvg); nvgCircle(nvg, gx, gy, h * 2.0 * f)
+        nvgFillPaint(nvg, nvgRadialGradient(nvg, gx, gy, h * 0.9 * f, h * 2.0 * f, col(o.glow, 0.45 * p), col(o.glow, 0)))
         nvgFill(nvg)
     end
     for k = 1, 6 do
@@ -302,8 +237,8 @@ function TableArt.DrawCard(nvg, o, t)
     affine(nvg, cx, cy, (axp - cx) / a, (ayp - cy) / a, (bxp - cx) / b, (byp - cy) / b)
     if o.glow then
         local p = 0.6 + 0.4 * sin(o.glowT * 7)
-        nvgBeginPath(nvg); nvgRect(nvg, -a * 1.8, -b * 1.6, a * 3.6, b * 3.2)
-        nvgFillPaint(nvg, nvgBoxGradient(nvg, -a, -b, a * 2, b * 2, a * 0.3, a * 0.7, col(o.glow, 0.85 * p), col(o.glow, 0)))
+        nvgBeginPath(nvg); nvgRect(nvg, -a * 1.5, -b * 1.4, a * 3.0, b * 2.8)
+        nvgFillPaint(nvg, nvgBoxGradient(nvg, -a, -b, a * 2, b * 2, a * 0.3, a * 0.45, col(o.glow, 0.6 * p), col(o.glow, 0)))
         nvgFill(nvg)
     end
     -- 厚度：先画一层略偏下的暗边
@@ -476,13 +411,12 @@ function TableArt.Draw(nvg, tray, t, resolveAt)
             if not (o.lift and o.lift > 0) then shadow(nvg, o, size) end
         end
     end
-    TableArt.DrawFrontEdge(nvg)
     -- 出手的挥动弧光
     if tray.swoosh > 0 then
         local k = tray.swoosh / 0.35
-        local cx, cy = P(Tray.W / 2, -20, 0)
+        local cx, cy = Tray.VIEW_W / 2, Tray.VIEW_H
         nvgBeginPath(nvg)
-        nvgArc(nvg, cx, cy + 40, 90, pi * (1.15 + (1 - k) * 0.2), pi * (1.6 + (1 - k) * 0.25), NVG_CW)
+        nvgArc(nvg, cx, cy + 50, 110, pi * (1.2 + (1 - k) * 0.2), pi * (1.65 + (1 - k) * 0.2), NVG_CW)
         nvgStrokeColor(nvg, nvgRGBA(255, 250, 230, floor(120 * k))); nvgStrokeWidth(nvg, 10 * k + 1); nvgStroke(nvg)
     end
     -- 物体（远 → 近）
@@ -513,20 +447,25 @@ function TableArt.Draw(nvg, tray, t, resolveAt)
                 bubble(nvg, x, y, o.badge, 14, PAL.luck, popScale(st - resolveAt.pair - 0.25))
             end
         end
-        -- 横幅：同一时间只显示最新的一条（在桌子远边上方的横幅带里，不挡桌面）
-        local cur
-        for _, bn in ipairs(tray.banners) do
-            if st >= bn.at and (not cur or bn.at >= cur.at) then cur = bn end
-        end
-        if cur then
-            local bt = st - cur.at
-            if bt < 1.8 then
-                local sc = popScale(bt) * (cur.big and 1.08 or 0.92)
-                local a = bt > 1.45 and (1.8 - bt) / 0.35 or 1
-                Art.Banner(nvg, Tray.VIEW_W / 2, 26, cur.big and 190 or 160, 32, cur.text, cur.color, sc, a)
-            end
-        end
     end
+end
+
+TableArt.PopScale = popScale
+
+--- 结算横幅（画在战场中部：备战时那里是空的，不挡牌桌）
+function TableArt.DrawBanner(nvg, tray, cx, cy, s)
+    local st = tray.showT
+    if st < 0 then return end
+    local cur
+    for _, bn in ipairs(tray.banners) do
+        if st >= bn.at and (not cur or bn.at >= cur.at) then cur = bn end
+    end
+    if not cur then return end
+    local bt = st - cur.at
+    if bt >= 1.8 then return end
+    local sc = popScale(bt) * (cur.big and 1.15 or 1.0) * s
+    local a = bt > 1.45 and (1.8 - bt) / 0.35 or 1
+    Art.Banner(nvg, cx, cy, cur.big and 200 or 170, 38, cur.text, cur.color, sc, a)
 end
 
 return TableArt

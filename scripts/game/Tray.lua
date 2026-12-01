@@ -4,11 +4,12 @@
 --
 -- 世界坐标（单位：逻辑像素）：
 --   x ∈ [0, W] 左→右；y ∈ [0, D] 近→远（玩家在 y<0 一侧往前扔）；z ≥ 0 离桌面高度
---   ┌──────────── 远边（y=D）────────────┐
---   │  ▲ 扔出方向                        │   透视：远边窄、近边宽
+--   纯俯视：桌面铺满整个投掷区，相机在正上方
+--   ┌──────────── 上边（y=D）────────────┐
+--   │  ▲ 扔出方向                        │   高度感：离桌越高 → 越大、落影越远越淡
 --   │                                    │
---   └──────────── 近边（y=0）────────────┘
---                 ✋ 出手点（y≈-25, z≈60）
+--   └──────────── 下边（y=0）────────────┘
+--                 ✋ 出手点（屏幕下方外侧，y≈-30, z≈60）
 --
 -- 结果：骰子点数 = 物理停下后朝上的面（真实物理结果）；硬币正反在出手时决定、落地收敛到该面；
 --       牌永远正面朝上（避免挫败感）。转运保底通过「落定前重新标注骰面」实现。
@@ -18,15 +19,13 @@ local Config = require("game/Config")
 local Tray = {}
 Tray.__index = Tray
 
-Tray.W = 340              -- 桌面宽
-Tray.D = 230              -- 桌面纵深
-Tray.WALL = 10            -- 桌边内缩（碰撞边界）
+Tray.RIM = 10             -- 木框厚度（控件逻辑像素）
 Tray.VIEW_W = 360         -- 控件逻辑宽（投影空间）
-Tray.VIEW_H = 250         -- 控件逻辑高
-Tray.PERSP = 520          -- 透视强度：远边缩放 = 1/(1 + D/PERSP) ≈ 0.69
-Tray.VS = 1.08            -- 纵深方向屏幕压缩比（远边留出顶部横幅带）
-Tray.ZS = 0.8             -- 高度方向屏幕比例
-Tray.NEAR_Y = 234         -- 近边在控件里的屏幕 y
+Tray.VIEW_H = 250         -- 控件逻辑高（随控件宽高比自适应，见 Tray.SetAspect）
+Tray.W = Tray.VIEW_W - Tray.RIM * 2   -- 桌面宽（填满控件）
+Tray.D = Tray.VIEW_H - Tray.RIM * 2   -- 桌面纵深
+Tray.WALL = 10            -- 碰撞边界内缩
+Tray.CAM = 520            -- 纯俯视相机高度：物体离桌面 z 越高，画面上越大（f = CAM/(CAM-z)）
 
 Tray.DIE_H = 16           -- 骰子半边长
 Tray.CARD_A = 19          -- 牌半宽
@@ -45,13 +44,23 @@ Tray.FACE_AXIS = FACE_AXIS
 local STD_VALUES = { 3, 4, 2, 5, 1, 6 }
 
 ---------------------------------------------------------------------------
--- 投影：世界 (x,y,z) → 控件逻辑坐标 (sx, sy) + 缩放 f
+-- 投影（纯俯视）：世界 (x,y,z) → 控件逻辑坐标 (sx, sy) + 缩放 f
+-- 相机在桌面正上方，y 轴朝屏幕上方（往前扔 = 往屏幕上方飞）；离桌面越高越大，越靠近相机。
 ---------------------------------------------------------------------------
 function Tray.Project(x, y, z)
-    local f = 1 / (1 + max(-60, y) / Tray.PERSP)
+    local f = Tray.CAM / (Tray.CAM - math.min(z, Tray.CAM * 0.6))
     local sx = Tray.VIEW_W * 0.5 + (x - Tray.W * 0.5) * f
-    local sy = Tray.NEAR_Y - y * f * Tray.VS - z * f * Tray.ZS
+    local sy = Tray.VIEW_H * 0.5 - (y - Tray.D * 0.5) * f
     return sx, sy, f
+end
+
+--- 让桌面铺满控件：按控件宽高比重设逻辑高度与桌面纵深（宽固定 360）
+function Tray.SetAspect(aspect)
+    local vh = math.floor(Tray.VIEW_W * aspect + 0.5)
+    if vh == Tray.VIEW_H or vh < 120 then return false end
+    Tray.VIEW_H = vh
+    Tray.D = vh - Tray.RIM * 2
+    return true
 end
 
 ---------------------------------------------------------------------------
@@ -171,11 +180,11 @@ function Tray:Throw(hand, coinHeads)
             o.delay = (i - 1) * 0.035                       -- 一把撒出，轻微先后
             -- 出手点：近边下方中间，像从手里撒出去
             o.x = W * 0.5 + (math.random() - 0.5) * 50
-            o.y = -26 - math.random() * 10
+            o.y = -12 - math.random() * 8
             o.z = 55 + math.random() * 15
             local tx = 40 + math.random() * (W - 80)         -- 想落的横向位置
             o.vx = (tx - o.x) * (0.9 + math.random() * 0.4)
-            o.vy = Tray.THROW_VY[1] + math.random() * Tray.THROW_VY[2]
+            o.vy = (Tray.THROW_VY[1] + math.random() * Tray.THROW_VY[2]) * (Tray.D / 230)   -- 按桌面纵深缩放
             o.vz = Tray.THROW_VZ[1] + math.random() * Tray.THROW_VZ[2]
             o.settled, o.settleT, o.snapping, o.landed = false, 0, false, false
             o.glow, o.glowT, o.lift, o.alpha = nil, 0, 0, 1

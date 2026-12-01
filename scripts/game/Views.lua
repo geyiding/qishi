@@ -143,6 +143,9 @@ function BattleView:Render(nvg)
         Art.Text(nvg, l.x + l.w / 2, by + 20, Config.ENEMIES.boss.name, 13, Config.PAL.text, 1)
     end
 
+    -- 结算横幅：画在战场中部（备战时空着，不挡牌桌）
+    if Game.tray then TableArt.DrawBanner(nvg, Game.tray, l.x + l.w / 2, l.y + l.h * 0.4, s) end
+
     -- 全屏闪光（召唤大招 / 城墙受击）
     if b.flash > 0 then
         nvgBeginPath(nvg); nvgRect(nvg, l.x, l.y, l.w, l.h)
@@ -171,9 +174,11 @@ function TrayView:Render(nvg)
     local tray = Game.tray
     if not tray then return end
     local t = Game.clock or 0
+    -- 纯俯视：桌面按控件宽高比铺满（宽固定 360 逻辑像素，高随比例）
+    if l.w > 0 and l.h > 0 then Tray.SetAspect(l.h / l.w) end
     local VW, VH = Tray.VIEW_W, Tray.VIEW_H
-    local s = min(l.w / VW, l.h / VH)
-    local ox = l.x + (l.w - VW * s) / 2
+    local s = l.w / VW
+    local ox = l.x
     local oy = l.y + (l.h - VH * s) / 2
 
     nvgSave(nvg)
@@ -186,7 +191,7 @@ function TrayView:Render(nvg)
     local full = Game.luck >= Config.LUCK_MAX
     for i = 1, Config.LUCK_MAX do
         local a = full and (0.75 + 0.25 * sin(t * 8)) or 1
-        Art.Clover(nvg, 16 + (i - 1) * 18, 12, 6.5, i <= Game.luck, a)
+        Art.Clover(nvg, 24 + (i - 1) * 18, 24, 6.5, i <= Game.luck, a)
     end
 
     if Game.state == "prep" then
