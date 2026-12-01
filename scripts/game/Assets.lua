@@ -1,0 +1,235 @@
+---@diagnostic disable: undefined-global
+-- scripts/game/Assets.lua
+-- 统一资产注册表（AssetFallback）：存在外部 PNG 贴图即渲染贴图，缺失时自动回退至程序化 NanoVG 绘制。
+-- 路径相对于 assets/ 资源根（如 "image/table/die_1.png"）。
+
+local Assets = {}
+
+Assets.PATHS = {
+    -- 骰面
+    die_1   = "image/table/die_1.png",
+    die_2   = "image/table/die_2.png",
+    die_3   = "image/table/die_3.png",
+    die_4   = "image/table/die_4.png",
+    die_5   = "image/table/die_5.png",
+    die_6   = "image/table/die_6.png",
+    die_doom = "image/table/die_doom.png",
+    -- 牌面与牌背
+    card_J     = "image/table/card_J.png",
+    card_Q     = "image/table/card_Q.png",
+    card_K     = "image/table/card_K.png",
+    card_A     = "image/table/card_A.png",
+    card_W     = "image/table/card_joker.png",
+    card_X     = "image/table/card_skull.png",
+    card_back  = "image/table/card_back.png",
+    -- 花色
+    suit_S = "image/table/suit_S.png",
+    suit_H = "image/table/suit_H.png",
+    suit_C = "image/table/suit_C.png",
+    suit_D = "image/table/suit_D.png",
+    -- 硬币正反面
+    coin_copper_h  = "image/table/coin_copper_h.png",
+    coin_copper_t  = "image/table/coin_copper_t.png",
+    coin_lucky_h   = "image/table/coin_lucky_h.png",
+    coin_lucky_t   = "image/table/coin_lucky_t.png",
+    coin_gambler_h = "image/table/coin_gambler_h.png",
+    coin_gambler_t = "image/table/coin_gambler_t.png",
+    coin_copy_h    = "image/table/coin_copy_h.png",
+    coin_copy_t    = "image/table/coin_copy_t.png",
+    coin_eagle_h   = "image/table/coin_eagle_h.png",
+    coin_eagle_t   = "image/table/coin_eagle_t.png",
+    coin_berserk_h = "image/table/coin_berserk_h.png",
+    coin_berserk_t = "image/table/coin_berserk_t.png",
+    coin_holy_h    = "image/table/coin_holy_h.png",
+    coin_holy_t    = "image/table/coin_holy_t.png",
+    coin_thunder_h = "image/table/coin_thunder_h.png",
+    coin_thunder_t = "image/table/coin_thunder_t.png",
+    coin_crown_h   = "image/table/coin_crown_h.png",
+    coin_crown_t   = "image/table/coin_crown_t.png",
+    -- 棋子
+    unit_sword        = "image/unit/unit_sword.png",
+    unit_shield       = "image/unit/unit_shield.png",
+    unit_mage         = "image/unit/unit_mage.png",
+    unit_bow          = "image/unit/unit_bow.png",
+    unit_sword_awaken  = "image/unit/unit_sword_awaken.png",
+    unit_shield_awaken = "image/unit/unit_shield_awaken.png",
+    unit_mage_awaken   = "image/unit/unit_mage_awaken.png",
+    unit_bow_awaken    = "image/unit/unit_bow_awaken.png",
+    unit_divine       = "image/unit/unit_divine.png",
+    -- 敌人
+    enemy_slime    = "image/enemy/enemy_slime.png",
+    enemy_skeleton = "image/enemy/enemy_skeleton.png",
+    enemy_bat      = "image/enemy/enemy_bat.png",
+    enemy_boss     = "image/enemy/enemy_boss.png",
+    -- 通用图标
+    icon_flag         = "image/icon/icon_flag.png",
+    icon_heart        = "image/icon/icon_heart.png",
+    icon_coin         = "image/icon/icon_coin.png",
+    icon_clover       = "image/icon/icon_clover.png",
+    icon_clover_empty = "image/icon/icon_clover_empty.png",
+    icon_crown        = "image/icon/icon_crown.png",
+    icon_bolt         = "image/icon/icon_bolt.png",
+    icon_close        = "image/icon/icon_close.png",
+    icon_star         = "image/icon/icon_star.png",
+    icon_bag          = "image/icon/icon_bag.png",
+    icon_gear         = "image/icon/icon_gear.png",
+    icon_codex        = "image/icon/icon_codex.png",
+    icon_auto         = "image/icon/icon_auto.png",
+    icon_sound        = "image/icon/icon_sound.png",
+    -- 场景与 UI 皮肤
+    battlefield_bg  = "image/battle/battlefield_bg.png",
+    table_bg        = "image/table/table_bg.png",
+    title_bg        = "image/ui/title_bg.png",
+    ui_btn_primary  = "image/ui/ui_btn_primary.png",
+    ui_btn_secondary = "image/ui/ui_btn_secondary.png",
+    ui_btn_green    = "image/ui/ui_btn_green.png",
+    ui_btn_danger   = "image/ui/ui_btn_danger.png",
+    ui_panel        = "image/ui/ui_panel.png",
+    ui_cell         = "image/ui/ui_cell.png",
+    ui_cell_selected = "image/ui/ui_cell_selected.png",
+    ui_ribbon       = "image/ui/ui_ribbon.png",
+    ui_pill         = "image/ui/ui_pill.png",
+    ui_shrine       = "image/ui/ui_shrine.png",
+}
+
+local imgCache = {}
+local sizeCache = {}
+local existsCache = {}
+
+function Assets.Path(key)
+    return Assets.PATHS[key]
+end
+
+function Assets.Has(key)
+    local path = Assets.PATHS[key]
+    if not path then return false end
+    if existsCache[path] ~= nil then return existsCache[path] end
+    local ok = false
+    if cache and cache.Exists then
+        ok = cache:Exists(path)
+    elseif fileSystem and fileSystem.FileExists then
+        ok = fileSystem:FileExists("assets/" .. path) or fileSystem:FileExists(path)
+    end
+    existsCache[path] = ok
+    return ok
+end
+
+function Assets.Get(nvg, key)
+    local path = Assets.PATHS[key]
+    if not path or not nvg or type(nvgCreateImage) ~= "function" then return 0 end
+    local id = imgCache[path]
+    if id ~= nil then return id end
+    local handle = nvgCreateImage(nvg, path, 0)
+    if handle and handle > 0 then
+        imgCache[path] = handle
+        if type(nvgImageSize) == "function" then
+            local w, h = nvgImageSize(nvg, handle)
+            sizeCache[path] = { w or 0, h or 0 }
+        end
+        return handle
+    end
+    imgCache[path] = 0
+    return 0
+end
+
+function Assets.GetSize(nvg, key)
+    local path = Assets.PATHS[key]
+    if not path then return 0, 0 end
+    local id = Assets.Get(nvg, key)
+    if id <= 0 then return 0, 0 end
+    local sz = sizeCache[path]
+    if sz then return sz[1], sz[2] end
+    return 0, 0
+end
+
+function Assets.Draw(nvg, key, x, y, w, h, alpha, radius)
+    local id = Assets.Get(nvg, key)
+    if id <= 0 or type(nvgImagePattern) ~= "function" then return false end
+    local paint = nvgImagePattern(nvg, x, y, w, h, 0, id, alpha or 1)
+    nvgBeginPath(nvg)
+    if radius and radius > 0 then
+        nvgRoundedRect(nvg, x, y, w, h, radius)
+    else
+        nvgRect(nvg, x, y, w, h)
+    end
+    nvgFillPaint(nvg, paint)
+    nvgFill(nvg)
+    return true
+end
+
+function Assets.DrawCover(nvg, key, x, y, w, h, alpha)
+    local id = Assets.Get(nvg, key)
+    if id <= 0 or type(nvgImagePattern) ~= "function" then return false end
+    local iw, ih = Assets.GetSize(nvg, key)
+    local dx, dy, dw, dh = x, y, w, h
+    if iw > 0 and ih > 0 and w > 0 and h > 0 then
+        local ir, br = iw / ih, w / h
+        if ir > br then
+            dh = h
+            dw = h * ir
+            dx = x - (dw - w) / 2
+        else
+            dw = w
+            dh = w / ir
+            dy = y - (dh - h) / 2
+        end
+    end
+    local paint = nvgImagePattern(nvg, dx, dy, dw, dh, 0, id, alpha or 1)
+    nvgBeginPath(nvg)
+    nvgRect(nvg, x, y, w, h)
+    nvgFillPaint(nvg, paint)
+    nvgFill(nvg)
+    return true
+end
+
+local function drawSlice(nvg, id, iw, ih, dx, dy, dw, dh, sx, sy, sw, sh, alpha)
+    if dw <= 0 or dh <= 0 or sw <= 0 or sh <= 0 then return end
+    local scaleX = dw / sw
+    local scaleY = dh / sh
+    local ox = dx - sx * scaleX
+    local oy = dy - sy * scaleY
+    local paint = nvgImagePattern(nvg, ox, oy, iw * scaleX, ih * scaleY, 0, id, alpha or 1)
+    nvgBeginPath(nvg)
+    nvgRect(nvg, dx, dy, dw, dh)
+    nvgFillPaint(nvg, paint)
+    nvgFill(nvg)
+end
+
+function Assets.DrawNineSlice(nvg, key, x, y, w, h, slice, dstSlice, alpha)
+    local id = Assets.Get(nvg, key)
+    if id <= 0 or type(nvgImagePattern) ~= "function" then return false end
+    local iw, ih = Assets.GetSize(nvg, key)
+    if iw <= 0 or ih <= 0 then
+        return Assets.Draw(nvg, key, x, y, w, h, alpha)
+    end
+    local st, sr, sb, sl = slice[1], slice[2], slice[3], slice[4]
+    local dt = dstSlice and dstSlice[1] or st
+    local dr = dstSlice and dstSlice[2] or sr
+    local db = dstSlice and dstSlice[3] or sb
+    local dl = dstSlice and dstSlice[4] or sl
+    local cw = w - dl - dr
+    local ch = h - dt - db
+    local scw = iw - sl - sr
+    local sch = ih - st - sb
+    if cw <= 0 or ch <= 0 or scw <= 0 or sch <= 0 then
+        return Assets.Draw(nvg, key, x, y, w, h, alpha)
+    end
+    drawSlice(nvg, id, iw, ih, x, y, dl, dt, 0, 0, sl, st, alpha)
+    drawSlice(nvg, id, iw, ih, x + dl, y, cw, dt, sl, 0, scw, st, alpha)
+    drawSlice(nvg, id, iw, ih, x + dl + cw, y, dr, dt, sl + scw, 0, sr, st, alpha)
+    drawSlice(nvg, id, iw, ih, x, y + dt, dl, ch, 0, st, sl, sch, alpha)
+    drawSlice(nvg, id, iw, ih, x + dl, y + dt, cw, ch, sl, st, scw, sch, alpha)
+    drawSlice(nvg, id, iw, ih, x + dl + cw, y + dt, dr, ch, sl + scw, st, sr, sch, alpha)
+    drawSlice(nvg, id, iw, ih, x, y + dt + ch, dl, db, 0, st + sch, sl, sb, alpha)
+    drawSlice(nvg, id, iw, ih, x + dl, y + dt + ch, cw, db, sl, st + sch, scw, sb, alpha)
+    drawSlice(nvg, id, iw, ih, x + dl + cw, y + dt + ch, dr, db, sl + scw, st + sch, sr, sb, alpha)
+    return true
+end
+
+function Assets.ResetCache()
+    imgCache = {}
+    sizeCache = {}
+    existsCache = {}
+end
+
+return Assets

@@ -1,0 +1,727 @@
+-- Game.lua
+-- 状态机：
+--   title（标题主页）→ prep（备战：抓一把丢 ×3）→ battle（自动战斗）→ reward（进货三选一 / 精简袋子）→ prep …
+--   城墙归零 → over；打完第 RUN_WAVES 波 → win
+-- 扩展玩法：Boss 厄运诅咒（骷髅牌 / 厄运黑骰）+ 金币净化、精简删件、传奇硬币图鉴、棋子外观、自动战斗与二倍速、3步引导。
+
+local Config = require("game/Config")
+local Combo = require("game/Combo")
+local Tray = require("game/Tray")
+local Battle = require("game/Battle")
+
+local Game = {}
+
+local RESOLVE_AT = {
+    coins = 0.0,
+    pair = 0.35,
+    dice = 0.75,
+    cards = 1.05,
+    summon = 1.35,
+}
+Game.RESOLVE_AT = RESOLVE_AT
+
+local function copyItem(it)
+    local t = {}
+    for k, v in pairs(it) do t[k] = v end
+    return t
+end
+
+local function defaultMeta()
+    local unlocked = {}
+    for k, def in pairs(Config.COINS) do
+        if def.starter then unlocked[k] = true end
+    end
+    return {
+        best = 0,
+        runsPlayed = 0,
+        runsWon = 0,
+        medals = 0,
+        unlockedCoins = unlocked,
+        discoveredCoins = { copper = true, lucky = true },
+        coinCounts = {},
+        unlockedSkins = { classic = true },
+        activeSkin = "classic",
+        tutorialDone = false,
+        redeemedCodes = {},
+        seenUpdateNoteId = "",
+    }
+end
+
+function Game.Init()
+    Game.tray = Tray.New()
+    Game.battle = Battle.New(Game)
+    Game.listeners = Game.listeners or {}
+    Game.meta = defaultMeta()
+    Game.best = 0
+    Game.clock = 0
+    Game.speed = 1
+    Game.autoMode = false
+    Game.tutorialStep = 0
+    Game.toastMsg = nil
+    Game.toastGood = true
+    Game.Reset()
+end
+
+function Game.Emit(evt, a, b)
+    local fn = Game.listeners[evt]
+    if fn then fn(a, b) end
+end
+
+function Game.ShowToast(msg, good)
+    Game.toastMsg = msg
+    Game.toastGood = good ~= false
+    Game.Emit("toast", msg, good ~= false)
+end
+
+function Game.Reset(opts)
+    opts = opts or {}
+    Game.state = opts.title and "title" or "prep"
+    Game.paused = false
+    Game.gold = 0
+    Game.wave = 1
+    Game.bag = {}
+    for i, it in ipairs(Config.START_BAG) do Game.bag[i] = copyItem(it) end
+    Game.handSize = Config.HAND_SIZE
+    Game.throwsLeft = Config.THROWS_PER_WAVE
+    Game.raises = 0
+    Game.purifyCount = 0
+    Game.luck = 0
+    Game.lastRunMedals = 0
+    Game.outcome = nil
+    Game.resolveT = -1
+    Game.applied = {}
+    Game.autoStartT = -1
+    Game.autoThrowT = 0.6
+    Game.summonQ, Game.summonIdx, Game.summonT = {}, 1, 0
+    Game.rewardOptions = {}
+    Game.battle:Reset()
+    Game.battle.wave = 1
+    Game.tray.count = 0
+    Game.tray.rolling = false
+    if not opts.title and not Game.meta.tutorialDone then
+        Game.tutorialStep = 1
+    else
+        Game.tutorialStep = 0
+    end
+    Game.dirty = true
+    Game.Emit("state")
+end
+
+function Game.EnterTitle()
+    Game.state = "title"
+    Game.paused = false
+    Game.dirty = true
+    Game.Emit("state")
+end
+
+function Game.StartNewRun()
+    Game.Reset({ title = false })
+end
+
+function Game.ContinueOrStartRun()
+    if Game.state == "title" then
+        if Game.wave > 1 or Game.gold > 0 or #Game.battle.units > 0 or Game.throwsLeft < Config.THROWS_PER_WAVE then
+            Game.state = Game.battle.active and "battle" or (#Game.rewardOptions > 0 and "reward" or "prep")
+            Game.paused = false
+            Game.dirty = true
+            Game.Emit("state")
+        else
+            Game.StartNewRun()
+        end
+    end
+end
+
+function Game.HasActiveRun()
+    if Game.state == "over" or Game.state == "win" then return false end
+    return Game.wave > 1 or Game.gold > 0 or #Game.battle.units > 0 or Game.throwsLeft < Config.THROWS_PER_WAVE or #Game.rewardOptions > 0
+end
+
+function Game.MarkDirty() Game.dirty = true end
+
+function Game.AddGold(n, x, y)
+    Game.gold = math.max(0, Game.gold + n)
+    if x and n > 0 then Game.battle:Particle("coin", x, y, 0, -60, 0.6, 5, Config.PAL.luck) end
+    Game.dirty = true
+end
+
+function Game.SkipTutorial()
+    Game.tutorialStep = 0
+    Game.meta.tutorialDone = true
+    Game.dirty = true
+    Game.Emit("save")
+end
+
+function Game.ToggleSpeed()
+    Game.speed = (Game.speed == 1) and 2 or 1
+    Game.dirty = true
+    return Game.speed
+end
+
+function Game.ToggleAuto()
+    Game.autoMode = not Game.autoMode
+    Game.autoThrowT = 0.25
+    Game.dirty = true
+    return Game.autoMode
+end
+
+---------------------------------------------------------------------------
+-- 抓一把 / 增援 / 净化 / 精简
+---------------------------------------------------------------------------
+function Game.Busy()
+    return Game.tray.rolling or Game.resolveT >= 0
+end
+
+function Game.CanThrow()
+    return Game.state == "prep" and not Game.paused and Game.throwsLeft >= 1 and not Game.Busy()
+end
+
+function Game.Throw()
+    if not Game.CanThrow() then return false end
+    Game.throwsLeft = Game.throwsLeft - 1
+    Game.autoStartT = -1
+    local hand = Combo.Grab(Game.bag, Game.handSize)
+    local heads = {}
+    for i, it in ipairs(hand) do
+        if it.kind == "coin" then
+            local def = Config.COINS[it.type]
+            heads[i] = (def and def.alwaysHeads) or math.random() < 0.5
+            Game.meta.discoveredCoins[it.type] = true
+            Game.meta.coinCounts[it.type] = (Game.meta.coinCounts[it.type] or 0) + 1
+        end
+    end
+    Game.tray:Throw(hand, heads)
+    Game.lucky = Game.luck >= Config.LUCK_MAX
+    if Game.lucky then
+        for i = 1, Game.tray.count do
+            local o = Game.tray.items[i]
+            local def = Config.DICE_TYPES[o.src and o.src.type or "normal"]
+            if o.kind == "die" and not (def and def.curse) then o.rigTo = 6 end
+        end
+        Game.luck = 0
+    end
+    if Game.tutorialStep == 1 then
+        Game.tutorialStep = 2
+    end
+    Game.Emit("throw")
+    Game.dirty = true
+    return true
+end
+
+function Game.RaiseCost()
+    return Config.RAISE_COST + Game.raises * Config.RAISE_STEP
+end
+
+function Game.CanRaise()
+    return Game.state == "prep" and not Game.paused and Game.gold >= Game.RaiseCost()
+end
+
+function Game.Raise()
+    if not Game.CanRaise() then return false end
+    Game.gold = Game.gold - Game.RaiseCost()
+    Game.raises = Game.raises + 1
+    Game.throwsLeft = Game.throwsLeft + 1
+    Game.autoStartT = -1
+    Game.dirty = true
+    Game.Emit("coin")
+    return true
+end
+
+function Game.PurifyCost()
+    return Config.PURIFY_COST + Game.purifyCount * Config.PURIFY_STEP
+end
+
+function Game.CountCurses()
+    local n = 0
+    for _, it in ipairs(Game.bag) do
+        if Combo.IsCurseItem(it) then n = n + 1 end
+    end
+    return n
+end
+
+function Game.PurifyItem(bagIdx)
+    if Game.state ~= "prep" then return false, "仅可在备战阶段净化" end
+    local it = Game.bag[bagIdx]
+    if not it or not Combo.IsCurseItem(it) then return false, "请选择诅咒牌或厄运黑骰" end
+    local cost = Game.PurifyCost()
+    if Game.gold < cost then return false, "金币不足" end
+    Game.gold = Game.gold - cost
+    Game.purifyCount = Game.purifyCount + 1
+    table.remove(Game.bag, bagIdx)
+    Game.dirty = true
+    Game.Emit("purify")
+    Game.ShowToast("已净化厄运物品", true)
+    return true
+end
+
+function Game.CanRemoveFromBag(bagIdx)
+    local it = Game.bag[bagIdx]
+    if not it then return false, "无效物品" end
+    local cards, dice = 0, 0
+    for i, b in ipairs(Game.bag) do
+        if i ~= bagIdx and not Combo.IsCurseItem(b) then
+            if b.kind == "card" then cards = cards + 1
+            elseif b.kind == "die" then dice = dice + 1 end
+        end
+    end
+    if cards < 2 then return false, "至少保留 2 张正常牌" end
+    if dice < 1 then return false, "至少保留 1 颗正常骰" end
+    return true
+end
+
+function Game.RemoveBagItemInReward(bagIdx)
+    if Game.state ~= "reward" then return false, "仅在进货阶段可精简袋子" end
+    local ok, reason = Game.CanRemoveFromBag(bagIdx)
+    if not ok then return false, reason end
+    table.remove(Game.bag, bagIdx)
+    Game.Emit("purify")
+    Game.ShowToast("已精简袋中一件物品", true)
+    Game.NextWave()
+    return true
+end
+
+---------------------------------------------------------------------------
+-- 结算
+---------------------------------------------------------------------------
+local function beginResolve()
+    local tray = Game.tray
+    tray:PairDice()
+    local out = Combo.Resolve(tray.items, tray.count)
+    Game.outcome = out
+    Game.resolveT = 0
+    Game.applied.coins, Game.applied.pair, Game.applied.dice, Game.applied.cards, Game.applied.summon = false, false, false, false, false
+
+    for i = 1, tray.count do tray.items[i].badge = nil end
+    for _, sq in ipairs(out.squads) do
+        if not sq.copied and not sq.divine then
+            local o = tray.items[sq.card]
+            o.badge = "×" .. sq.count
+            o.badgeT = -RESOLVE_AT.pair
+        end
+    end
+    for i = 1, tray.count do
+        local o = tray.items[i]
+        if o.kind == "card" and (o.src.rank == "X" or o.src.curse) then
+            o.badge = "城墙-1"
+            o.badgeT = -RESOLVE_AT.coins
+        elseif o.kind == "die" and Config.DICE_TYPES[o.src.type] and Config.DICE_TYPES[o.src.type].curse then
+            o.badge = "敌+" .. ((o.value or 1) * 3) .. "%"
+            o.badgeT = -RESOLVE_AT.coins
+        end
+    end
+    for _, c in ipairs(out.coins) do
+        local o = tray.items[c.idx]
+        o.coinText, o.coinGood = c.text, c.good
+    end
+
+    if Game.lucky then tray:AddBanner(0.0, "转运！", Config.PAL.luck, true) end
+    if out.curseCards > 0 or out.doomPips > 0 then
+        tray:AddBanner(0.12, "厄运反噬！", Config.PAL.bad, false)
+    end
+    if out.dicePattern then
+        local info = Config.COMBOS[out.dicePattern]
+        tray:AddBanner(RESOLVE_AT.dice, info.name .. "·" .. info.short, Config.PAL.luck, out.dicePattern ~= "pair_dice")
+    end
+    if out.cardPattern then
+        local info = Config.COMBOS[out.cardPattern]
+        tray:AddBanner(RESOLVE_AT.cards, info.name .. "·" .. info.short, Config.FACES.sword.color, out.cardPattern == "trips_card")
+    end
+    if out.royal then tray:AddBanner(RESOLVE_AT.cards + 0.15, "王室顺·全军↑", Config.PAL.luck, true) end
+    if out.flushSuit then
+        tray:AddBanner(RESOLVE_AT.cards + 0.3, "同花·" .. Config.SUITS[out.flushSuit].name .. "×2", Config.FACES.shield.color, false)
+    end
+    if out.total >= 8 then tray:AddBanner(RESOLVE_AT.summon, "军团！×" .. out.total, Config.PAL.luck, true) end
+end
+
+local function stepResolve(dt)
+    if Game.resolveT < 0 then return end
+    Game.resolveT = Game.resolveT + dt
+    local out, ap, tray, b = Game.outcome, Game.applied, Game.tray, Game.battle
+    local t = Game.resolveT
+
+    if not ap.coins and t >= RESOLVE_AT.coins then
+        ap.coins = true
+        if #out.coins > 0 then Game.Emit("coin") end
+        if out.curseCards > 0 or out.doomPips > 0 then Game.Emit("curse") end
+        for _, c in ipairs(out.coins) do
+            local o = tray.items[c.idx]
+            o.glow = c.good and Config.PAL.luck or (c.good == false and Config.PAL.bad or nil)
+            o.glowT = 0
+        end
+    end
+    if not ap.pair and t >= RESOLVE_AT.pair then
+        ap.pair = true
+        for i = 1, tray.count do
+            local o = tray.items[i]
+            if o.kind == "die" and o.pair then o.glow = Config.PAL.luck; o.glowT = 0 end
+        end
+    end
+    if not ap.cards and t >= RESOLVE_AT.cards then
+        ap.cards = true
+        if out.dicePattern or out.cardPattern or out.royal or out.flushSuit then
+            Game.Emit("combo")
+        end
+        for _, sq in ipairs(out.squads) do
+            local o = tray.items[sq.card]
+            if o and o.kind == "card" then o.glow = Config.FACES[sq.unit].color; o.glowT = 0 end
+        end
+    end
+    if not ap.summon and t >= RESOLVE_AT.summon then
+        ap.summon = true
+        if out.gold > 0 then Game.AddGold(out.gold, Battle.W / 2, Battle.WALL_Y - 30) end
+        Game.luck = math.min(Config.LUCK_MAX, Game.luck + out.luckDelta)
+        if out.total <= Config.LUCK_BAD and not Game.lucky then Game.luck = math.min(Config.LUCK_MAX, Game.luck + 1) end
+        Game.throwsLeft = Game.throwsLeft + out.extraThrow
+        if out.haste > 0 then b.waveSpd = b.waveSpd + out.haste end
+        if out.royal then b.waveAtk = b.waveAtk + Config.ROYAL_ATK end
+        if out.flushSuit then b.flushSuit = out.flushSuit end
+        if out.shieldBuff > 0 then
+            b.waveShield = b.waveShield + out.shieldBuff
+            b:ApplyWaveShield()
+        end
+        if out.thunderStrike > 0 then
+            b.waveThunder = b.waveThunder + out.thunderStrike
+        end
+        if out.doomPips > 0 then
+            b.pendingDoomPips = (b.pendingDoomPips or 0) + out.doomPips
+        end
+        if out.wallDelta ~= 0 then
+            b.wallHp = math.min(b.wallMax, math.max(1, b.wallHp + out.wallDelta))
+        end
+        for _, sq in ipairs(out.squads) do
+            for _ = 1, sq.count do
+                Game.summonQ[#Game.summonQ + 1] = sq
+            end
+            local o = tray.items[sq.card]
+            if o then o.lift = 0.001 end
+        end
+        Game.summonT = 0
+        Game.dirty = true
+    end
+    if t >= RESOLVE_AT.summon + 0.45 and Game.summonIdx > #Game.summonQ then
+        Game.resolveT = -1
+        if Game.throwsLeft <= 0 then Game.autoStartT = Config.AUTO_START_DELAY end
+        Game.dirty = true
+    end
+end
+
+---------------------------------------------------------------------------
+-- 开战 / 波次 / 进货
+---------------------------------------------------------------------------
+function Game.CanStartBattle()
+    return Game.state == "prep" and not Game.Busy() and not Game.paused
+end
+
+function Game.StartBattle()
+    if not Game.CanStartBattle() then return false end
+    Game.state = "battle"
+    Game.autoStartT = -1
+    if Game.tutorialStep == 2 then Game.tutorialStep = 3 end
+    Game.battle:StartWave(Game.wave)
+    Game.dirty = true
+    Game.Emit("state")
+    return true
+end
+
+local function rollRewards()
+    local pool = {}
+    for _, r in ipairs(Config.REWARDS) do
+        local lockedCoin = r.unlockCoin and not Game.meta.unlockedCoins[r.unlockCoin]
+        if not lockedCoin and not (r.id == "hand" and Game.handSize >= Config.MAX_HAND) then
+            pool[#pool + 1] = r
+        end
+    end
+    for i = #pool, 2, -1 do
+        local j = math.random(i)
+        pool[i], pool[j] = pool[j], pool[i]
+    end
+    Game.rewardOptions = { pool[1], pool[2], pool[3] }
+end
+
+local SUIT_KEYS = { "S", "H", "C", "D" }
+
+function Game.PickReward(i)
+    local r = Game.rewardOptions[i]
+    if Game.state ~= "reward" or not r then return false end
+    if r.item then
+        local it = copyItem(r.item)
+        if it.kind == "card" and not it.suit then it.suit = SUIT_KEYS[math.random(4)] end
+        Game.bag[#Game.bag + 1] = it
+        if it.kind == "coin" then
+            Game.meta.discoveredCoins[it.type] = true
+        end
+    elseif r.id == "hand" then
+        Game.handSize = math.min(Config.MAX_HAND, Game.handSize + 1)
+    elseif r.id == "wall" then
+        Game.battle.wallMax = Game.battle.wallMax + 6
+        Game.battle.wallHp = Game.battle.wallMax
+    end
+    if Game.tutorialStep == 3 then
+        Game.tutorialStep = 0
+        Game.meta.tutorialDone = true
+    end
+    Game.NextWave()
+    return true
+end
+
+local function injectCursesForWave(w)
+    if w == 4 then
+        Game.bag[#Game.bag + 1] = { kind = "card", rank = "X", suit = "S", curse = true }
+        Game.Emit("curse")
+        Game.ShowToast("厄运降临：袋中混入「骷髅诅咒」", false)
+    elseif w == 6 then
+        Game.bag[#Game.bag + 1] = { kind = "card", rank = "X", suit = "S", curse = true }
+        Game.bag[#Game.bag + 1] = { kind = "die", type = "doom", curse = true }
+        Game.Emit("curse")
+        Game.ShowToast("骰魔遗恨：袋中混入双厄运", false)
+    elseif w == 8 then
+        Game.bag[#Game.bag + 1] = { kind = "die", type = "doom", curse = true }
+        Game.Emit("curse")
+        Game.ShowToast("厄运蔓延：袋中混入「厄运黑骰」", false)
+    end
+end
+
+function Game.NextWave()
+    Game.wave = Game.wave + 1
+    Game.battle.wave = Game.wave
+    Game.throwsLeft = Config.THROWS_PER_WAVE
+    Game.raises = 0
+    Game.rewardOptions = {}
+    Game.state = "prep"
+    injectCursesForWave(Game.wave)
+    Game.dirty = true
+    Game.Emit("state")
+    Game.Emit("save")
+end
+
+---------------------------------------------------------------------------
+-- 局外藏宝阁（硬币图鉴 / 兵种外观）
+---------------------------------------------------------------------------
+function Game.UnlockCoin(coinType)
+    local def = Config.COINS[coinType]
+    if not def then return false, "未知硬币" end
+    if Game.meta.unlockedCoins[coinType] then return true, "已解锁" end
+    local cost = def.unlockCost or 0
+    if (Game.meta.medals or 0) < cost then return false, "幸运徽章不足" end
+    Game.meta.medals = Game.meta.medals - cost
+    Game.meta.unlockedCoins[coinType] = true
+    Game.meta.discoveredCoins[coinType] = true
+    Game.dirty = true
+    Game.Emit("coin")
+    Game.Emit("save")
+    return true, "解锁成功：已加入进货奖池"
+end
+
+function Game.SelectSkin(skinId)
+    local found
+    for _, s in ipairs(Config.SKINS) do
+        if s.id == skinId then found = s break end
+    end
+    if not found then return false, "未知外观" end
+    if not Game.meta.unlockedSkins[skinId] then
+        if (Game.meta.medals or 0) < found.cost then return false, "幸运徽章不足" end
+        Game.meta.medals = Game.meta.medals - found.cost
+        Game.meta.unlockedSkins[skinId] = true
+        Game.meta.activeSkin = skinId
+        Game.dirty = true
+        Game.Emit("merge")
+        Game.Emit("save")
+        return true, "解锁并装备「" .. found.name .. "」"
+    end
+    Game.meta.activeSkin = skinId
+    Game.dirty = true
+    Game.Emit("click")
+    Game.Emit("save")
+    return true, "已装备「" .. found.name .. "」"
+end
+
+local function finishRun(win)
+    Game.state = win and "win" or "over"
+    Game.meta.runsPlayed = (Game.meta.runsPlayed or 0) + 1
+    if win then Game.meta.runsWon = (Game.meta.runsWon or 0) + 1 end
+    Game.meta.best = math.max(Game.meta.best or 0, Game.wave)
+    Game.best = Game.meta.best
+    local reward = Game.wave * 4 + (win and 30 or 0)
+    Game.lastRunMedals = reward
+    Game.meta.medals = (Game.meta.medals or 0) + reward
+    Game.dirty = true
+    Game.Emit(win and "win" or "lose")
+    Game.Emit("state")
+    Game.Emit("save")
+end
+
+---------------------------------------------------------------------------
+-- 存档序列化 / 反序列化
+---------------------------------------------------------------------------
+function Game.ExportMeta()
+    return Game.meta
+end
+
+function Game.ImportMeta(m)
+    local def = defaultMeta()
+    if type(m) == "table" then
+        def.best = tonumber(m.best) or 0
+        def.runsPlayed = tonumber(m.runsPlayed) or 0
+        def.runsWon = tonumber(m.runsWon) or 0
+        def.medals = tonumber(m.medals) or 0
+        if type(m.unlockedCoins) == "table" then
+            for k, v in pairs(m.unlockedCoins) do if v then def.unlockedCoins[k] = true end end
+        end
+        if type(m.discoveredCoins) == "table" then
+            for k, v in pairs(m.discoveredCoins) do if v then def.discoveredCoins[k] = true end end
+        end
+        if type(m.coinCounts) == "table" then
+            for k, v in pairs(m.coinCounts) do def.coinCounts[k] = tonumber(v) or 0 end
+        end
+        if type(m.unlockedSkins) == "table" then
+            for k, v in pairs(m.unlockedSkins) do if v then def.unlockedSkins[k] = true end end
+        end
+        if type(m.activeSkin) == "string" and m.activeSkin ~= "" then def.activeSkin = m.activeSkin end
+        def.tutorialDone = m.tutorialDone == true
+        if type(m.redeemedCodes) == "table" then def.redeemedCodes = m.redeemedCodes end
+        if type(m.seenUpdateNoteId) == "string" then def.seenUpdateNoteId = m.seenUpdateNoteId end
+    end
+    Game.meta = def
+    Game.best = def.best
+    Game.dirty = true
+end
+
+function Game.ExportRun()
+    if Game.state == "over" or Game.state == "win" or Game.state == "title" then
+        if not Game.HasActiveRun() then return nil end
+    end
+    local units = {}
+    for _, u in ipairs(Game.battle.units) do
+        units[#units + 1] = { type = u.type, star = u.star, suit = u.suit, row = u.row, slot = u.slot, divine = u.divine == true }
+    end
+    return {
+        wave = Game.wave,
+        gold = Game.gold,
+        handSize = Game.handSize,
+        throwsLeft = Game.throwsLeft,
+        raises = Game.raises,
+        purifyCount = Game.purifyCount,
+        luck = Game.luck,
+        wallHp = Game.battle.wallHp,
+        wallMax = Game.battle.wallMax,
+        bag = Game.bag,
+        units = units,
+        rewardIds = (function()
+            local ids = {}
+            for _, r in ipairs(Game.rewardOptions or {}) do ids[#ids + 1] = r.id end
+            return ids
+        end)(),
+    }
+end
+
+function Game.ImportRun(r)
+    if type(r) ~= "table" or not r.bag then return false end
+    Game.Reset({ title = true })
+    Game.wave = math.max(1, tonumber(r.wave) or 1)
+    Game.gold = math.max(0, tonumber(r.gold) or 0)
+    Game.handSize = math.max(Config.HAND_SIZE, math.min(Config.MAX_HAND, tonumber(r.handSize) or Config.HAND_SIZE))
+    Game.throwsLeft = math.max(0, tonumber(r.throwsLeft) or Config.THROWS_PER_WAVE)
+    Game.raises = math.max(0, tonumber(r.raises) or 0)
+    Game.purifyCount = math.max(0, tonumber(r.purifyCount) or 0)
+    Game.luck = math.max(0, math.min(Config.LUCK_MAX, tonumber(r.luck) or 0))
+    Game.bag = r.bag
+    Game.battle.wave = Game.wave
+    Game.battle.wallMax = math.max(1, tonumber(r.wallMax) or Config.WALL_HP)
+    Game.battle.wallHp = math.max(1, math.min(Game.battle.wallMax, tonumber(r.wallHp) or Game.battle.wallMax))
+    for _, su in ipairs(r.units or {}) do
+        if Config.UNITS[su.type] then
+            local base = Config.UNITS[su.type]
+            local mul = Config.STAR_MUL[su.star or 1] or 1
+            local hp = base.hp * mul
+            Game.battle.units[#Game.battle.units + 1] = {
+                type = su.type, star = su.star or 1, suit = su.suit or "S",
+                row = su.row or base.row, slot = su.slot or 3, divine = su.divine == true,
+                x = Battle.SLOT_X[su.slot or 3] or Battle.SLOT_X[3],
+                y = (su.row or base.row) == "front" and Battle.FRONT_Y or Battle.BACK_Y,
+                cdT = 0.2, atkAnim = 0, flash = 0, dead = false, hp = hp, maxHp = hp, shield = 0,
+            }
+        end
+    end
+    if type(r.rewardIds) == "table" and #r.rewardIds > 0 then
+        local map = {}
+        for _, rw in ipairs(Config.REWARDS) do map[rw.id] = rw end
+        for _, id in ipairs(r.rewardIds) do
+            if map[id] then Game.rewardOptions[#Game.rewardOptions + 1] = map[id] end
+        end
+    end
+    Game.dirty = true
+    return true
+end
+
+---------------------------------------------------------------------------
+-- 主循环（支持 2× 倍速子步进与自动战斗）
+---------------------------------------------------------------------------
+local function stepSim(dt)
+    Game.clock = Game.clock + dt
+    if Game.paused or Game.state == "title" then return end
+
+    local prevRolling = Game.tray.rolling
+    Game.tray:Update(dt)
+    if prevRolling and not Game.tray.rolling then
+        Game.Emit("bounce")
+    end
+    if Game.tray.justSettled then beginResolve() end
+    stepResolve(dt)
+
+    if Game.summonIdx <= #Game.summonQ then
+        Game.summonT = Game.summonT - dt
+        while Game.summonT <= 0 and Game.summonIdx <= #Game.summonQ do
+            local sq = Game.summonQ[Game.summonIdx]
+            Game.summonIdx = Game.summonIdx + 1
+            Game.battle:Summon(sq.unit, sq.star, sq.suit, sq.divine)
+            Game.summonT = Game.summonT + 0.07
+        end
+        if Game.summonIdx > #Game.summonQ then
+            for i = #Game.summonQ, 1, -1 do Game.summonQ[i] = nil end
+            Game.summonIdx = 1
+        end
+    end
+    for i = 1, Game.tray.count do
+        local o = Game.tray.items[i]
+        if o.lift and o.lift > 0 then o.lift = o.lift + dt end
+    end
+
+    Game.battle:Update(dt)
+
+    if Game.state == "prep" then
+        if Game.autoMode and Game.CanThrow() then
+            Game.autoThrowT = Game.autoThrowT - dt
+            if Game.autoThrowT <= 0 then
+                Game.Throw()
+                Game.autoThrowT = 0.45
+            end
+        elseif Game.autoStartT >= 0 then
+            Game.autoStartT = Game.autoStartT - dt
+            if Game.autoStartT <= 0 then Game.StartBattle() end
+        end
+    elseif Game.state == "battle" then
+        if Game.battle.wallHp <= 0 then
+            finishRun(false)
+        elseif Game.battle:IsWaveClear() then
+            Game.battle:EndWave()
+            if Game.wave >= Config.RUN_WAVES then
+                finishRun(true)
+            else
+                Game.state = "reward"
+                rollRewards()
+                Game.dirty = true
+                Game.Emit("state")
+                Game.Emit("save")
+            end
+        end
+    end
+end
+
+function Game.Update(dt)
+    dt = math.min(math.max(dt or 0, 0), 0.05)
+    local steps = Game.speed == 2 and 2 or 1
+    for _ = 1, steps do
+        stepSim(dt)
+    end
+end
+
+return Game

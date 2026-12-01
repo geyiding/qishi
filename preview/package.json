@@ -1,0 +1,6 @@
+{
+  "name": "diceknight-preview",
+  "private": true,
+  "description": "Offline art preview: runs the game's Lua code in wasmoon and replays NanoVG calls on Canvas",
+  "dependencies": { "wasmoon": "1.16.0" }
+}
