@@ -107,6 +107,7 @@ end
 -- 4. 净化、精简袋子、藏宝阁解锁与皮肤、2x 倍速
 do
     Game.Init()
+    Game.SkipTutorial()
     Game.bag[#Game.bag + 1] = { kind = "card", rank = "X", curse = true }
     local curseIdx = #Game.bag
     Game.gold = 20
@@ -213,6 +214,7 @@ end
 do
     math.randomseed(7)
     Game.Init()
+    Game.SkipTutorial()
     local seen = { title = 0, prep = 0, battle = 0, reward = 0, over = 0, win = 0 }
     Game.listeners.state = function() seen[Game.state] = (seen[Game.state] or 0) + 1 end
     Game.ToggleSpeed()
@@ -220,13 +222,58 @@ do
     for frame = 1, 30 * 500 do
         if Game.CanThrow() then Game.Throw() end
         if Game.state == "reward" then Game.PickReward(math.random(3)) end
-        if Game.state == "over" or Game.state == "win" then maxWave = math.max(maxWave, Game.wave); Game.Reset() end
+        if Game.state == "over" or Game.state == "win" then maxWave = math.max(maxWave, Game.wave); Game.Reset({ skipTutorial = true }) end
         Game.Update(frame % 200 == 0 and 5.0 or 1 / 30)
         maxWave = math.max(maxWave, Game.wave)
         assert(Game.throwsLeft >= 0 and Game.throwsLeft == Game.throwsLeft)
         assert(Game.battle.wallHp >= 0 and Game.battle.wallHp == Game.battle.wallHp)
     end
     check("headless 2x sim reaches wave 4+", maxWave >= 4, maxWave)
+end
+
+-- 8. 第一关前固定教学关卡（确定性三把抛掷 → 演练战斗 → 通关奖励 → 重温教学）
+do
+    math.randomseed(42)
+    Game.Init()
+    check("new player enters tutorial stage at wave 0 step 1", Game.isTutorial and Game.wave == 0 and Game.tutorialStep == 1)
+
+    -- 第 1 把固定：J + 6点骰 + 铜钱正面 -> +3金、2名1★剑卫
+    assert(Game.Throw(), "tut throw 1 failed")
+    for _ = 1, 60 * 6 do Game.Update(1 / 60) end
+    check("tut step 2 reached with fixed gold=3 and 2 swords",
+        Game.tutorialStep == 2 and Game.gold == 3 and Game.battle:CountUnits("sword", 1) == 2,
+        string.format("step=%d gold=%d", Game.tutorialStep, Game.gold))
+
+    assert(Game.AdvanceTutorial() and Game.tutorialStep == 3, "tut advance to 3 failed")
+
+    -- 第 2 把固定：J + J + 4 + 4 -> 牌对子升星 + 骰对子×1.5，出 6 名 2★ 剑卫（1+2 满员部分转化或升星）
+    assert(Game.Throw(), "tut throw 2 failed")
+    for _ = 1, 60 * 6 do Game.Update(1 / 60) end
+    check("tut step 4 reached with dice/card pair outcomes", Game.tutorialStep == 4 and Game.outcome.cardPattern == "pair_card" and Game.outcome.dicePattern == "pair_dice")
+
+    assert(Game.AdvanceTutorial() and Game.tutorialStep == 5, "tut advance to 5 failed")
+
+    -- 第 3 把固定：Q + 6 + 6 + 6 + 幸运币正面 -> 666 神兵降临
+    assert(Game.Throw(), "tut throw 3 failed")
+    for _ = 1, 60 * 6 do Game.Update(1 / 60) end
+    check("tut step 6 reached with 666 divine archer", Game.tutorialStep == 6 and Game.outcome.dicePattern == "six")
+
+    assert(Game.StartBattle() and Game.tutorialStep == 7, "tut start battle failed")
+    for _ = 1, 30 * 40 do
+        Game.Update(1 / 30)
+        if Game.tutorialStep == 8 then break end
+    end
+    check("tut battle clears into graduation step 8", Game.tutorialStep == 8 and Game.state == "prep")
+
+    assert(Game.FinishTutorial(), "finish tutorial failed")
+    check("finish tutorial starts wave 1 and grants +10 medals once",
+        not Game.isTutorial and Game.wave == 1 and Game.meta.tutorialDone and Game.meta.medals == 10)
+
+    -- 重温教学再通关，不重复领徽章
+    Game.StartTutorial()
+    check("replay tutorial sets isTutorial wave 0", Game.isTutorial and Game.wave == 0 and Game.tutorialStep == 1)
+    Game.FinishTutorial()
+    check("replay finish does not duplicate medals", Game.meta.medals == 10 and Game.wave == 1)
 end
 
 realPrint(string.format("test_logic: %d passed, %d failed", pass, fail))

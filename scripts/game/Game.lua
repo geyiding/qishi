@@ -8,6 +8,7 @@ local Config = require("game/Config")
 local Combo = require("game/Combo")
 local Tray = require("game/Tray")
 local Battle = require("game/Battle")
+local TutorialScript = require("data/TutorialScript")
 
 local Game = {}
 
@@ -42,6 +43,7 @@ local function defaultMeta()
         unlockedSkins = { classic = true },
         activeSkin = "classic",
         tutorialDone = false,
+        tutorialRewardClaimed = false,
         redeemedCodes = {},
         seenUpdateNoteId = "",
     }
@@ -56,7 +58,9 @@ function Game.Init()
     Game.clock = 0
     Game.speed = 1
     Game.autoMode = false
+    Game.isTutorial = false
     Game.tutorialStep = 0
+    Game.tutorialWaitingResolve = false
     Game.toastMsg = nil
     Game.toastGood = true
     Game.Reset()
@@ -75,10 +79,13 @@ end
 
 function Game.Reset(opts)
     opts = opts or {}
+    local startTut = (not opts.title) and (opts.tutorial == true or (not opts.skipTutorial and not Game.meta.tutorialDone))
     Game.state = opts.title and "title" or "prep"
+    Game.isTutorial = startTut
+    Game.tutorialWaitingResolve = false
     Game.paused = false
     Game.gold = 0
-    Game.wave = 1
+    Game.wave = startTut and 0 or 1
     Game.bag = {}
     for i, it in ipairs(Config.START_BAG) do Game.bag[i] = copyItem(it) end
     Game.handSize = Config.HAND_SIZE
@@ -95,10 +102,11 @@ function Game.Reset(opts)
     Game.summonQ, Game.summonIdx, Game.summonT = {}, 1, 0
     Game.rewardOptions = {}
     Game.battle:Reset()
-    Game.battle.wave = 1
+    Game.battle.wave = Game.wave
     Game.tray.count = 0
     Game.tray.rolling = false
-    if not opts.title and not Game.meta.tutorialDone then
+    if startTut then
+        Game.autoMode = false
         Game.tutorialStep = 1
     else
         Game.tutorialStep = 0
@@ -114,13 +122,18 @@ function Game.EnterTitle()
     Game.Emit("state")
 end
 
-function Game.StartNewRun()
-    Game.Reset({ title = false })
+function Game.StartNewRun(opts)
+    opts = opts or {}
+    Game.Reset({ title = false, tutorial = opts.tutorial, skipTutorial = opts.skipTutorial })
+end
+
+function Game.StartTutorial()
+    Game.Reset({ title = false, tutorial = true })
 end
 
 function Game.ContinueOrStartRun()
     if Game.state == "title" then
-        if Game.wave > 1 or Game.gold > 0 or #Game.battle.units > 0 or Game.throwsLeft < Config.THROWS_PER_WAVE then
+        if Game.HasActiveRun() then
             Game.state = Game.battle.active and "battle" or (#Game.rewardOptions > 0 and "reward" or "prep")
             Game.paused = false
             Game.dirty = true
@@ -132,7 +145,7 @@ function Game.ContinueOrStartRun()
 end
 
 function Game.HasActiveRun()
-    if Game.state == "over" or Game.state == "win" then return false end
+    if Game.isTutorial or Game.state == "over" or Game.state == "win" then return false end
     return Game.wave > 1 or Game.gold > 0 or #Game.battle.units > 0 or Game.throwsLeft < Config.THROWS_PER_WAVE or #Game.rewardOptions > 0
 end
 
@@ -144,10 +157,42 @@ function Game.AddGold(n, x, y)
     Game.dirty = true
 end
 
-function Game.SkipTutorial()
-    Game.tutorialStep = 0
+function Game.AdvanceTutorial()
+    if not Game.isTutorial then return false end
+    if Game.tutorialStep == 2 then
+        Game.tutorialStep = 3
+        Game.dirty = true
+        return true
+    elseif Game.tutorialStep == 4 then
+        Game.tutorialStep = 5
+        Game.dirty = true
+        return true
+    elseif Game.tutorialStep == 8 then
+        return Game.FinishTutorial()
+    end
+    return false
+end
+
+function Game.FinishTutorial()
     Game.meta.tutorialDone = true
-    Game.dirty = true
+    if not Game.meta.tutorialRewardClaimed then
+        Game.meta.tutorialRewardClaimed = true
+        Game.meta.medals = (Game.meta.medals or 0) + 10
+        Game.ShowToast("教学通关！获得 10 枚幸运徽章", true)
+    end
+    Game.Reset({ title = false, skipTutorial = true })
+    Game.Emit("save")
+    return true
+end
+
+function Game.SkipTutorial()
+    Game.meta.tutorialDone = true
+    if Game.isTutorial then
+        Game.Reset({ title = false, skipTutorial = true })
+    else
+        Game.tutorialStep = 0
+        Game.dirty = true
+    end
     Game.Emit("save")
 end
 
@@ -172,6 +217,10 @@ function Game.Busy()
 end
 
 function Game.CanThrow()
+    if Game.isTutorial then
+        local st = TutorialScript.GetStep(Game.tutorialStep)
+        if not st or st.mode ~= "wait_throw" or Game.tutorialWaitingResolve then return false end
+    end
     return Game.state == "prep" and not Game.paused and Game.throwsLeft >= 1 and not Game.Busy()
 end
 
@@ -179,29 +228,46 @@ function Game.Throw()
     if not Game.CanThrow() then return false end
     Game.throwsLeft = Game.throwsLeft - 1
     Game.autoStartT = -1
-    local hand = Combo.Grab(Game.bag, Game.handSize)
-    local heads = {}
-    for i, it in ipairs(hand) do
-        if it.kind == "coin" then
-            local def = Config.COINS[it.type]
-            heads[i] = (def and def.alwaysHeads) or math.random() < 0.5
-            Game.meta.discoveredCoins[it.type] = true
-            Game.meta.coinCounts[it.type] = (Game.meta.coinCounts[it.type] or 0) + 1
+
+    local hand, heads = nil, {}
+    if Game.isTutorial then
+        local st = TutorialScript.GetStep(Game.tutorialStep)
+        hand = {}
+        for i, it in ipairs(st.hand) do hand[i] = copyItem(it) end
+        for i, it in ipairs(hand) do
+            if it.kind == "coin" then
+                heads[i] = (st.coinHeads and st.coinHeads[i]) ~= false
+            end
         end
-    end
-    Game.tray:Throw(hand, heads)
-    Game.lucky = Game.luck >= Config.LUCK_MAX
-    if Game.lucky then
-        for i = 1, Game.tray.count do
+        Game.tray:Throw(hand, heads)
+        for i, pip in pairs(st.rigDice or {}) do
             local o = Game.tray.items[i]
-            local def = Config.DICE_TYPES[o.src and o.src.type or "normal"]
-            if o.kind == "die" and not (def and def.curse) then o.rigTo = 6 end
+            if o and o.kind == "die" then o.rigTo = pip end
         end
-        Game.luck = 0
+        Game.lucky = false
+        Game.tutorialWaitingResolve = true
+    else
+        hand = Combo.Grab(Game.bag, Game.handSize)
+        for i, it in ipairs(hand) do
+            if it.kind == "coin" then
+                local def = Config.COINS[it.type]
+                heads[i] = (def and def.alwaysHeads) or math.random() < 0.5
+                Game.meta.discoveredCoins[it.type] = true
+                Game.meta.coinCounts[it.type] = (Game.meta.coinCounts[it.type] or 0) + 1
+            end
+        end
+        Game.tray:Throw(hand, heads)
+        Game.lucky = Game.luck >= Config.LUCK_MAX
+        if Game.lucky then
+            for i = 1, Game.tray.count do
+                local o = Game.tray.items[i]
+                local def = Config.DICE_TYPES[o.src and o.src.type or "normal"]
+                if o.kind == "die" and not (def and def.curse) then o.rigTo = 6 end
+            end
+            Game.luck = 0
+        end
     end
-    if Game.tutorialStep == 1 then
-        Game.tutorialStep = 2
-    end
+
     Game.Emit("throw")
     Game.dirty = true
     return true
@@ -212,6 +278,7 @@ function Game.RaiseCost()
 end
 
 function Game.CanRaise()
+    if Game.isTutorial then return false end
     return Game.state == "prep" and not Game.paused and Game.gold >= Game.RaiseCost()
 end
 
@@ -399,7 +466,14 @@ local function stepResolve(dt)
     end
     if t >= RESOLVE_AT.summon + 0.45 and Game.summonIdx > #Game.summonQ then
         Game.resolveT = -1
-        if Game.throwsLeft <= 0 then Game.autoStartT = Config.AUTO_START_DELAY end
+        if Game.isTutorial then
+            Game.tutorialWaitingResolve = false
+            if Game.tutorialStep == 1 then Game.tutorialStep = 2
+            elseif Game.tutorialStep == 3 then Game.tutorialStep = 4
+            elseif Game.tutorialStep == 5 then Game.tutorialStep = 6 end
+        elseif Game.throwsLeft <= 0 then
+            Game.autoStartT = Config.AUTO_START_DELAY
+        end
         Game.dirty = true
     end
 end
@@ -408,6 +482,10 @@ end
 -- 开战 / 波次 / 进货
 ---------------------------------------------------------------------------
 function Game.CanStartBattle()
+    if Game.isTutorial then
+        local st = TutorialScript.GetStep(Game.tutorialStep)
+        if not st or st.mode ~= "wait_battle" then return false end
+    end
     return Game.state == "prep" and not Game.Busy() and not Game.paused
 end
 
@@ -415,8 +493,10 @@ function Game.StartBattle()
     if not Game.CanStartBattle() then return false end
     Game.state = "battle"
     Game.autoStartT = -1
-    if Game.tutorialStep == 2 then Game.tutorialStep = 3 end
-    Game.battle:StartWave(Game.wave)
+    if Game.isTutorial and Game.tutorialStep == 6 then
+        Game.tutorialStep = 7
+    end
+    Game.battle:StartWave(Game.isTutorial and 0 or Game.wave)
     Game.dirty = true
     Game.Emit("state")
     return true
@@ -577,6 +657,7 @@ function Game.ImportMeta(m)
         end
         if type(m.activeSkin) == "string" and m.activeSkin ~= "" then def.activeSkin = m.activeSkin end
         def.tutorialDone = m.tutorialDone == true
+        def.tutorialRewardClaimed = m.tutorialRewardClaimed == true
         if type(m.redeemedCodes) == "table" then def.redeemedCodes = m.redeemedCodes end
         if type(m.seenUpdateNoteId) == "string" then def.seenUpdateNoteId = m.seenUpdateNoteId end
     end
@@ -586,6 +667,7 @@ function Game.ImportMeta(m)
 end
 
 function Game.ExportRun()
+    if Game.isTutorial then return nil end
     if Game.state == "over" or Game.state == "win" or Game.state == "title" then
         if not Game.HasActiveRun() then return nil end
     end
@@ -703,7 +785,13 @@ local function stepSim(dt)
             finishRun(false)
         elseif Game.battle:IsWaveClear() then
             Game.battle:EndWave()
-            if Game.wave >= Config.RUN_WAVES then
+            if Game.isTutorial then
+                Game.state = "prep"
+                Game.tutorialStep = 8
+                Game.dirty = true
+                Game.Emit("win")
+                Game.Emit("state")
+            elseif Game.wave >= Config.RUN_WAVES then
                 finishRun(true)
             else
                 Game.state = "reward"

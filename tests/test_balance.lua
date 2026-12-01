@@ -15,6 +15,8 @@ local boss5Pass = 0
 math.randomseed(20261201)
 for run = 1, N do
     Game.Init()
+    Game.meta.tutorialDone = true
+    Game.Reset({ skipTutorial = true })
     local steps = 0
     while Game.state ~= "win" and Game.state ~= "over" and steps < 30 * 1200 do
         steps = steps + 1

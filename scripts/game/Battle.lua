@@ -241,10 +241,11 @@ end
 -- 波次与敌人
 ---------------------------------------------------------------------------
 function Battle:StartWave(n)
-    self.wave = n
-    self.queue = Config.WaveList(n)
+    self.isTutorialWave = (n == 0)
+    self.wave = self.isTutorialWave and 1 or n
+    self.queue = self.isTutorialWave and { "slime", "slime", "slime", "slime" } or Config.WaveList(n)
     self.queueIdx = 1
-    self.spawnT = 0.6
+    self.spawnT = self.isTutorialWave and 0.25 or 0.6
     self.spawnTotal = #self.queue
     self.killed = 0
     self.boss = nil
@@ -259,6 +260,7 @@ end
 
 function Battle:EndWave()
     self.active = false
+    self.isTutorialWave = false
     self.waveAtk, self.waveSpd, self.flushSuit = 1, 1, nil
     self.waveShield, self.waveThunder, self.pendingThunder = 0, 0, 0
     self.doomBuff = 0
@@ -399,7 +401,7 @@ function Battle:Update(dt)
         if self.spawnT <= 0 then
             self:SpawnEnemy(self.queue[self.queueIdx])
             self.queueIdx = self.queueIdx + 1
-            self.spawnT = Config.SpawnInterval(self.wave)
+            self.spawnT = self.isTutorialWave and 0.55 or Config.SpawnInterval(self.wave)
         end
     end
 

@@ -317,4 +317,194 @@ function NineSliceFrame:Render(nvg)
     nvgStrokeColor(nvg, Art.col(rim, p.alpha or 1)); nvgStrokeWidth(nvg, key == "ui_cell_selected" and 2.5 or 1.5); nvgStroke(nvg)
 end
 
+---------------------------------------------------------------------------
+-- MiniCard / MiniDie / SuitIcon（用于教学气泡与图文指南视觉卡片）
+---------------------------------------------------------------------------
+local MiniCard = UI.Widget:Extend("MiniCard")
+Views.MiniCard = MiniCard
+
+function MiniCard:Init(props)
+    props = props or {}
+    props.pointerEvents = "none"
+    UI.Widget.Init(self, props)
+end
+
+function MiniCard:Render(nvg)
+    local l = self:GetAbsoluteLayout()
+    if l.w <= 2 or l.h <= 2 then return end
+    local p = self.props
+    local w = min(l.w * 0.9, l.h / 1.45)
+    Art.MiniCard(nvg, l.x + l.w * 0.5, l.y + l.h * 0.5, w, p.rank or "J", p.suit or "S", p.tilt or 0)
+end
+
+local MiniDie = UI.Widget:Extend("MiniDie")
+Views.MiniDie = MiniDie
+
+function MiniDie:Init(props)
+    props = props or {}
+    props.pointerEvents = "none"
+    UI.Widget.Init(self, props)
+end
+
+function MiniDie:Render(nvg)
+    local l = self:GetAbsoluteLayout()
+    if l.w <= 2 or l.h <= 2 then return end
+    local p = self.props
+    local s = min(l.w, l.h) * 0.86
+    Art.MiniDie(nvg, l.x + l.w * 0.5, l.y + l.h * 0.5, s, p.val or 6, p.tilt or 0)
+end
+
+local SuitIcon = UI.Widget:Extend("SuitIcon")
+Views.SuitIcon = SuitIcon
+
+function SuitIcon:Init(props)
+    props = props or {}
+    if props.size then
+        props.width = props.width or props.size
+        props.height = props.height or props.size
+    end
+    props.pointerEvents = "none"
+    UI.Widget.Init(self, props)
+end
+
+function SuitIcon:Render(nvg)
+    local l = self:GetAbsoluteLayout()
+    if l.w <= 2 or l.h <= 2 then return end
+    Art.Suit(nvg, self.props.suit or "S", l.x + l.w * 0.5, l.y + l.h * 0.5, min(l.w, l.h) * 0.44, 1)
+end
+
+---------------------------------------------------------------------------
+-- TutorialSpotlight（挖空高亮区域 + 金色呼吸边框 + 指引箭头）
+---------------------------------------------------------------------------
+local TutorialSpotlight = UI.Widget:Extend("TutorialSpotlight")
+Views.TutorialSpotlight = TutorialSpotlight
+
+function TutorialSpotlight:Init(props)
+    props = props or {}
+    props.position = "absolute"
+    props.top = 0
+    props.left = 0
+    props.width = "100%"
+    props.height = "100%"
+    if not props.onClick then
+        props.onClick = function(_, e)
+            if self.props.hideScrim then return end
+            local hole = self.props.getHole and self.props.getHole() or nil
+            if hole and e and e.x and e.y then
+                if e.x >= hole.x and e.x <= hole.x + hole.w and e.y >= hole.y and e.y <= hole.y + hole.h then
+                    if self.props.onHoleClick then self.props.onHoleClick() end
+                    return
+                end
+            end
+            self.pulseT = 0.45
+        end
+    end
+    UI.Widget.Init(self, props)
+    self.pulseT = 0
+end
+
+function TutorialSpotlight:Render(nvg)
+    local l = self:GetAbsoluteLayout()
+    if l.w <= 0 or l.h <= 0 then return end
+    local p = self.props
+    if p.hideScrim then return end
+    local hole = p.getHole and p.getHole() or nil
+    local dimA = 148
+    if self.pulseT and self.pulseT > 0 then
+        self.pulseT = math.max(0, self.pulseT - 0.016)
+    end
+
+    nvgSave(nvg)
+    if hole and hole.w > 4 and hole.h > 4 then
+        local hx = math.max(l.x, hole.x)
+        local hy = math.max(l.y, hole.y)
+        local hw = math.min(l.x + l.w - hx, hole.w)
+        local hh = math.min(l.y + l.h - hy, hole.h)
+        nvgFillColor(nvg, nvgRGBA(10, 6, 18, dimA))
+        if hy > l.y then
+            nvgBeginPath(nvg); nvgRect(nvg, l.x, l.y, l.w, hy - l.y); nvgFill(nvg)
+        end
+        if hy + hh < l.y + l.h then
+            nvgBeginPath(nvg); nvgRect(nvg, l.x, hy + hh, l.w, (l.y + l.h) - (hy + hh)); nvgFill(nvg)
+        end
+        if hx > l.x then
+            nvgBeginPath(nvg); nvgRect(nvg, l.x, hy, hx - l.x, hh); nvgFill(nvg)
+        end
+        if hx + hw < l.x + l.w then
+            nvgBeginPath(nvg); nvgRect(nvg, hx + hw, hy, (l.x + l.w) - (hx + hw), hh); nvgFill(nvg)
+        end
+
+        local t = Game.clock or 0
+        local boost = (self.pulseT or 0) > 0 and 0.35 or 0
+        local pulse = 0.65 + 0.35 * sin(t * 5) + boost
+        nvgBeginPath(nvg); nvgRoundedRect(nvg, hx - 4, hy - 4, hw + 8, hh + 8, 14)
+        nvgStrokeColor(nvg, nvgRGBA(255, 208, 72, math.floor(math.min(1, pulse) * 145)))
+        nvgStrokeWidth(nvg, 7); nvgStroke(nvg)
+        nvgBeginPath(nvg); nvgRoundedRect(nvg, hx - 1, hy - 1, hw + 2, hh + 2, 12)
+        nvgStrokeColor(nvg, nvgRGBA(255, 232, 128, 255))
+        nvgStrokeWidth(nvg, 2.5); nvgStroke(nvg)
+
+        if p.showArrow ~= false then
+            local ax = hx + hw * 0.5
+            local bob = sin(t * 6) * 4
+            local ay = hy - 12 + bob
+            if hy < l.y + 40 then
+                ay = hy + hh + 12 - bob
+                nvgBeginPath(nvg)
+                nvgMoveTo(nvg, ax, ay - 9); nvgLineTo(nvg, ax - 10, ay + 5); nvgLineTo(nvg, ax + 10, ay + 5)
+            else
+                nvgBeginPath(nvg)
+                nvgMoveTo(nvg, ax, ay + 9); nvgLineTo(nvg, ax - 10, ay - 5); nvgLineTo(nvg, ax + 10, ay - 5)
+            end
+            nvgClosePath(nvg)
+            nvgFillColor(nvg, nvgRGBA(255, 214, 78, 255)); nvgFill(nvg)
+            nvgStrokeColor(nvg, nvgRGBA(46, 30, 22, 255)); nvgStrokeWidth(nvg, 1.5); nvgStroke(nvg)
+        end
+    else
+        nvgBeginPath(nvg); nvgRect(nvg, l.x, l.y, l.w, l.h)
+        nvgFillColor(nvg, nvgRGBA(10, 6, 18, dimA)); nvgFill(nvg)
+    end
+    nvgRestore(nvg)
+end
+
+---------------------------------------------------------------------------
+-- ImageBackdrop（直接走 Assets.DrawCover / Draw，Web VFS 下无需 cache:Exists 预判）
+---------------------------------------------------------------------------
+local ImageBackdrop = UI.Widget:Extend("ImageBackdrop")
+Views.ImageBackdrop = ImageBackdrop
+
+function ImageBackdrop:Init(props)
+    props = props or {}
+    if props.position == nil then props.position = "absolute" end
+    if props.top == nil then props.top = 0 end
+    if props.left == nil then props.left = 0 end
+    if props.width == nil then props.width = "100%" end
+    if props.height == nil then props.height = "100%" end
+    props.pointerEvents = "none"
+    UI.Widget.Init(self, props)
+end
+
+function ImageBackdrop:Render(nvg)
+    local l = self:GetAbsoluteLayout()
+    if l.w <= 1 or l.h <= 1 then return end
+    local p = self.props
+    local a = p.alpha or 1
+    local ok = false
+    if p.fit == "cover" then
+        ok = Assets.DrawCover(nvg, p.key, l.x, l.y, l.w, l.h, a)
+    else
+        ok = Assets.Draw(nvg, p.key, l.x, l.y, l.w, l.h, a, p.radius)
+    end
+    if not ok and p.fallbackColor then
+        nvgBeginPath(nvg)
+        if p.radius and p.radius > 0 then
+            nvgRoundedRect(nvg, l.x, l.y, l.w, l.h, p.radius)
+        else
+            nvgRect(nvg, l.x, l.y, l.w, l.h)
+        end
+        nvgFillColor(nvg, Art.col(p.fallbackColor, a))
+        nvgFill(nvg)
+    end
+end
+
 return Views

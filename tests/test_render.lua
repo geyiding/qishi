@@ -25,6 +25,8 @@ end
 math.randomseed(5)
 Views.Init()
 Game.Init()
+Game.meta.tutorialDone = true
+Game.Reset({ skipTutorial = true })
 local root = Screens.Build()
 local NVG = {}
 
@@ -41,8 +43,9 @@ local function renderAll()
         if w.Render and w ~= root and getmetatable(w) then
             local mt = getmetatable(w)
             local name = mt.__name
-            if name == "Icon" or name == "ComboGlyph" or name == "RedDot" or name == "NineSliceFrame" then
-                w.layout = { x = 10, y = 10, w = 80, h = 64 }
+            if name == "Icon" or name == "ComboGlyph" or name == "RedDot" or name == "NineSliceFrame"
+                or name == "MiniCard" or name == "MiniDie" or name == "SuitIcon" or name == "TutorialSpotlight" then
+                w.layout = name == "TutorialSpotlight" and { x = 0, y = 0, w = 390, h = 844 } or { x = 10, y = 10, w = 80, h = 64 }
                 w:Render(NVG)
             end
         end
@@ -50,8 +53,12 @@ local function renderAll()
 end
 
 local function runSuite(prefix)
-    try(prefix .. " idle", function()
-        Game.StartNewRun()
+    try(prefix .. " idle + tutorial spotlight", function()
+        Game.StartTutorial()
+        Screens.Refresh(0.016)
+        renderAll()
+        Game.SkipTutorial()
+        Game.StartNewRun({ skipTutorial = true })
         renderAll()
     end)
 
@@ -94,6 +101,9 @@ local function runSuite(prefix)
         Screens.OpenCodex()
         Screens.SetCodexTab("skins")
         Screens.OpenSettings()
+        Screens.OpenGuide("rules")
+        Screens.OpenGuide("combos")
+        Screens.OpenGuide("coins")
         Screens.OpenUpdateNotes()
         Game.dirty = true
         Screens.Refresh(0.016)

@@ -103,14 +103,15 @@ end
 function Assets.Has(key)
     local path = Assets.PATHS[key]
     if not path then return false end
+    if imgCache[path] and imgCache[path] > 0 then return true end
     if existsCache[path] ~= nil then return existsCache[path] end
     local ok = false
-    if cache and cache.Exists then
-        ok = cache:Exists(path)
-    elseif fileSystem and fileSystem.FileExists then
-        ok = fileSystem:FileExists("assets/" .. path) or fileSystem:FileExists(path)
+    if cache and cache.Exists and cache:Exists(path) then
+        ok = true
+    elseif fileSystem and fileSystem.FileExists and (fileSystem:FileExists("assets/" .. path) or fileSystem:FileExists(path)) then
+        ok = true
     end
-    existsCache[path] = ok
+    if ok then existsCache[path] = true end
     return ok
 end
 
@@ -118,17 +119,17 @@ function Assets.Get(nvg, key)
     local path = Assets.PATHS[key]
     if not path or not nvg or type(nvgCreateImage) ~= "function" then return 0 end
     local id = imgCache[path]
-    if id ~= nil then return id end
+    if id and id > 0 then return id end
     local handle = nvgCreateImage(nvg, path, 0)
     if handle and handle > 0 then
         imgCache[path] = handle
+        existsCache[path] = true
         if type(nvgImageSize) == "function" then
             local w, h = nvgImageSize(nvg, handle)
             sizeCache[path] = { w or 0, h or 0 }
         end
         return handle
     end
-    imgCache[path] = 0
     return 0
 end
 
