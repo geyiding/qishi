@@ -1,0 +1,145 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Replay</title>
+<style>html,body{margin:0;background:#1a1422}canvas{display:block}</style></head>
+<body><canvas id="c" width="780" height="1688" style="width:390px;height:844px"></canvas>
+<script>
+// NanoVG 指令 → Canvas2D 回放（离线预览用；近似实现 boxGradient）
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+const DPR = 2;
+const FONT = '"WenQuanYi Zen Hei", "Noto Sans CJK SC", sans-serif';
+
+function rgba(r, g, b, a) { return `rgba(${r},${g},${b},${a})`; }
+
+function drawChrome(ch) {
+  // HUD 底条
+  ctx.fillStyle = 'rgb(34,24,44)'; ctx.fillRect(0, 0, 390, 44);
+  // 底部木色操作区
+  ctx.fillStyle = 'rgb(82,48,28)'; ctx.fillRect(0, ch.layout.bottomY, 390, 844 - ch.layout.bottomY);
+}
+
+function drawChromeTop(ch) {
+  ctx.font = `bold 18px ${FONT}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  const xs = [38, 110, 198];
+  const cols = ['rgb(255,248,232)', 'rgb(255,248,232)', 'rgb(255,204,64)'];
+  ch.hud.forEach((t, i) => { ctx.fillStyle = cols[i]; ctx.fillText(t, xs[i], 23); });
+  // 平台胶囊占位（右上 ~96px，演示避让）
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.roundRect(290, 8, 88, 30, 15); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = `12px ${FONT}`; ctx.textAlign = 'center'; ctx.fillText('• • •  ◎', 334, 23);
+  // 按钮
+  const y = ch.layout.btnY, bw = ch.layout.bw;
+  const rects = [[8, bw], [8 + bw + 10, bw], [8 + bw * 2 + 20, bw * 2]];
+  ch.btn.forEach((b, i) => {
+    const [x, w] = rects[i];
+    const primary = i === 2;
+    let bg = primary ? 'rgb(236,172,44)' : 'rgb(92,62,46)';
+    let fg = primary ? 'rgb(46,30,22)' : 'rgb(255,248,232)';
+    ctx.globalAlpha = b[1] ? 0.45 : 1;
+    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.roundRect(x, y + 3, w, 52, 14); ctx.fill();
+    ctx.fillStyle = bg; ctx.beginPath(); ctx.roundRect(x, y, w, 52, 14); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.beginPath(); ctx.roundRect(x + 3, y + 3, w - 6, 20, 10); ctx.fill();
+    ctx.fillStyle = fg; ctx.font = `bold ${primary ? 19 : 17}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(b[0], x + w / 2, y + 27);
+    ctx.globalAlpha = 1;
+  });
+}
+
+function makePaint(p) {
+  const kind = p[0];
+  if (kind === 'linear') {
+    const g = ctx.createLinearGradient(p[1], p[2], p[3], p[4]);
+    g.addColorStop(0, rgba(p[5], p[6], p[7], p[8])); g.addColorStop(1, rgba(p[9], p[10], p[11], p[12]));
+    return { style: g };
+  }
+  if (kind === 'radial') {
+    const g = ctx.createRadialGradient(p[1], p[2], Math.max(0, p[3]), p[1], p[2], Math.max(0.01, p[4]));
+    g.addColorStop(0, rgba(p[5], p[6], p[7], p[8])); g.addColorStop(1, rgba(p[9], p[10], p[11], p[12]));
+    return { style: g };
+  }
+  // box: x,y,w,h,r,f, icol, ocol
+  return { box: { x: p[1], y: p[2], w: p[3], h: p[4], r: p[5], f: p[6], ic: rgba(p[7], p[8], p[9], p[10]), oc: rgba(p[11], p[12], p[13], p[14]), ia: p[10], oa: p[14] } };
+}
+
+function curScale() { const m = ctx.getTransform(); return Math.sqrt(m.a * m.a + m.b * m.b) / DPR; }
+
+function fillBox(path, b) {
+  const sc = curScale() * DPR;
+  ctx.save();
+  ctx.clip(path);
+  if (b.ia >= b.oa) {
+    // 外发光：模糊的实心圆角矩形
+    ctx.filter = `blur(${Math.max(0.5, b.f * sc / 2.2)}px)`;
+    ctx.fillStyle = b.ic;
+    ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, Math.max(0, Math.min(b.r, b.w / 2, b.h / 2))); ctx.fill();
+  } else {
+    // 内阴影：先铺外色，再用模糊形状抠掉中间
+    ctx.fillStyle = b.oc; ctx.fill(path);
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.filter = `blur(${Math.max(0.5, b.f * sc / 2.2)}px)`;
+    ctx.fillStyle = 'rgba(0,0,0,1)';
+    ctx.beginPath(); ctx.roundRect(b.x + b.f / 2, b.y + b.f / 2, Math.max(1, b.w - b.f), Math.max(1, b.h - b.f), b.r); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawFrame(frame) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.fillStyle = 'rgb(26,20,34)'; ctx.fillRect(0, 0, 390, 844);
+  drawChrome(frame.chrome);
+  let path = new Path2D();
+  let fill = 'black', paint = null;
+  let fontPx = 14, fontBold = false, align = 2 | 16;
+  let stack = [];
+  for (const op of frame.ops) {
+    const n = op[0];
+    switch (n) {
+      case 'BeginPath': path = new Path2D(); break;
+      case 'ClosePath': path.closePath(); break;
+      case 'MoveTo': path.moveTo(op[1], op[2]); break;
+      case 'LineTo': path.lineTo(op[1], op[2]); break;
+      case 'QuadTo': path.quadraticCurveTo(op[1], op[2], op[3], op[4]); break;
+      case 'BezierTo': path.bezierCurveTo(op[1], op[2], op[3], op[4], op[5], op[6]); break;
+      case 'Rect': path.rect(op[1], op[2], op[3], op[4]); break;
+      case 'RoundedRect': { const r = Math.max(0, Math.min(op[5], Math.abs(op[3]) / 2, Math.abs(op[4]) / 2)); path.roundRect(op[1], op[2], op[3], op[4], r); break; }
+      case 'Circle': path.moveTo(op[1] + op[3], op[2]); path.arc(op[1], op[2], Math.max(0, op[3]), 0, Math.PI * 2); break;
+      case 'Ellipse': path.moveTo(op[1] + op[3], op[2]); path.ellipse(op[1], op[2], Math.max(0, op[3]), Math.max(0, op[4]), 0, 0, Math.PI * 2); break;
+      case 'Arc': path.arc(op[1], op[2], Math.max(0, op[3]), op[4], op[5], op[6] === 1); break;
+      case 'FillColor': fill = rgba(op[1], op[2], op[3], op[4]); paint = null; break;
+      case 'FillPaint': paint = makePaint(op.slice(1)); break;
+      case 'StrokeColor': ctx.strokeStyle = rgba(op[1], op[2], op[3], op[4]); break;
+      case 'StrokeWidth': ctx.lineWidth = op[1]; break;
+      case 'Fill':
+        if (paint && paint.box) fillBox(path, paint.box);
+        else { ctx.fillStyle = paint ? paint.style : fill; ctx.fill(path); }
+        break;
+      case 'Stroke': ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke(path); break;
+      case 'Save': ctx.save(); stack.push([fill, paint, fontPx, fontBold, align]); break;
+      case 'Restore': ctx.restore(); { const s = stack.pop(); if (s) [fill, paint, fontPx, fontBold, align] = s; } break;
+      case 'Translate': ctx.translate(op[1], op[2]); break;
+      case 'Rotate': ctx.rotate(op[1]); break;
+      case 'Scale': ctx.scale(op[1], op[2]); break;
+      case 'Transform': ctx.transform(op[1], op[2], op[3], op[4], op[5], op[6]); break;
+      case 'Scissor': ctx.beginPath(); ctx.rect(op[1], op[2], op[3], op[4]); ctx.clip(); break;
+      case 'ResetScissor': break;
+      case 'GlobalAlpha': ctx.globalAlpha = op[1]; break;
+      case 'FontFace': fontBold = /bold/i.test(op[1]); break;
+      case 'FontSize': fontPx = op[1]; break;
+      case 'TextAlign': align = op[1]; break;
+      case 'Text': {
+        ctx.font = `${fontBold ? 'bold ' : ''}${fontPx}px ${FONT}`;
+        ctx.textAlign = (align & 1) ? 'left' : (align & 4) ? 'right' : 'center';
+        ctx.textBaseline = (align & 8) ? 'top' : (align & 32) ? 'bottom' : 'middle';
+        ctx.fillStyle = fill; ctx.fillText(op[3], op[1], op[2]); break;
+      }
+    }
+  }
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.globalAlpha = 1;
+  drawChromeTop(frame.chrome);
+  return true;
+}
+window.drawFrame = drawFrame;
+</script></body></html>

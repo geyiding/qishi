@@ -1,214 +1,182 @@
 -- Combo.lua
--- 纯逻辑：输入一把骰面，输出组合 + 效果列表。不依赖引擎，可在纯 Lua 测试里跑。
+-- 纯逻辑：一把落定后的桌面 → 结算结果。不依赖引擎，可在纯 Lua 测试里跑。
 --
--- 规则（与 docs/GDD.md 第 3 节一致）：
---   * 兵种面按数量成组：2=对子(强化) 3=三条(召唤1★) 4=四条(召唤2★) 5+=五条(召唤3★+大招)
---   * 万能星：自动加入「最划算」的组；若能凑齐剑弓盾法四种则也会尝试凑「彩虹」，两种方案取分高者
---   * 金币面独立结算，不吃万能星
---   * 多组可以同时生效（7 颗骰子时可能同时出两组三条）
+-- 结算顺序（与演出顺序一致）：
+--   ① 硬币翻面：金币 / 兵数修正 / 倍率 / 复制 / 本波增益
+--   ② 骰子：就近归属到牌 → 每张牌兵数 = ceil(归属点数和 / 3)，至少 1；骰型（对子/豹子/顺子/666）
+--   ③ 牌型：对子 / 三条（升星）、同花（属性×2）、王室顺（本波全军攻击 +30%）
+--   ④ 产出召唤清单 squads：{ unit, star, suit, count, card = 桌上下标 }
 
 local Config = require("game/Config")
 
 local Combo = {}
 
-local UNIT_FACES = Config.UNIT_FACES
+local ceil, floor, max, min = math.ceil, math.floor, math.max, math.min
 
-local function isUnitFace(f)
-    return f == "sword" or f == "bow" or f == "shield" or f == "mage"
-end
-
--- 分数只用于在「星去哪组」的两种方案里择优，不展示给玩家
-local function effectScore(e)
-    if e.kind == "summon" then return ({ 10, 30, 90 })[e.star] or 10 end
-    if e.kind == "buff" then return 4 end
-    if e.kind == "rainbow" then return 26 end
-    if e.kind == "ult" then return 40 end
-    return 0
-end
-
--- 构建一种「星的分配方案」的结果
--- unitIdx[face] = { 骰子下标... }（已含分配进来的星）
-local function build(unitIdx, goldIdx, rainbow, goldMul)
-    local groups = {}
-    for _, f in ipairs(UNIT_FACES) do
-        local list = unitIdx[f]
-        if #list >= 2 then
-            groups[#groups + 1] = { face = f, n = #list, dice = list }
-        end
-    end
-    -- 数量大的在前；同数量按兵种顺序（稳定）
-    table.sort(groups, function(a, b)
-        if a.n ~= b.n then return a.n > b.n end
-        local ia, ib = 0, 0
-        for i, f in ipairs(UNIT_FACES) do
-            if f == a.face then ia = i end
-            if f == b.face then ib = i end
-        end
-        return ia < ib
-    end)
-
-    local effects = {}
-    local rank = "none"
-    local function bump(r)
-        if Config.COMBO_RANK[r] > Config.COMBO_RANK[rank] then rank = r end
-    end
-
-    local nTriples, nPairs = 0, 0
-    for _, g in ipairs(groups) do
-        if g.n >= 5 then
-            effects[#effects + 1] = { kind = "summon", unit = g.face, star = 3 }
-            effects[#effects + 1] = { kind = "ult", unit = g.face }
-            bump("five")
-            nTriples = nTriples + 1
-        elseif g.n == 4 then
-            effects[#effects + 1] = { kind = "summon", unit = g.face, star = 2 }
-            bump("four")
-            nTriples = nTriples + 1
-        elseif g.n == 3 then
-            effects[#effects + 1] = { kind = "summon", unit = g.face, star = 1 }
-            bump("three")
-            nTriples = nTriples + 1
-        else
-            effects[#effects + 1] = { kind = "buff", unit = g.face }
-            nPairs = nPairs + 1
-        end
-    end
-    if nTriples >= 1 and (nPairs >= 1 or nTriples >= 2) then
-        bump("fullhouse")
-        effects[#effects + 1] = { kind = "gold", amount = Config.FULLHOUSE_GOLD }
-    elseif nTriples == 0 and nPairs >= 2 then
-        bump("twopair")
-    elseif nTriples == 0 and nPairs == 1 then
-        bump("pair")
-    end
-    if rainbow then
-        effects[#effects + 1] = { kind = "rainbow" }
-        bump("rainbow")
-    end
-
-    local g = #goldIdx
-    local goldAmount = 0
-    if g > 0 then
-        goldAmount = (g * Config.GOLD_PER_FACE + (Config.GOLD_BONUS[g] or 0)) * (goldMul or 1)
-        effects[#effects + 1] = { kind = "gold", amount = goldAmount }
-        if g >= 3 then
-            groups[#groups + 1] = { face = "gold", n = g, dice = goldIdx }
-        end
-        bump("gold")
-    end
-
-    local score = 0
-    for _, e in ipairs(effects) do score = score + effectScore(e) end
-    return {
-        rank = rank,
-        groups = groups,
-        effects = effects,
-        rainbow = rainbow,
-        hasTriple = nTriples > 0,
-        score = score,
-        goldFaces = g,
+--- @param items table[]  桌面物体（Tray.items 的前 count 个），需含 kind/src/value/heads/pair
+--- @param count integer
+--- @return table outcome
+function Combo.Resolve(items, count)
+    local out = {
+        coins = {},          -- { idx, text, good }
+        squads = {},
+        cardPattern = nil,   -- pair_card / trips_card
+        flushSuit = nil,
+        royal = false,
+        dicePattern = nil,   -- pair_dice / leopard / straight / six
+        gold = 0,
+        luckDelta = 0,
+        extraThrow = 0,
+        haste = 0,
+        wallDelta = 0,
+        total = 0,
+        pips = {},           -- 每张牌（桌面下标）分到的点数
     }
-end
 
-local function pickTarget(unitIdx, preferred)
-    local best, bestN = nil, -1
-    for _, f in ipairs(UNIT_FACES) do
-        local n = #unitIdx[f]
-        if n > bestN or (n == bestN and f == preferred) then
-            best, bestN = f, n
-        end
-    end
-    if bestN <= 0 and preferred and isUnitFace(preferred) then best = preferred end
-    return best or "sword"
-end
-
-local function copyIdx(src)
-    local t = {}
-    for _, f in ipairs(UNIT_FACES) do
-        local l = {}
-        for i, v in ipairs(src[f]) do l[i] = v end
-        t[f] = l
-    end
-    return t
-end
-
---- 结算一把骰子
--- @param faces string[]  每颗骰子的结果面
--- @param opts table|nil  { preferred = 平局偏好兵种, goldMul = 金币倍率 }
--- @return table  { rank, groups, effects, rainbow, hasTriple, score, starTarget = {[骰子下标]=face} }
-function Combo.Evaluate(faces, opts)
-    opts = opts or {}
-    local base = { sword = {}, bow = {}, shield = {}, mage = {} }
-    local stars, golds = {}, {}
-    for i, f in ipairs(faces) do
-        if isUnitFace(f) then
-            local l = base[f]; l[#l + 1] = i
-        elseif f == "star" then
-            stars[#stars + 1] = i
-        elseif f == "gold" then
-            golds[#golds + 1] = i
-        end
-    end
-
-    -- 方案 A：所有星并入最大组
-    local a = copyIdx(base)
-    local starTargetA = {}
-    if #stars > 0 then
-        local t = pickTarget(a, opts.preferred)
-        for _, si in ipairs(stars) do
-            a[t][#a[t] + 1] = si
-            starTargetA[si] = t
-        end
-    end
-    local best = build(a, golds, false, opts.goldMul)
-    best.starTarget = starTargetA
-
-    -- 方案 B：星先补彩虹缺口，剩余并入最大组
-    local missing = {}
-    for _, f in ipairs(UNIT_FACES) do
-        if #base[f] == 0 then missing[#missing + 1] = f end
-    end
-    if #missing <= #stars then
-        local b = copyIdx(base)
-        local starTargetB = {}
-        local si = 1
-        for _, f in ipairs(missing) do
-            local idx = stars[si]; si = si + 1
-            b[f][#b[f] + 1] = idx
-            starTargetB[idx] = f
-        end
-        if si <= #stars then
-            local t = pickTarget(b, opts.preferred)
-            for k = si, #stars do
-                b[t][#b[t] + 1] = stars[k]
-                starTargetB[stars[k]] = t
+    -- ① 硬币
+    local bonus, mul, copy = 0, 1, false
+    for i = 1, count do
+        local o = items[i]
+        if o.kind == "coin" then
+            local t = o.src.type
+            local heads = o.heads
+            local text, good = "—", nil
+            if t == "copper" then
+                if heads then out.gold = out.gold + 3; text, good = "+3金", true end
+            elseif t == "lucky" then
+                if heads then bonus = bonus + 2; text, good = "兵+2", true
+                else out.luckDelta = out.luckDelta + 1; text, good = "槽+1", true end
+            elseif t == "gambler" then
+                if heads then mul = mul * 2; text, good = "兵×2", true
+                else mul = mul * 0.5; text, good = "兵×0.5", false end
+            elseif t == "copy" then
+                if heads then copy = true; text, good = "复制", true end
+            elseif t == "eagle" then
+                out.gold = out.gold + 5; text, good = "+5金", true
+            elseif t == "berserk" then
+                if heads then out.haste = out.haste + 0.3; text, good = "攻速↑", true
+                else out.wallDelta = out.wallDelta - 1; text, good = "城墙-1", false end
             end
+            out.coins[#out.coins + 1] = { idx = i, text = text, good = good }
         end
-        local rb = build(b, golds, true, opts.goldMul)
-        rb.starTarget = starTargetB
-        if rb.score > best.score then best = rb end
     end
 
-    return best
+    -- ② 牌：先确定每张牌的点数（大王 = 本把最多的点数，没有则当 J）
+    local rankCount = { J = 0, Q = 0, K = 0, A = 0 }
+    local suitCount = { S = 0, H = 0, C = 0, D = 0 }
+    local cards = {}
+    for i = 1, count do
+        local o = items[i]
+        if o.kind == "card" then
+            cards[#cards + 1] = i
+            if o.src.rank ~= "W" then rankCount[o.src.rank] = rankCount[o.src.rank] + 1 end
+        end
+    end
+    local wildRank, wildN = "J", -1
+    for _, r in ipairs({ "J", "Q", "K", "A" }) do
+        if rankCount[r] > wildN then wildRank, wildN = r, rankCount[r] end
+    end
+    local rankOf = {}
+    for _, i in ipairs(cards) do
+        local r = items[i].src.rank
+        if r == "W" then r = wildRank; rankCount[r] = rankCount[r] + 1 end
+        rankOf[i] = r
+        local s = items[i].src.suit or "S"
+        suitCount[s] = suitCount[s] + 1
+    end
+
+    -- ③ 骰子：归属 + 骰型
+    local valueCount = {}
+    local dice = 0
+    for i = 1, count do
+        local o = items[i]
+        if o.kind == "die" and o.value then
+            dice = dice + 1
+            valueCount[o.value] = (valueCount[o.value] or 0) + 1
+            if o.pair then out.pips[o.pair] = (out.pips[o.pair] or 0) + o.value end
+            local def = Config.DICE_TYPES[o.src.type]
+            if def and def.goldPips then out.gold = out.gold + o.value end
+        end
+    end
+    local maxSame, maxVal = 0, 0
+    for v, n in pairs(valueCount) do
+        if n > maxSame or (n == maxSame and v > maxVal) then maxSame, maxVal = n, v end
+    end
+    local starBonusAll = 0
+    if maxSame >= 3 then
+        if maxVal == 6 then out.dicePattern = "six" else out.dicePattern = "leopard" end
+        starBonusAll = 1
+    elseif maxSame == 2 then
+        out.dicePattern = "pair_dice"
+        mul = mul * Config.DICE_PAIR_MUL
+    end
+    -- 顺子：任意三个连号
+    for v = 1, 4 do
+        if valueCount[v] and valueCount[v + 1] and valueCount[v + 2] then
+            if not out.dicePattern or out.dicePattern == "pair_dice" then out.dicePattern = "straight" end
+            out.extraThrow = 1
+            break
+        end
+    end
+
+    -- ④ 牌型
+    local bestRankN = 0
+    for _, n in pairs(rankCount) do bestRankN = max(bestRankN, n) end
+    if bestRankN >= 3 then out.cardPattern = "trips_card" elseif bestRankN == 2 then out.cardPattern = "pair_card" end
+    for s, n in pairs(suitCount) do
+        if n >= 3 then out.flushSuit = s end
+    end
+    out.royal = rankCount.J > 0 and rankCount.Q > 0 and rankCount.K > 0
+
+    -- ⑤ 召唤清单
+    local bestSquad
+    for k, i in ipairs(cards) do
+        local r = rankOf[i]
+        local pips = out.pips[i] or 0
+        local n = max(1, ceil(pips / Config.PIPS_PER_SOLDIER))
+        if k == 1 then n = n + bonus end
+        n = max(1, floor(n * mul + 0.5))
+        local star = 1 + starBonusAll
+        if rankCount[r] >= 3 then star = star + 2 elseif rankCount[r] == 2 then star = star + 1 end
+        star = min(3, star)
+        local sq = { unit = Config.RANKS[r].unit, star = star, suit = items[i].src.suit or "S", count = n, card = i }
+        out.squads[#out.squads + 1] = sq
+        out.total = out.total + n
+        if not bestSquad or n > bestSquad.count then bestSquad = sq end
+    end
+    if copy and bestSquad then
+        local c = { unit = bestSquad.unit, star = bestSquad.star, suit = bestSquad.suit, count = bestSquad.count, card = bestSquad.card, copied = true }
+        out.squads[#out.squads + 1] = c
+        out.total = out.total + c.count
+    end
+    if out.dicePattern == "six" then
+        out.squads[#out.squads + 1] = { unit = "bow", star = 3, suit = "S", count = 1, card = cards[1], divine = true }
+        out.total = out.total + 1
+    end
+    out.dice = dice
+    return out
 end
 
---- 「转运」保底：把结果改成至少三条（返回新数组，不改原表）
-function Combo.RigTriple(faces, face)
-    local out = {}
-    for i, f in ipairs(faces) do out[i] = f end
-    local have = 0
-    for _, f in ipairs(out) do
-        if f == face or f == "star" then have = have + 1 end
-    end
-    local i = 1
-    while have < 3 and i <= #out do
-        if out[i] ~= face and out[i] ~= "star" then
-            out[i] = face
-            have = have + 1
+--- 抓一把：保证至少 1 张牌 + 1 颗骰子，其余随机，不放回
+function Combo.Grab(bag, n)
+    local idx = {}
+    for i = 1, #bag do idx[i] = i end
+    for i = #idx, 2, -1 do local j = math.random(i); idx[i], idx[j] = idx[j], idx[i] end
+    local hand, used = {}, {}
+    local function takeFirst(kind)
+        for _, i in ipairs(idx) do
+            if not used[i] and bag[i].kind == kind then used[i] = true; hand[#hand + 1] = bag[i]; return end
         end
-        i = i + 1
     end
-    return out
+    takeFirst("card")
+    takeFirst("die")
+    for _, i in ipairs(idx) do
+        if #hand >= n then break end
+        if not used[i] then used[i] = true; hand[#hand + 1] = bag[i] end
+    end
+    -- 打乱顺序（影响出手位置/先后）
+    for i = #hand, 2, -1 do local j = math.random(i); hand[i], hand[j] = hand[j], hand[i] end
+    return hand
 end
 
 return Combo

@@ -221,7 +221,7 @@ local function BuildCombos()
         refs.comboCells[i] = cell
         cells[i] = cell
     end
-    refs.comboDetailGlyph = Views.ComboGlyph { combo = "pair", width = 72, height = 72 }
+    refs.comboDetailGlyph = Views.ComboGlyph { combo = "pair_card", width = 72, height = 72 }
     refs.comboDetailName = UI.Label { text = "", fontSize = 17, fontWeight = "bold", fontColor = PAL.luck, maxLines = 1 }
     refs.comboDetailDesc = UI.Label { text = "", fontSize = 13, fontColor = PAL.text, whiteSpace = "normal",
         maxLines = 3, width = "100%" }
@@ -303,11 +303,14 @@ function Screens.Build()
     }
 
     refs.battle = Views.BattleView { width = "100%", flexGrow = 1, flexBasis = 0 }
-    refs.tray = Views.TrayView { width = "100%", height = 176, flexShrink = 0,
+    refs.tray = Views.TrayView { width = "100%", height = 236, flexShrink = 0,
         onClick = function() Game.Throw() end }
 
-    refs.throwBtn = GameButton { text = "掷骰", variant = "primary", grow = 2, fontSize = 20,
-        onClick = function() Game.Throw() end }
+    -- 主按钮三态：抓一把×N → 开战 → 战斗中（禁用）
+    refs.throwBtn = GameButton { text = "抓一把", variant = "primary", grow = 2, fontSize = 19,
+        onClick = function()
+            if Game.state == "prep" and Game.throwsLeft <= 0 then Game.StartBattle() else Game.Throw() end
+        end }
     refs.raiseBtn = GameButton { text = "加注·" .. Config.RAISE_COST, grow = 1,
         onClick = function() Game.Raise() end }
     local comboBtn = GameButton { text = "组合", grow = 1, onClick = function() OpenCombos() end }
@@ -380,11 +383,21 @@ function Screens.Refresh()
         local g = Game.gold
         setText("gold", refs.gold, g >= 10000 and string.format("%.1f万", g / 10000) or tostring(g))
     end
-    if shown.charges ~= Game.charges then
-        shown.charges = Game.charges
-        setText("throw", refs.throwBtn, "掷骰×" .. Game.charges)
+    local mode, n = Game.state, Game.throwsLeft
+    if mode == "prep" and n <= 0 then mode = "start" end
+    if shown.throwMode ~= mode or shown.throwN ~= n then
+        shown.throwMode, shown.throwN = mode, n
+        if mode == "prep" then setText("throw", refs.throwBtn, "抓一把×" .. n)
+        elseif mode == "start" then setText("throw", refs.throwBtn, "开战")
+        else setText("throw", refs.throwBtn, "战斗中") end
     end
-    setDisabled("throwDis", refs.throwBtn, not Game.CanThrow())
+    local throwDisabled
+    if mode == "prep" then throwDisabled = not Game.CanThrow()
+    elseif mode == "start" then throwDisabled = not Game.CanStartBattle()
+    else throwDisabled = true end
+    setDisabled("throwDis", refs.throwBtn, throwDisabled)
+    local cost = Game.RaiseCost()
+    if shown.raiseCost ~= cost then shown.raiseCost = cost; setText("raise", refs.raiseBtn, "加注·" .. cost) end
     setDisabled("raiseDis", refs.raiseBtn, not Game.CanRaise())
 end
 

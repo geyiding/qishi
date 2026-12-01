@@ -216,6 +216,38 @@ function Art.DrawDie(nvg, cx, cy, size, angle, face, glow, glowT, pop)
 end
 
 ---------------------------------------------------------------------------
+-- 扑克花色（程序化绘制，不依赖字体字形）
+---------------------------------------------------------------------------
+function Art.Suit(nvg, suit, cx, cy, r, a)
+    a = a or 1
+    local def = Config.SUITS[suit]
+    local c = (def and def.red) and PAL.suitRed or PAL.suitBlack
+    nvgBeginPath(nvg)
+    if suit == "H" then
+        nvgMoveTo(nvg, cx, cy + r * 0.9)
+        nvgBezierTo(nvg, cx - r * 1.25, cy, cx - r * 0.75, cy - r * 1.0, cx, cy - r * 0.38)
+        nvgBezierTo(nvg, cx + r * 0.75, cy - r * 1.0, cx + r * 1.25, cy, cx, cy + r * 0.9)
+    elseif suit == "D" then
+        nvgMoveTo(nvg, cx, cy - r); nvgLineTo(nvg, cx + r * 0.72, cy)
+        nvgLineTo(nvg, cx, cy + r); nvgLineTo(nvg, cx - r * 0.72, cy)
+        nvgClosePath(nvg)
+    elseif suit == "S" then
+        nvgMoveTo(nvg, cx, cy - r * 0.95)
+        nvgBezierTo(nvg, cx + r * 1.25, cy - r * 0.05, cx + r * 0.75, cy + r * 0.85, cx, cy + r * 0.3)
+        nvgBezierTo(nvg, cx - r * 0.75, cy + r * 0.85, cx - r * 1.25, cy - r * 0.05, cx, cy - r * 0.95)
+        nvgMoveTo(nvg, cx, cy + r * 0.2); nvgLineTo(nvg, cx + r * 0.32, cy + r); nvgLineTo(nvg, cx - r * 0.32, cy + r)
+        nvgClosePath(nvg)
+    else -- C
+        nvgCircle(nvg, cx, cy - r * 0.45, r * 0.4)
+        nvgCircle(nvg, cx - r * 0.47, cy + r * 0.12, r * 0.4)
+        nvgCircle(nvg, cx + r * 0.47, cy + r * 0.12, r * 0.4)
+        nvgMoveTo(nvg, cx, cy); nvgLineTo(nvg, cx + r * 0.3, cy + r); nvgLineTo(nvg, cx - r * 0.3, cy + r)
+        nvgClosePath(nvg)
+    end
+    nvgFillColor(nvg, col(c, a)); nvgFill(nvg)
+end
+
+---------------------------------------------------------------------------
 -- 我方棋子（桌游锡兵 / 木棋子）
 -- (x, y) = 底座中心；s = 缩放；t = 时间
 ---------------------------------------------------------------------------
@@ -256,6 +288,12 @@ function Art.DrawUnit(nvg, u, x, y, s, t, rally)
     nvgBeginPath(nvg); nvgEllipse(nvg, 0, -R * 0.1, R * 0.92, R * 0.34)
     nvgFillPaint(nvg, nvgLinearGradient(nvg, 0, -R * 0.45, 0, R * 0.2, col(PAL.brass), col(PAL.brassDark)))
     nvgFill(nvg)
+
+    -- 底座前沿的花色徽记
+    if u.suit then
+        fillCircle(nvg, 0, R * 0.12, R * 0.3, col(PAL.ivory))
+        Art.Suit(nvg, u.suit, 0, R * 0.12, R * 0.2, 1)
+    end
 
     local by = -R * 0.15 + bob
     -- 身体（梯形 + 圆肩）
@@ -517,7 +555,7 @@ function Art.DrawIcon(nvg, kind, cx, cy, r, a)
         nvgFillColor(nvg, col(PAL.luck, a)); nvgFill(nvg)
         nvgStrokeColor(nvg, col(PAL.ink, a)); nvgStrokeWidth(nvg, max(1, r * 0.08)); nvgStroke(nvg)
     elseif kind == "die" then
-        Art.DrawDie(nvg, cx, cy, r * 1.5, -0.15, "star", nil, 0, 1)
+        Art.MiniDie(nvg, cx, cy, r * 1.5, 5, -0.15)
     elseif kind == "clover" then
         Art.Clover(nvg, cx, cy - r * 0.15, r * 0.9, true, a)
     elseif kind == "crown" then
@@ -557,18 +595,64 @@ function Art.Medal(nvg, cx, cy, r, kind, selected, t)
 end
 
 ---------------------------------------------------------------------------
--- 组合示意（组合表格子主图）：用迷你骰子摆出组合形状
+-- 迷你牌 / 迷你骰（平面版，用于组合表、图标）
+---------------------------------------------------------------------------
+local MINI_PIPS = {
+    { 0, 0 }, { -1, -1, 1, 1 }, { -1, -1, 0, 0, 1, 1 }, { -1, -1, 1, -1, -1, 1, 1, 1 },
+    { -1, -1, 1, -1, 0, 0, -1, 1, 1, 1 }, { -1, -1, 1, -1, -1, 0, 1, 0, -1, 1, 1, 1 },
+}
+function Art.MiniDie(nvg, cx, cy, size, v, tilt)
+    local h = size / 2
+    nvgSave(nvg); nvgTranslate(nvg, cx, cy); nvgRotate(nvg, tilt or 0)
+    nvgBeginPath(nvg); nvgRoundedRect(nvg, -h + 1, -h + 2, size, size, h * 0.3)
+    nvgFillColor(nvg, nvgRGBA(0, 0, 0, 70)); nvgFill(nvg)
+    nvgBeginPath(nvg); nvgRoundedRect(nvg, -h, -h, size, size, h * 0.3)
+    nvgFillPaint(nvg, nvgLinearGradient(nvg, 0, -h, 0, h, col(PAL.ivory), col(PAL.ivoryShade)))
+    nvgFill(nvg)
+    nvgStrokeColor(nvg, nvgRGBA(150, 128, 100, 255)); nvgStrokeWidth(nvg, 1); nvgStroke(nvg)
+    local p = MINI_PIPS[v] or MINI_PIPS[1]
+    local red = v == 1 or v == 4
+    for j = 1, #p, 2 do
+        nvgBeginPath(nvg); nvgCircle(nvg, p[j] * h * 0.5, p[j + 1] * h * 0.5, v == 1 and h * 0.3 or h * 0.17)
+        nvgFillColor(nvg, red and nvgRGBA(200, 30, 40, 255) or col(PAL.ink)); nvgFill(nvg)
+    end
+    nvgRestore(nvg)
+end
+
+local RANK_LABEL = { J = "J", Q = "Q", K = "K", A = "A", W = "王" }
+function Art.MiniCard(nvg, cx, cy, w, rank, suit, tilt)
+    local h = w * 1.4
+    nvgSave(nvg); nvgTranslate(nvg, cx, cy); nvgRotate(nvg, tilt or 0)
+    nvgBeginPath(nvg); nvgRoundedRect(nvg, -w / 2 + 1, -h / 2 + 2, w, h, w * 0.14)
+    nvgFillColor(nvg, nvgRGBA(0, 0, 0, 70)); nvgFill(nvg)
+    nvgBeginPath(nvg); nvgRoundedRect(nvg, -w / 2, -h / 2, w, h, w * 0.14)
+    nvgFillColor(nvg, col(PAL.ivory)); nvgFill(nvg)
+    nvgStrokeColor(nvg, nvgRGBA(120, 96, 70, 255)); nvgStrokeWidth(nvg, 1); nvgStroke(nvg)
+    local red = Config.SUITS[suit] and Config.SUITS[suit].red
+    local rk = Config.RANKS[rank]
+    if rk and rk.unit then Art.DrawFace(nvg, rk.unit, 0, h * 0.1, w * 0.3, 1) end
+    nvgFontFace(nvg, Art.FONT_BOLD); nvgFontSize(nvg, w * 0.42)
+    nvgTextAlign(nvg, NVG_ALIGN_CENTER + NVG_ALIGN_MIDDLE)
+    nvgFillColor(nvg, red and col(PAL.suitRed) or col(PAL.suitBlack))
+    nvgText(nvg, -w * 0.26, -h * 0.32, RANK_LABEL[rank] or "?")
+    Art.Suit(nvg, suit, w * 0.24, -h * 0.32, w * 0.13, 1)
+    nvgRestore(nvg)
+end
+
+---------------------------------------------------------------------------
+-- 组合示意（组合表格子主图）：用迷你牌 / 迷你骰摆出组合
+-- 每项：{ "c"|"d", rank|value, suit }
 ---------------------------------------------------------------------------
 local GLYPHS = {
-    pair      = { "sword", "sword" },
-    twopair   = { "sword", "sword", "bow", "bow" },
-    three     = { "sword", "sword", "sword" },
-    fullhouse = { "sword", "sword", "sword", "bow", "bow" },
-    four      = { "shield", "shield", "shield", "shield" },
-    five      = { "mage", "mage", "mage", "mage", "mage" },
-    rainbow   = { "sword", "bow", "shield", "mage" },
-    gold      = { "gold", "gold", "gold" },
-    lucky     = { "star", "star", "star" },
+    pair_card  = { { "c", "J", "S" }, { "c", "J", "H" } },
+    trips_card = { { "c", "K", "S" }, { "c", "K", "H" }, { "c", "K", "D" } },
+    flush      = { { "c", "J", "H" }, { "c", "Q", "H" }, { "c", "A", "H" } },
+    royal      = { { "c", "J", "S" }, { "c", "Q", "H" }, { "c", "K", "D" } },
+    pair_dice  = { { "d", 5 }, { "d", 5 } },
+    leopard    = { { "d", 3 }, { "d", 3 }, { "d", 3 } },
+    straight   = { { "d", 4 }, { "d", 5 }, { "d", 6 } },
+    six        = { { "d", 6 }, { "d", 6 }, { "d", 6 } },
+    lucky      = { { "d", 6 }, { "d", 6 } },
 }
 Art.GLYPHS = GLYPHS
 
@@ -576,23 +660,20 @@ function Art.ComboGlyph(nvg, key, x, y, w, h)
     local list = GLYPHS[key]
     if not list then return end
     local n = #list
-    local perRow = n <= 3 and n or math.ceil(n / 2)
-    local rows = math.ceil(n / perRow)
-    local size = min((w - 4) / perRow, (h - 4) / rows) * 0.92
-    local i = 0
-    for r = 1, rows do
-        local cnt = min(perRow, n - i)
-        local rowW = cnt * size
-        for c = 1, cnt do
-            i = i + 1
-            local cx = x + (w - rowW) / 2 + (c - 0.5) * size
-            local cy = y + (h - rows * size) / 2 + (r - 0.5) * size
-            Art.DrawDie(nvg, cx, cy, size * 0.9, 0, list[i], nil, 0, 1)
+    local isCard = list[1][1] == "c"
+    local unitW = isCard and min(w / (n * 0.78 + 0.4), h / 1.5) or min(w / (n + 0.3), h * 0.8)
+    local step = isCard and unitW * 0.78 or unitW * 1.02
+    local total = step * (n - 1)
+    for i, e in ipairs(list) do
+        local cx = x + w / 2 - total / 2 + (i - 1) * step
+        local tilt = (i - (n + 1) / 2) * 0.12
+        if e[1] == "c" then
+            Art.MiniCard(nvg, cx, y + h / 2, unitW, e[2], e[3], tilt)
+        else
+            Art.MiniDie(nvg, cx, y + h / 2 + (i % 2) * 2, unitW * 0.82, e[2], tilt * 0.8)
         end
     end
-    if key == "lucky" then
-        Art.Clover(nvg, x + w - size * 0.45, y + size * 0.45, size * 0.4, true, 1)
-    end
+    if key == "lucky" then Art.Clover(nvg, x + w - unitW * 0.3, y + unitW * 0.35, unitW * 0.3, true, 1) end
 end
 
 ---------------------------------------------------------------------------

@@ -68,3 +68,7 @@ CLAUDE.md
 /.opencode
 **/.pack-write-*
 /.cache/
+
+# Offline art preview outputs
+preview/node_modules/
+preview/out/

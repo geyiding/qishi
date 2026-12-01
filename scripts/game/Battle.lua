@@ -22,8 +22,8 @@ Battle.H = 420
 Battle.FRONT_Y = 318
 Battle.BACK_Y = 372
 Battle.WALL_Y = 400
-Battle.SLOT_X = { 45, 135, 225, 315 }
-local SLOT_ORDER = { 2, 3, 1, 4 }        -- 先占中间，阵型好看
+Battle.SLOT_X = Config.FIELD_X
+local SLOT_ORDER = { 3, 4, 2, 5, 1, 6 }  -- 先占中间，阵型好看
 
 local PROJ_POOL, PART_POOL, FLOAT_POOL = 64, 220, 48
 
@@ -40,7 +40,7 @@ end
 function Battle.New(game)
     local self = setmetatable({}, Battle)
     self.game = game
-    self.projectiles = newPool(PROJ_POOL, { kind = "arrow", x = 0, y = 0, tx = 0, ty = 0, target = false, speed = 0, dmg = 0, splash = 0 })
+    self.projectiles = newPool(PROJ_POOL, { kind = "arrow", x = 0, y = 0, tx = 0, ty = 0, target = false, src = false, speed = 0, dmg = 0, splash = 0 })
     self.particles = newPool(PART_POOL, { kind = "spark", x = 0, y = 0, vx = 0, vy = 0, life = 0, max = 1, size = 1, color = false })
     self.floaters = newPool(FLOAT_POOL, { x = 0, y = 0, text = "", life = 0, max = 1, color = false, size = 14 })
     self:Reset()
@@ -55,7 +55,10 @@ function Battle:Reset()
     for _, p in ipairs(self.floaters) do p.active = false end
     self.typeAtk = { sword = 1, bow = 1, shield = 1, mage = 1 }
     self.globalAtk = 1
-    self.rally = { sword = 0, bow = 0, shield = 0, mage = 0 }
+    self.waveAtk = 1          -- 本波临时加成（王室顺）
+    self.waveSpd = 1          -- 本波攻速（狂战币）
+    self.flushSuit = nil      -- 本波同花：该花色属性翻倍
+    self.active = false       -- false = 备战阶段（无敌人、不计时）
     self.wallMax = Config.WALL_HP
     self.wallHp = Config.WALL_HP
     self.wave = 0
@@ -105,10 +108,16 @@ end
 ---------------------------------------------------------------------------
 -- 我方棋子
 ---------------------------------------------------------------------------
+local function suitMul(self, u)
+    return (self.flushSuit and self.flushSuit == u.suit) and 2 or 1
+end
+
 local function unitStats(self, u)
     local base = Config.UNITS[u.type]
     local mul = Config.STAR_MUL[u.star]
-    return base.hp * mul, base.atk * mul * self.typeAtk[u.type] * self.globalAtk
+    local atk = base.atk * mul * self.typeAtk[u.type] * self.globalAtk * self.waveAtk
+    if u.suit == "S" then atk = atk * (1 + Config.SUIT_ATK * suitMul(self, u)) end
+    return base.hp * mul, atk
 end
 
 function Battle:CountUnits(type, star)
@@ -141,12 +150,13 @@ end
 function Battle:StarUpFx(u)
     self:Burst(u.x, u.y - 20, 18, Config.PAL.luck, 120, 3)
     self:Particle("ring", u.x, u.y - 10, 0, 0, 0.5, 40, Config.PAL.luck)
-    self:Float(u.x, u.y - 56, u.star == 3 and "★★★" or "★★", Config.PAL.luck, 18)
+    self:Float(u.x, u.y - 56, "升星", Config.PAL.luck, 15)
 end
 
---- 召唤：同种同星已有 2 个 → 直接合成升星；否则占空位；排满 → 升级同种最低星；还不行 → 折算金币
-function Battle:Summon(type, star)
+--- 召唤：同种同星已有 2 个 → 直接合成升星；否则占空位；排满 → 折算金币
+function Battle:Summon(type, star, suit)
     star = math.min(star, 3)
+    suit = suit or "S"
     if star < 3 and self:CountUnits(type, star) >= Config.MERGE_COUNT - 1 then
         local keep, removeIdx
         for i, u in ipairs(self.units) do
@@ -171,7 +181,7 @@ function Battle:Summon(type, star)
     local slot = freeSlot(self, row)
     if slot then
         local u = {
-            type = type, star = star, row = row, slot = slot,
+            type = type, star = star, suit = suit, row = row, slot = slot,
             x = Battle.SLOT_X[slot], y = row == "front" and Battle.FRONT_Y or Battle.BACK_Y,
             cdT = 0.3, atkAnim = 0, flash = 0, dead = false, hp = 1, maxHp = 1,
         }
@@ -214,45 +224,6 @@ function Battle:MergeChain(type, star)
     end
 end
 
-function Battle:Buff(type)
-    self.typeAtk[type] = self.typeAtk[type] + Config.BUFF_ATK
-    self.rally[type] = Config.RALLY_TIME
-    for _, u in ipairs(self.units) do
-        if u.type == type and not u.dead then
-            self:Particle("ring", u.x, u.y - 6, 0, 0, 0.45, 26, Config.FACES[type].color)
-            self:Float(u.x, u.y - 50, "攻↑", Config.PAL.good, 15)
-        end
-    end
-end
-
-function Battle:Rainbow()
-    for _, u in ipairs(self.units) do
-        local hp = unitStats(self, u)
-        u.maxHp, u.hp, u.dead = hp, hp, false
-        self:Particle("ring", u.x, u.y - 6, 0, 0, 0.6, 34, Config.PAL.luck)
-    end
-    self:HealWall(Config.RAINBOW_WALL)
-    self.game.AddGold(Config.RAINBOW_GOLD, Battle.W / 2, Battle.WALL_Y - 30)
-    self.flash, self.flashColor = 0.35, Config.PAL.luck
-end
-
-function Battle:Ult(type)
-    self.flash, self.flashColor = 0.5, Config.FACES[type].color
-    self.shake = 0.35
-    if type == "shield" then
-        self:HealWall(8)
-        for _, u in ipairs(self.units) do u.hp, u.dead = u.maxHp, false end
-        return
-    end
-    local dmg = 100 * Config.WAVE_HP_GROWTH ^ math.max(0, self.wave - 1)
-    for _, e in ipairs(self.enemies) do
-        if not e.dead then
-            self:Particle("ring", e.x, e.y, 0, 0, 0.5, 30, Config.FACES[type].color)
-            self:DamageEnemy(e, dmg)
-        end
-    end
-end
-
 function Battle:HealWall(n)
     self.wallHp = math.min(self.wallMax, self.wallHp + n)
     self:Float(Battle.W / 2, Battle.WALL_Y - 16, "+" .. n, Config.PAL.good, 18)
@@ -277,7 +248,15 @@ function Battle:StartWave(n)
     self.spawnTotal = #self.queue
     self.killed = 0
     self.boss = nil
+    self.active = true
     print(string.format("[Battle] Wave %d start, %d enemies", n, #self.queue))
+end
+
+--- 波次结束：清本波临时加成，复活全员，回到备战
+function Battle:EndWave()
+    self.active = false
+    self.waveAtk, self.waveSpd, self.flushSuit = 1, 1, nil
+    self:ReviveAll()
 end
 
 function Battle:SpawnEnemy(kind)
@@ -289,22 +268,31 @@ function Battle:SpawnEnemy(kind)
         atk = def.atk * Config.WAVE_ATK_GROWTH ^ (self.wave - 1), cd = def.cd, cdT = 0,
         radius = def.radius, flying = def.flying, isBoss = def.boss,
         flash = 0, dead = false, laneOff = (math.random() - 0.5) * 26, phase = math.random() * 6.28,
-        atkAnim = 0,
+        atkAnim = 0, poisonT = 0, poisonDps = 0,
     }
     if e.isBoss then e.x = Battle.W / 2; self.boss = e end
     self.enemies[#self.enemies + 1] = e
 end
 
-function Battle:DamageEnemy(e, dmg)
+--- @param src table|nil 出手的我方棋子（花色效果用）
+--- @param quiet boolean|nil 不飘字（毒伤）
+function Battle:DamageEnemy(e, dmg, src, quiet)
     if e.dead then return end
     e.hp = e.hp - dmg
-    e.flash = 0.12
-    self:Float(e.x + (math.random() - 0.5) * 10, e.y - e.radius - 6, tostring(math.floor(dmg + 0.5)), Config.PAL.text, 13)
+    if not quiet then
+        e.flash = 0.12
+        self:Float(e.x + (math.random() - 0.5) * 10, e.y - e.radius - 6, tostring(math.floor(dmg + 0.5)), Config.PAL.text, 13)
+    end
+    if src and src.suit == "C" then
+        e.poisonDps = math.max(e.poisonDps, dmg * Config.SUIT_POISON * suitMul(self, src) / 2)
+        e.poisonT = 2
+    end
     if e.hp <= 0 then
         e.dead = true
         self.killed = self.killed + 1
         self:Burst(e.x, e.y, e.isBoss and 40 or 12, Config.PAL.doom, e.isBoss and 200 or 110, e.isBoss and 4 or 2.5)
         local g = Config.ENEMIES[e.kind].gold
+        if src and src.suit == "D" then g = g + Config.SUIT_GOLD * suitMul(self, src) end
         self.game.AddGold(g, e.x, e.y)
         if e.isBoss then self.shake = 0.5; self.flash, self.flashColor = 0.4, Config.PAL.luck end
     end
@@ -359,6 +347,7 @@ function Battle:FireProjectile(kind, u, target, dmg, splash)
             p.x, p.y = u.x, u.y - 26
             p.tx, p.ty = target.x, target.y
             p.target = target
+            p.src = u
             p.speed = kind == "arrow" and 520 or 300
             p.dmg, p.splash = dmg, splash or 0
             return
@@ -370,12 +359,8 @@ function Battle:Update(dt)
     self.time = self.time + dt
     if self.flash > 0 then self.flash = self.flash - dt end
     if self.shake > 0 then self.shake = self.shake - dt end
-    for k, v in pairs(self.rally) do
-        if v > 0 then self.rally[k] = v - dt end
-    end
-
-    -- 出怪
-    if self.queueIdx <= #self.queue then
+    -- 出怪（只在开战阶段）
+    if self.active and self.queueIdx <= #self.queue then
         self.spawnT = self.spawnT - dt
         if self.spawnT <= 0 then
             self:SpawnEnemy(self.queue[self.queueIdx])
@@ -389,6 +374,10 @@ function Battle:Update(dt)
         if not e.dead then
             if e.flash > 0 then e.flash = e.flash - dt end
             if e.atkAnim > 0 then e.atkAnim = e.atkAnim - dt end
+            if e.poisonT > 0 then
+                e.poisonT = e.poisonT - dt
+                self:DamageEnemy(e, e.poisonDps * dt, nil, true)
+            end
             local blocker = (not e.flying) and e.y > Battle.FRONT_Y - 110 and pickBlocker(self, e) or nil
             if blocker then
                 local tx = blocker.x + e.laneOff
@@ -432,7 +421,10 @@ function Battle:Update(dt)
         u.summonT = (u.summonT or 0) + dt
         if not u.dead then
             local def = Config.UNITS[u.type]
-            local spd = self.rally[u.type] > 0 and Config.RALLY_SPEED or 1
+            local spd = self.waveSpd
+            if u.suit == "H" and u.hp < u.maxHp then
+                u.hp = math.min(u.maxHp, u.hp + u.maxHp * Config.SUIT_REGEN * suitMul(self, u) * dt)
+            end
             u.cdT = u.cdT - dt * spd
             if u.cdT <= 0 then
                 local target = nearestEnemy(self, u, def.range, def.kind ~= "melee")
@@ -442,7 +434,7 @@ function Battle:Update(dt)
                     u.atkAnim = 0.2
                     if def.kind == "melee" then
                         self:Particle("slash", target.x, target.y, 0, 0, 0.22, 18 + u.star * 4, Config.FACES[u.type].color)
-                        self:DamageEnemy(target, atk)
+                        self:DamageEnemy(target, atk, u)
                     else
                         self:FireProjectile(def.kind, u, target, atk, def.splash)
                     end
@@ -465,11 +457,11 @@ function Battle:Update(dt)
                     for _, e in ipairs(self.enemies) do
                         if not e.dead then
                             local ex, ey = e.x - p.tx, e.y - p.ty
-                            if ex * ex + ey * ey <= (p.splash + e.radius) ^ 2 then self:DamageEnemy(e, p.dmg) end
+                            if ex * ex + ey * ey <= (p.splash + e.radius) ^ 2 then self:DamageEnemy(e, p.dmg, p.src) end
                         end
                     end
                 elseif p.target and not p.target.dead then
-                    self:DamageEnemy(p.target, p.dmg)
+                    self:DamageEnemy(p.target, p.dmg, p.src)
                 end
                 p.target = false
             else

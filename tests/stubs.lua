@@ -25,7 +25,7 @@ local SIG = {
     nvgMoveTo = 2, nvgLineTo = 2, nvgQuadTo = 4, nvgBezierTo = 6,
     nvgRect = 4, nvgRoundedRect = 5, nvgCircle = 3, nvgEllipse = 4, nvgArc = 6,
     nvgStrokeWidth = 1, nvgTranslate = 2, nvgRotate = 1, nvgScale = 2, nvgScissor = 4,
-    nvgGlobalAlpha = 1, nvgFontSize = 1, nvgTextAlign = 1,
+    nvgGlobalAlpha = 1, nvgFontSize = 1, nvgTextAlign = 1, nvgTransform = 6,
 }
 
 local function ctxCheck(fname, ctx)

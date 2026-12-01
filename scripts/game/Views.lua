@@ -12,6 +12,7 @@ local Art = require("game/Art")
 local Game = require("game/Game")
 local Battle = require("game/Battle")
 local Tray = require("game/Tray")
+local TableArt = require("game/TableArt")
 
 local Views = {}
 local min, sin = math.min, math.sin
@@ -26,6 +27,7 @@ end
 -- BattleView
 ---------------------------------------------------------------------------
 local BattleView = UI.Widget:Extend("BattleView")
+local PREP_TEXT = "备战 · 抓一把召唤棋子"
 Views.BattleView = BattleView
 
 function BattleView:Init(props)
@@ -88,7 +90,7 @@ function BattleView:Render(nvg)
         local row = pass == 1 and "front" or "back"
         for _, u in ipairs(b.units) do
             if u.row == row then
-                Art.DrawUnit(nvg, u, ox + u.x * sx, oy + u.y * sy, s, t, b.rally[u.type] > 0)
+                Art.DrawUnit(nvg, u, ox + u.x * sx, oy + u.y * sy, s, t, b.waveSpd > 1 or b.waveAtk > 1)
             end
         end
     end
@@ -126,10 +128,14 @@ function BattleView:Render(nvg)
         end
     end
 
-    -- 顶部：本波进度条（剩余敌人）
-    local total = b.spawnTotal > 0 and b.spawnTotal or 1
-    local k = 1 - b.killed / total
-    Art.HpBar(nvg, l.x + l.w / 2, l.y + 8, l.w * 0.5, 6, k, Config.PAL.doom)
+    -- 顶部：本波进度条（剩余敌人）/ 备战提示
+    if b.active then
+        local total = b.spawnTotal > 0 and b.spawnTotal or 1
+        local k = 1 - b.killed / total
+        Art.HpBar(nvg, l.x + l.w / 2, l.y + 8, l.w * 0.5, 6, k, Config.PAL.doom)
+    elseif Game.state == "prep" then
+        Art.Text(nvg, l.x + l.w / 2, l.y + 18, PREP_TEXT, 15, Config.PAL.luck, 0.75 + 0.25 * sin(t * 3))
+    end
     -- Boss 血条
     if b.boss and not b.boss.dead then
         local by = l.y + 26
@@ -151,7 +157,9 @@ end
 local TrayView = UI.Widget:Extend("TrayView")
 Views.TrayView = TrayView
 
-local HINT = "点骰盘 · 掷骰"
+local HINT = "点牌桌 · 抓一把"
+local START_TEXT = "开战！"
+local FIGHT_TEXT = "战斗中…"
 
 function TrayView:Init(props)
     props = props or {}
@@ -163,44 +171,38 @@ function TrayView:Render(nvg)
     local tray = Game.tray
     if not tray then return end
     local t = Game.clock or 0
-    local sx, sy = l.w / Tray.W, l.h / Tray.H
-    local s = min(sx, sy)
-    local m = Tray.MARGIN * s
-    Art.DrawTray(nvg, l.x, l.y, l.w, l.h, m)
+    local VW, VH = Tray.VIEW_W, Tray.VIEW_H
+    local s = min(l.w / VW, l.h / VH)
+    local ox = l.x + (l.w - VW * s) / 2
+    local oy = l.y + (l.h - VH * s) / 2
 
     nvgSave(nvg)
-    nvgScissor(nvg, l.x + m, l.y + m, l.w - m * 2, l.h - m * 2)
+    nvgScissor(nvg, l.x, l.y, l.w, l.h)
+    nvgTranslate(nvg, ox, oy)
+    nvgScale(nvg, s, s)
+    TableArt.Draw(nvg, tray, t, Game.RESOLVE_AT)
 
-    -- 转运槽：左上角 3 片四叶草
+    -- 转运槽：左上 3 片四叶草
     local full = Game.luck >= Config.LUCK_MAX
     for i = 1, Config.LUCK_MAX do
         local a = full and (0.75 + 0.25 * sin(t * 8)) or 1
-        Art.Clover(nvg, l.x + m + 14 * s + (i - 1) * 20 * s, l.y + m + 13 * s, 7 * s, i <= Game.luck, a)
+        Art.Clover(nvg, 16 + (i - 1) * 18, 12, 6.5, i <= Game.luck, a)
     end
 
-    if tray.count == 0 then
-        local a = 0.55 + 0.45 * sin(t * 4)
-        Art.Text(nvg, l.x + l.w / 2, l.y + l.h / 2 + 22 * s, HINT, 16 * s, Config.PAL.text, a)
-    end
-
-    for i = 1, tray.count do
-        local d = tray.dice[i]
-        local pop = 1
-        if d.settled and d.settleT < 0.2 then pop = 1 + 0.15 * sin(d.settleT / 0.2 * math.pi) end
-        Art.DrawDie(nvg, l.x + d.x * sx, l.y + d.y * sy, Tray.DIE * s, d.a, d.shown, d.glow, d.glowT, pop)
-    end
-
-    -- 组合横幅
-    local bn = tray.banner
-    if bn and bn.t < 1.8 then
-        local sc = bn.t < 0.18 and (bn.t / 0.18) * 1.12 or (bn.t < 0.3 and 1.12 - (bn.t - 0.18) / 0.12 * 0.12 or 1)
-        local a = bn.t > 1.4 and (1.8 - bn.t) / 0.4 or 1
-        Art.Banner(nvg, l.x + l.w / 2, l.y + m + 24 * s, 150 * s, 34 * s, bn.text, bn.color, sc, a)
-    end
-
-    -- 投掷回复进度（底边细条）
-    if Game.charges < Game.chargeMax and Game.state == "play" then
-        Art.HpBar(nvg, l.x + l.w / 2, l.y + l.h - m - 8 * s, l.w * 0.4, 4 * s, Game.chargeT / Game.chargeTime, Config.PAL.luck)
+    if Game.state == "prep" then
+        if tray.count == 0 and not tray.rolling then
+            Art.Text(nvg, VW / 2, VH * 0.55, HINT, 17, Config.PAL.text, 0.55 + 0.45 * sin(t * 4))
+        end
+        if Game.autoStartT > 0 then
+            local k = 1 + 0.08 * sin(t * 10)
+            nvgSave(nvg); nvgTranslate(nvg, VW / 2, VH * 0.5); nvgScale(nvg, k, k)
+            Art.Text(nvg, 0, 0, START_TEXT, 30, Config.PAL.luck, 1)
+            nvgRestore(nvg)
+        end
+    elseif Game.state == "battle" then
+        nvgBeginPath(nvg); nvgRect(nvg, 0, 0, VW, VH)
+        nvgFillColor(nvg, nvgRGBA(10, 6, 16, 90)); nvgFill(nvg)
+        Art.Text(nvg, VW / 2, VH * 0.5, FIGHT_TEXT, 16, Config.PAL.textDim, 0.8)
     end
     nvgRestore(nvg)
 end
