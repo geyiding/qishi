@@ -1,0 +1,26 @@
+{
+  "$schema": "../schemas/project.schema.json",
+  "project_id": "m_95fh",
+  "author": {
+    "id": "675344608"
+  },
+  "entry": "main.lua",
+  "version": "1.0.0",
+  "taptap_publish": {
+    "title": "骰子骑士",
+    "description": "",
+    "category": "casual",
+    "screen_orientation": "portrait",
+    "collection_type": "casual",
+    "trial_note": "",
+    "app_platforms": "1,2",
+    "app_id": 1117082,
+    "developer_id": 381865,
+    "miniapp_id": "tapmcwp9npllhgsevj"
+  },
+  "assets": {
+    "icon": "",
+    "screenshots": [],
+    "promotional_image": ""
+  }
+}
