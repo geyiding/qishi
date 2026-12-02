@@ -622,7 +622,7 @@ function ImageBackdrop:Render(nvg)
     if p.fit == "cover" then
         ok = Assets.DrawCover(nvg, p.key, l.x, l.y, l.w, l.h, a)
     else
-        ok = Assets.Draw(nvg, p.key, l.x, l.y, l.w, l.h, a, p.radius)
+        ok = Assets.DrawContain(nvg, p.key, l.x, l.y, l.w, l.h, a, p.radius)
     end
     if not ok and p.fallbackColor then
         nvgBeginPath(nvg)

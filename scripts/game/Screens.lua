@@ -190,7 +190,7 @@ local function IconActionBtn(opts)
     local variant = opts.variant or "secondary"
     local c = BTN_COLORS[variant] or BTN_COLORS.secondary
     local bgNode = opts.fullImage
-        and Views.ImageBackdrop { key = c.tex, fit = "fill", fallbackColor = c.bg }
+        and Views.ImageBackdrop { key = c.tex, fit = "contain", fallbackColor = c.bg }
         or Views.NineSliceFrame { variant = c.tex, slice = SLICE_BTN, dstSlice = SLICE_BTN_DST, radius = 12 }
     local lbl = UI.Label {
         text = opts.text or "", fontSize = opts.fontSize or 15, fontWeight = "bold",
@@ -207,7 +207,9 @@ local function IconActionBtn(opts)
     local p = {
         width = opts.width, height = opts.height or 44, minHeight = opts.minHeight,
         flexGrow = opts.grow, flexShrink = opts.grow and 1 or 0,
-        alignSelf = opts.alignSelf, paddingHorizontal = opts.padH or 10, paddingVertical = opts.padV or 4,
+        alignSelf = opts.alignSelf, paddingHorizontal = opts.padH or 10,
+        paddingTop = opts.padTop or opts.padV or 4,
+        paddingBottom = opts.padBottom or opts.padV or 4,
         flexDirection = "row", justifyContent = "center", alignItems = "center", gap = opts.gap or 5,
         borderWidth = 0, backgroundColor = TRANSPARENT, overflow = opts.overflow or "hidden",
         transition = "scale 0.1s easeOut",
@@ -239,7 +241,7 @@ local function RoundIconBtn(opts)
     }
     mutedLine:SetVisible(false)
     local ch = {
-        Views.ImageBackdrop { key = "ui_round_btn", fit = "fill", radius = size / 2, fallbackColor = { 76, 44, 24, 245 } },
+        Views.ImageBackdrop { key = "ui_round_btn", fit = "contain", radius = size / 2, fallbackColor = { 76, 44, 24, 245 } },
         Views.Icon { kind = opts.icon, size = opts.iconSize or math.floor(size * 0.56) },
         mutedLine,
     }
@@ -1664,7 +1666,7 @@ local function BuildSettings()
     } }
 
     local closeBtn = CloseBtn(close)
-    closeBtn:SetStyle({ position = "absolute", top = 16, right = 10 })
+    closeBtn:SetStyle({ position = "absolute", top = 16, right = 12 })
 
     local card = UI.Panel {
         width = "92%", maxWidth = 368, height = 556,
@@ -1672,21 +1674,29 @@ local function BuildSettings()
         position = "relative", overflow = "visible",
         onClick = function() end,
         children = {
-            Views.ImageBackdrop { key = "ui_panel_parchment", fit = "fill", radius = 14, fallbackColor = { 244, 224, 182, 255 } },
+            Views.NineSliceFrame { variant = "ui_panel_parchment_body", slice = SLICE_PANEL, dstSlice = SLICE_PANEL_DST, radius = 14 },
             UI.Panel {
-                position = "absolute", top = 30, left = 0, width = "100%", height = 42,
-                borderWidth = 0, backgroundColor = TRANSPARENT,
+                position = "absolute", top = -28, left = 0, width = "100%", height = 74,
+                borderWidth = 0, backgroundColor = TRANSPARENT, pointerEvents = "none",
+                justifyContent = "center", alignItems = "center",
+                children = {
+                    Views.ImageBackdrop { key = "ui_panel_parchment_header", fit = "contain" },
+                },
+            },
+            UI.Panel {
+                position = "absolute", top = 0, left = 0, width = "100%", height = 42,
+                borderWidth = 0, backgroundColor = TRANSPARENT, pointerEvents = "none",
                 justifyContent = "center", alignItems = "center",
                 children = {
                     UI.Label {
-                        text = "系统设置", fontSize = 19, fontWeight = "bold",
+                        text = "系统设置", fontSize = 18, fontWeight = "bold",
                         fontColor = { 255, 226, 120, 255 }, textStroke = { width = 2.5, color = "#2C1206" },
                     },
                 },
             },
             closeBtn,
             UI.Panel {
-                position = "absolute", top = 84, bottom = 26, left = 30, right = 30,
+                position = "absolute", top = 56, bottom = 26, left = 26, right = 26,
                 borderWidth = 0, backgroundColor = TRANSPARENT, overflow = "hidden",
                 children = {
                     UI.ScrollView { width = "100%", height = "100%", scrollY = true, overflow = "hidden", children = { sections } },
@@ -2071,10 +2081,10 @@ local function BuildTitlePage()
     }
 
     local titleBanner = UI.Panel {
-        width = "94%", maxWidth = 360, height = 126, alignSelf = "center",
+        width = "92%", maxWidth = 346, height = 114, alignSelf = "center",
         borderWidth = 0, backgroundColor = TRANSPARENT,
         children = {
-            Views.ImageBackdrop { key = "title_logo", fit = "fill", fallbackColor = { 188, 128, 34, 235 } },
+            Views.ImageBackdrop { key = "title_logo", fit = "contain", fallbackColor = { 188, 128, 34, 235 } },
         },
     }
 
@@ -2089,7 +2099,7 @@ local function BuildTitlePage()
 
     refs.titleStartBtn = IconActionBtn {
         text = "开始冒险", variant = "hero_cta", fullImage = true,
-        width = "84%", height = 56, minHeight = 56, fontSize = 19, alignSelf = "center",
+        width = 236, height = 78, minHeight = 78, padTop = 18, padBottom = 6, fontSize = 18, alignSelf = "center",
         onClick = function()
             if Save.overwriteBlocked then
                 refs.cloudFailOverlay:Show()
@@ -2119,7 +2129,7 @@ local function BuildTitlePage()
     }
 
     local bottomCta = UI.Column {
-        width = "100%", flexShrink = 0, alignItems = "center", gap = 8,
+        width = "100%", flexShrink = 0, alignItems = "center", gap = 6, marginTop = 8,
         children = {
             refs.titleStartBtn,
             UI.Row { width = "100%", height = 44, flexShrink = 0, justifyContent = "space-between", children = {
@@ -2140,8 +2150,8 @@ local function BuildTitlePage()
                 children = { UI.Spacer(), refs.titleMusicBtn, refs.titleSfxBtn, setBtn } },
             titleBanner,
             recordPill,
-            UI.Spacer(),
             bottomCta,
+            UI.Spacer(),
         },
     }
     return refs.titlePage

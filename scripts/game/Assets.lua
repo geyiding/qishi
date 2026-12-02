@@ -133,8 +133,10 @@ Assets.PATHS = {
     table_bg        = "image/table/table_bg.png",
     title_bg        = "image/ui/title_bg.png",
     title_logo      = "image/ui/title_logo.png",
-    ui_panel_parchment = "image/ui/ui_panel_parchment.png",
-    ui_btn_primary  = "image/ui/ui_btn_primary.png",
+    ui_panel_parchment        = "image/ui/ui_panel_parchment.png",
+    ui_panel_parchment_body   = "image/ui/ui_panel_parchment_body.png",
+    ui_panel_parchment_header = "image/ui/ui_panel_parchment_header.png",
+    ui_btn_primary            = "image/ui/ui_btn_primary.png",
     ui_btn_secondary = "image/ui/ui_btn_secondary.png",
     ui_btn_green    = "image/ui/ui_btn_green.png",
     ui_btn_danger   = "image/ui/ui_btn_danger.png",
@@ -238,6 +240,35 @@ function Assets.DrawCover(nvg, key, x, y, w, h, alpha)
     local paint = nvgImagePattern(nvg, dx, dy, dw, dh, 0, id, alpha or 1)
     nvgBeginPath(nvg)
     nvgRect(nvg, x, y, w, h)
+    nvgFillPaint(nvg, paint)
+    nvgFill(nvg)
+    return true
+end
+
+function Assets.DrawContain(nvg, key, x, y, w, h, alpha, radius)
+    local id = Assets.Get(nvg, key)
+    if id <= 0 or type(nvgImagePattern) ~= "function" then return false end
+    local iw, ih = Assets.GetSize(nvg, key)
+    local dx, dy, dw, dh = x, y, w, h
+    if iw > 0 and ih > 0 and w > 0 and h > 0 then
+        local ir, br = iw / ih, w / h
+        if ir > br then
+            dw = w
+            dh = w / ir
+            dy = y + (h - dh) / 2
+        else
+            dh = h
+            dw = h * ir
+            dx = x + (w - dw) / 2
+        end
+    end
+    local paint = nvgImagePattern(nvg, dx, dy, dw, dh, 0, id, alpha or 1)
+    nvgBeginPath(nvg)
+    if radius and radius > 0 then
+        nvgRoundedRect(nvg, dx, dy, dw, dh, radius)
+    else
+        nvgRect(nvg, dx, dy, dw, dh)
+    end
     nvgFillPaint(nvg, paint)
     nvgFill(nvg)
     return true
