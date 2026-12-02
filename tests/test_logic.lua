@@ -328,5 +328,258 @@ do
     check("replay finish does not duplicate medals", Game.meta.medals == 10 and Game.wave == 1)
 end
 
+-- 9. v4：开局 3 兵种、9 种卡池、4 种地形/机关牌与主动卡牌战斗全覆盖
+do
+    local starterUnits = {}
+    for _, it in ipairs(Config.START_BAG) do
+        if it.kind == "card" and Config.RANKS[it.rank] and Config.RANKS[it.rank].unit then
+            starterUnits[Config.RANKS[it.rank].unit] = true
+        end
+    end
+    local nStarter = 0
+    for _ in pairs(starterUnits) do nStarter = nStarter + 1 end
+    check("START_BAG contains exactly 3 starter unit archetypes",
+        nStarter == 3 and starterUnits.sword and starterUnits.shield and starterUnits.bow)
+
+    -- 地形/机关牌不进卡池、不稀释兵种抽取，同种叠加等级
+    local items, n = table_({
+        { kind = "card", rank = "TF", suit = "C" },
+        { kind = "card", rank = "TF", suit = "D" },
+        { kind = "card", rank = "TS", suit = "S" },
+        { kind = "card", rank = "S",  suit = "S" },
+        { kind = "die",  type = "normal", value = 5 },
+    })
+    local out = Combo.Resolve(items, n)
+    check("terrain/trap cards do not enter unit pool and stack level",
+        #out.pool == 1 and out.pool[1].unit == "assassin" and #out.fieldCards == 3
+        and #out.fields == 2 and out.fields[1].level == 2,
+        string.format("pool=%d fields=%d", #out.pool, #out.fields))
+
+    -- 主动迎敌 / 坦克反伤 / 刺客闪袭 / 唤灵召唤 / 牧师盾疗 / 乐手鼓舞 / 4 地形机关 / 火魔远程交火
+    Game.Init()
+    Game.Reset({ skipTutorial = true })
+    local b = Game.battle
+    b.wave = 3
+    b:DeployField("frost_field", 1)
+    b:DeployField("war_forge", 1)
+    b:DeployField("spike_trap", 1)
+    b:DeployField("arrow_tower", 1)
+    b:Summon("sword", 1, "S")
+    b:Summon("shield", 1, "H")
+    b:Summon("assassin", 1, "S")
+    b:Summon("cannon", 1, "D")
+    b:Summon("necro", 2, "C")
+    b:Summon("priest", 2, "H")
+    b:Summon("bard", 2, "D")
+    b.units[1].hp = b.units[1].maxHp * 0.4
+    local swY0 = b.units[1].y
+    b.active = true
+    b.queue = { "imp", "skeleton", "slime" }
+    b.queueIdx = 4
+    b:SpawnEnemy("imp")
+    b:SpawnEnemy("skeleton")
+    b:SpawnEnemy("slime")
+    b.enemies[1].x = b.units[3].x; b.enemies[1].y = 140
+    b.enemies[2].x = b.units[1].x; b.enemies[2].y = 190
+    b.enemies[3].x = b.units[2].x; b.enemies[3].y = 205
+    local movedForward, sawMinion, sawBuff, sawHealOrShield, sawEnemyShot = false, false, false, false, false
+    for _ = 1, 30 * 6 do
+        b:Update(1 / 30)
+        if b.units[1].y < swY0 - 4 then movedForward = true end
+        if #(b.minions or {}) > 0 then sawMinion = true end
+        if b.units[1].buffT and b.units[1].buffT > 0 then sawBuff = true end
+        if b.units[1].hp > b.units[1].maxHp * 0.45 or (b.units[1].shield or 0) > 0 then sawHealOrShield = true end
+        for _, p in ipairs(b.projectiles) do if p.active and p.fromEnemy then sawEnemyShot = true end end
+    end
+    check("melee card marches forward actively", movedForward)
+    check("necro summons skeleton minions", sawMinion)
+    check("bard applies war-banner buff aura", sawBuff)
+    check("priest heals/shields allies", sawHealOrShield)
+    check("ranged enemy imp fires at allied cards", sawEnemyShot)
+end
+
+-- 10. v5：星级断层战力（2★>3×1★，3★>3×2★）、自走棋装备不进袋+合星退回、惊喜盲盒触发与4档开奖、读写档
+do
+    Game.Init()
+    Game.Reset({ skipTutorial = true })
+    local b = Game.battle
+    b:Summon("sword", 1, "S")
+    local u1 = b.units[1]
+    local hp1, atk1 = b:GetUnitStats(u1)
+
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle
+    b:Summon("sword", 2, "S")
+    local u2 = b.units[1]
+    local hp2, atk2 = b:GetUnitStats(u2)
+
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle
+    b:Summon("sword", 3, "S")
+    local u3 = b.units[1]
+    local hp3, atk3 = b:GetUnitStats(u3)
+
+    check("2-star HP/ATK strictly exceeds 3x 1-star", hp2 > hp1 * 3 and atk2 > atk1 * 3,
+        string.format("1*=(%.1f,%.1f) 2*=(%.1f,%.1f)", hp1, atk1, hp2, atk2))
+    check("3-star HP/ATK strictly exceeds 3x 2-star", hp3 > hp2 * 3 and atk3 > atk2 * 3,
+        string.format("2*=(%.1f,%.1f) 3*=(%.1f,%.1f)", hp2, atk2, hp3, atk3))
+
+    -- 装备直接佩戴 + 2格上限 + 合星继承并把溢出退回装备行囊 + 存档还原
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle
+    b:Summon("bow", 1, "S")
+    b:Summon("bow", 1, "S")
+    Game.equipInventory = { "blood_blade", "titan_armor", "swift_feather" }
+    local bagLenBefore = #Game.bag
+    check("attach equip 1 & 2 on unit 1 succeed",
+        Game.EquipFromInventory(1, 1) and Game.EquipFromInventory(1, 1))
+    check("equip inventory never dilutes Game.bag", #Game.bag == bagLenBefore)
+    check("attach 3rd equip on unit 1 rejected at slot cap 2",
+        not Game.EquipFromInventory(1, 1))
+    -- 把第 3 件贴给第 2 个 1★ 神射，再召唤第 3 个神射合星 → 留 2 件在 2★ 卡上，多余 1 件退回 equipInventory
+    check("attach 3rd equip to unit 2 succeeds", Game.EquipFromInventory(1, 2))
+    check("equipInventory empty before merge", #Game.equipInventory == 0)
+    local res = b:Summon("bow", 1, "S")
+    check("3rd bow merges into 2-star and refunds excess equip",
+        res == "merge" and #b.units == 1 and b.units[1].star == 2
+        and #(b.units[1].equips or {}) == 2 and #Game.equipInventory == 1)
+
+    -- 验证泰坦重甲/嗜血战刃战斗数值生效（对照裸身 2★ 神射）
+    local bowRawHp, bowRawAtk = Config.UNITS.bow.hp * Config.STAR_MUL[2], Config.UNITS.bow.atk * Config.STAR_MUL[2]
+    local hpArmored, atkArmored = b:GetUnitStats(b.units[1])
+    check("equipped titan_armor + blood_blade boost stats",
+        hpArmored > bowRawHp * 1.45 and atkArmored > bowRawAtk * 1.25)
+
+    -- 惊喜盲盒：高阶骰型触发 + 通关波次掉落 + 金币购买递增 + 4档开奖均有效
+    Game.Reset({ skipTutorial = true })
+    Game.gold = 60
+    check("initial box cost matches Config", Game.BoxBuyCost() == Config.BOX_BUY_COST)
+    check("BuyMysteryBox deducts gold and increments boxBuys/cost",
+        Game.BuyMysteryBox() and Game.mysteryBoxes == 1 and Game.BoxBuyCost() == Config.BOX_BUY_COST + Config.BOX_BUY_STEP)
+
+    local bagBeforeBox = #Game.bag
+    local ok1, p1 = Game.OpenMysteryBox(0.20) -- 55% 装备牌
+    check("box equip prize goes to equipInventory not bag",
+        ok1 and p1.kind == "equip" and #Game.equipInventory == 1 and #Game.bag == bagBeforeBox)
+
+    Game.mysteryBoxes = 3
+    local ok2, p2 = Game.OpenMysteryBox(0.65) -- 20% 稀有英雄牌
+    check("box rare unit prize pushes valid Config.RANKS unit card",
+        ok2 and p2.kind == "unit" and Config.RANKS[Game.bag[#Game.bag].rank].unit ~= nil)
+    local ok3, p3 = Game.OpenMysteryBox(0.82) -- 15% 地形/机关牌
+    check("box field prize pushes valid Config.RANKS field card",
+        ok3 and p3.kind == "field" and Config.RANKS[Game.bag[#Game.bag].rank].field ~= nil)
+    local wallBefore = Game.battle.wallMax
+    local goldBefore = Game.gold
+    local ok4, p4 = Game.OpenMysteryBox(0.95) -- 10% 传说大奖
+    check("box jackpot grants equip + 15 gold + wallMax+4",
+        ok4 and p4.kind == "jackpot" and Game.gold == goldBefore + 15 and Game.battle.wallMax == wallBefore + 4)
+
+    -- 投出顺子/豹子高阶骰型（diceBonus >= 3）触发盲盒
+    Game.Reset({ skipTutorial = true })
+    local items, n = table_({
+        { kind = "card", rank = "J", suit = "S" },
+        { kind = "die", type = "normal", value = 2 },
+        { kind = "die", type = "normal", value = 3 },
+        { kind = "die", type = "normal", value = 4 },
+    })
+    Game.outcome = Combo.Resolve(items, n)
+    Game.battle.units = {}
+    b = Game.battle
+    Game.state = "prep"; Game.throwsLeft = 0; Game.resolveT = 10
+    Game.reveal = { coins = 0, summon = 1, close = 2, cards = 0, dice = 0, lines = 0, slot = 0, slotEnd = 1, spins = {}, coinAt = {} }
+    Game.revealMark = { cards = 0, dice = 0, lines = 0, spins = 0, coins = 0 }
+    Game.applied = {}
+    Game.Update(0.016)
+    check("high dice combo >=3 grants MysteryBox", (Game.mysteryBoxes or 0) >= 1)
+
+    -- 存档 / 读档保留装备行囊、盲盒数、英雄已穿装备
+    Game.EquipFromInventory(1, 1) -- safely handle if unit exists
+    b:Summon("shield", 2, "H")
+    Game.equipInventory = { "arcane_tome" }
+    Game.EquipFromInventory(1, #b.units)
+    Game.equipInventory = { "crit_dagger" }
+    Game.mysteryBoxes = 2
+    Game.boxBuys = 1
+    local saved = Game.ExportRun()
+    Game.Reset({ skipTutorial = true })
+    check("ImportRun restores equipInventory, mysteryBoxes, boxBuys and unit equips",
+        Game.ImportRun(saved) and Game.mysteryBoxes == 2 and Game.boxBuys == 1
+        and Game.equipInventory[1] == "crit_dagger"
+        and Game.battle.units[#Game.battle.units].equips[1] == "arcane_tome")
+end
+
+-- 11. 通用特效库：目录完整性、职业预设引用、播放/跟随/过期、音效事件、弹道精灵与命中特效
+do
+    local Catalog = require("data/VfxCatalog")
+    local Vfx = require("game/Vfx")
+    local Assets = require("game/Assets")
+    local Audio = require("game/Audio")
+    local nFx, nProj = 0, 0
+    for _ in pairs(Catalog.EFFECTS) do nFx = nFx + 1 end
+    for _ in pairs(Catalog.PROJECTILES) do nProj = nProj + 1 end
+    check("vfx catalog has >= 60 effects and >= 18 projectiles", nFx >= 60 and nProj >= 18, nFx .. "/" .. nProj)
+    local okRefs = true
+    for name, p in pairs(Catalog.PRESETS) do
+        for _, k in ipairs({ "hit", "hit3", "skill", "cast", "status", "shield" }) do
+            if p[k] and not Catalog.EFFECTS[p[k]] then okRefs = false; print("bad ref", name, k, p[k]) end
+        end
+        if p.proj and not Catalog.PROJECTILES[p.proj] then okRefs = false end
+        if p.shoot and not Audio.SFX["vfx_" .. p.shoot] then okRefs = false end
+    end
+    for id, d in pairs(Catalog.EFFECTS) do
+        if not Audio.SFX["vfx_" .. d.sfx] or not Assets.Path("fx_" .. id) then okRefs = false end
+    end
+    check("every preset/effect references valid effects, sprites, sfx and asset paths", okRefs)
+    local unitsOk = true
+    for t, def in pairs(Config.UNITS) do
+        if not Vfx.PresetFor(def) then unitsOk = false; print("unit without fxPreset", t) end
+    end
+    for k, def in pairs(Config.ENEMIES) do
+        if not Vfx.PresetFor(def) then unitsOk = false; print("enemy without fxPreset", k) end
+    end
+    check("all units and enemies are bound to a vfx preset", unitsOk)
+
+    Game.Init()
+    Game.Reset({ skipTutorial = true })
+    local b = Game.battle
+    local sfxHeard = {}
+    local prevListener = Game.listeners.vfx
+    Game.listeners.vfx = function(key) sfxHeard[key] = (sfxHeard[key] or 0) + 1 end
+    local v = b:Vfx("fire_explosion", 100, 100, { scale = 1.5, delay = 0.1 })
+    check("Battle:Vfx spawns pooled instance with scaled size", v and v.active and math.abs(v.size - Catalog.EFFECTS.fire_explosion.size * 1.5) < 0.01)
+    b:Update(0.05)
+    check("delayed vfx stays silent before its delay", not sfxHeard.fire_explosion)
+    b:Update(0.1)
+    check("vfx emits its catalog sfx once delay elapses", sfxHeard.fire_explosion == 1)
+    for _ = 1, 30 do b:Update(0.05) end
+    check("non-loop vfx expires after its frame duration", not v.active)
+
+    b:Summon("bow", 1, "S")
+    b:Summon("cannon", 1, "D")
+    b.active = true
+    b.queue = { "slime" }; b.queueIdx = 2
+    b:SpawnEnemy("slime")
+    local e = b.enemies[1]
+    e.x, e.y = b.units[1].x, 150
+    e.hp, e.maxHp = 99999, 99999
+    local sawArrow, sawCannon, sawHitFx = false, false, false
+    for _ = 1, 30 * 4 do
+        b:Update(1 / 30)
+        for _, p in ipairs(b.projectiles) do
+            if p.active and p.sprite == "arrow" and p.hitFx == "arrow_hit" then sawArrow = true end
+            if p.active and p.sprite == "cannonball" and p.hitFx == "fire_explosion" then sawCannon = true end
+        end
+        for _, fx in ipairs(b.vfx) do
+            if fx.active and (fx.id == "arrow_hit" or fx.id == "fire_explosion") then sawHitFx = true end
+        end
+    end
+    check("archer projectile uses preset sprite + hit vfx", sawArrow)
+    check("cannoneer projectile uses cannonball + explosion vfx", sawCannon)
+    check("projectile impact spawns hit vfx", sawHitFx)
+    check("shoot sfx emitted from preset (bow_shot)", (sfxHeard.bow_shot or 0) > 0)
+    Game.listeners.vfx = prevListener
+end
+
 realPrint(string.format("test_logic: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end

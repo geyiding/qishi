@@ -20,6 +20,21 @@ for run = 1, N do
     local steps = 0
     while Game.state ~= "win" and Game.state ~= "over" and steps < 30 * 1200 do
         steps = steps + 1
+        while (Game.mysteryBoxes or 0) > 0 do
+            Game.OpenMysteryBox()
+        end
+        if #(Game.equipInventory or {}) > 0 and #(Game.battle.units or {}) > 0 then
+            local bestIdx, bestScore = nil, -1
+            for i, u in ipairs(Game.battle.units) do
+                if #(u.equips or {}) < (Config.MAX_UNIT_EQUIPS or 2) then
+                    local sc = (u.star or 1) * 10 - #(u.equips or {})
+                    if sc > bestScore then bestIdx, bestScore = i, sc end
+                end
+            end
+            if bestIdx then
+                Game.EquipFromInventory(1, bestIdx)
+            end
+        end
         if Game.state == "prep" then
             if Game.CountCurses() > 0 and Game.gold >= Game.PurifyCost() then
                 for i = 1, #Game.bag do

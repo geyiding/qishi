@@ -114,11 +114,26 @@ local function runSuite(prefix)
         Game.wave = 5; Game.battle.wave = 5
         Game.battle.waveShield = 1
         Game.battle.waveThunder = 1
+        Game.battle:DeployField("frost_field", 1)
+        Game.battle:DeployField("war_forge", 1)
+        Game.battle:DeployField("spike_trap", 1)
+        Game.battle:DeployField("arrow_tower", 1)
         Game.battle:Summon("sword", 3, "S")
         Game.battle:Summon("shield", 2, "H")
         Game.battle:Summon("mage", 3, "C")
         Game.battle:Summon("bow", 3, "D")
+        Game.battle:Summon("assassin", 2, "S")
+        Game.battle:Summon("cannon", 3, "D")
+        Game.battle:Summon("necro", 3, "C")
+        Game.battle:Summon("priest", 2, "H")
+        Game.battle:Summon("bard", 2, "D")
+        Game.equipInventory = { "blood_blade", "titan_armor", "arcane_tome", "thorns_crown" }
+        Game.EquipFromInventory(1, 1)
+        Game.EquipFromInventory(1, 2)
+        Game.EquipFromInventory(1, 3)
+        Game.EquipFromInventory(1, 1)
         assert(Game.StartBattle(), "start refused")
+        Game.battle:SpawnEnemy("imp")
         for i = 1, 30 * 20 do
             Game.Update(1 / 30)
             if i % 3 == 0 then renderAll() end
@@ -128,6 +143,11 @@ local function runSuite(prefix)
     try(prefix .. " all modals + refresh no widget allocation", function()
         local created = Stubs.created
         Screens.OpenBagModal("prep")
+        Screens.OpenEquipModal()
+        Game.mysteryBoxes = 2
+        Screens.OpenMysteryBox()
+        Game.OpenMysteryBox(0.2)
+        Screens.OpenMysteryBox(true)
         Screens.OpenCombos()
         Screens.OpenCodex()
         Screens.SetCodexTab("skins")

@@ -1,0 +1,148 @@
+-- scripts/data/VfxCatalog.lua
+-- 【自动生成，请勿手改】由 scratch/gen_vfx_lua.py 依据 vfx_catalog.py 生成。
+-- 通用特效素材库：60 组 6 帧序列特效（256×256/帧，3×2 图集）+ 18 种飞行道具 + 32 套职业预设 + 50 个配套音效。
+
+local M = {}
+
+M.SHEET_COLS, M.SHEET_ROWS, M.FRAMES, M.FRAME_PX = 3, 2, 6, 256
+
+-- id = { name, cat, fps, size(逻辑像素), sfx(音效 key，对应 assets/audio/sfx/vfx_<key>.mp3), loop }
+M.EFFECTS = {
+    slash_steel      = { name = "钢刃斩", cat = "attack", fps = 18, size = 70, blend = "add", sfx = "slash_light", loop = false },
+    slash_heavy      = { name = "狂暴重劈", cat = "attack", fps = 16, size = 96, blend = "add", sfx = "slash_heavy", loop = false },
+    slash_cross      = { name = "十字双斩", cat = "attack", fps = 18, size = 76, blend = "add", sfx = "slash_light", loop = false },
+    stab_shadow      = { name = "暗影刺击", cat = "attack", fps = 20, size = 66, blend = "add", sfx = "stab", loop = false },
+    claw_beast       = { name = "兽爪撕裂", cat = "attack", fps = 18, size = 70, blend = "add", sfx = "claw", loop = false },
+    smash_ground     = { name = "重锤震地", cat = "attack", fps = 15, size = 100, blend = "add", sfx = "smash", loop = false },
+    shield_bash      = { name = "圣盾猛击", cat = "attack", fps = 16, size = 80, blend = "add", sfx = "shield_bash", loop = false },
+    spear_thrust     = { name = "疾枪突刺", cat = "attack", fps = 20, size = 76, blend = "add", sfx = "spear", loop = false },
+    punch_impact     = { name = "崩拳冲击", cat = "attack", fps = 18, size = 70, blend = "add", sfx = "punch", loop = false },
+    arrow_hit        = { name = "箭矢命中", cat = "attack", fps = 20, size = 56, blend = "add", sfx = "arrow_hit", loop = false },
+    arcane_hit       = { name = "奥术爆裂", cat = "attack", fps = 18, size = 76, blend = "add", sfx = "magic_hit", loop = false },
+    holy_hit         = { name = "圣光闪击", cat = "attack", fps = 18, size = 66, blend = "add", sfx = "holy_hit", loop = false },
+    dark_hit         = { name = "幽冥蚀击", cat = "attack", fps = 16, size = 70, blend = "add", sfx = "dark_hit", loop = false },
+    music_hit        = { name = "音律冲击", cat = "attack", fps = 16, size = 66, blend = "add", sfx = "music_hit", loop = false },
+    gun_hit          = { name = "火药爆击", cat = "attack", fps = 20, size = 62, blend = "add", sfx = "gun_hit", loop = false },
+    nature_hit       = { name = "藤叶缠击", cat = "attack", fps = 16, size = 70, blend = "add", sfx = "nature_hit", loop = false },
+    fire_explosion   = { name = "烈焰爆炸", cat = "skill", fps = 15, size = 130, blend = "add", sfx = "fire_explosion", loop = false },
+    fire_pillar      = { name = "炎柱喷发", cat = "skill", fps = 15, size = 120, blend = "add", sfx = "fire_whoosh", loop = false },
+    meteor_impact    = { name = "陨星坠落", cat = "skill", fps = 14, size = 150, blend = "add", sfx = "meteor", loop = false },
+    ice_nova         = { name = "冰霜新星", cat = "skill", fps = 16, size = 130, blend = "add", sfx = "ice_shatter", loop = false },
+    ice_spikes       = { name = "寒冰尖刺", cat = "skill", fps = 16, size = 110, blend = "add", sfx = "ice_crack", loop = false },
+    frozen_block     = { name = "极寒冰封", cat = "skill", fps = 12, size = 80, blend = "add", sfx = "ice_crack", loop = false },
+    lightning_strike = { name = "天雷轰顶", cat = "skill", fps = 20, size = 130, blend = "add", sfx = "lightning", loop = false },
+    electric_burst   = { name = "雷光电球", cat = "skill", fps = 18, size = 100, blend = "add", sfx = "electric_zap", loop = false },
+    thunder_ring     = { name = "雷霆震环", cat = "skill", fps = 18, size = 130, blend = "add", sfx = "electric_zap", loop = false },
+    tornado          = { name = "狂风龙卷", cat = "skill", fps = 14, size = 120, blend = "add", sfx = "tornado", loop = false },
+    wind_blades      = { name = "风刃回旋", cat = "skill", fps = 18, size = 100, blend = "add", sfx = "wind_whoosh", loop = false },
+    poison_cloud     = { name = "剧毒瘴云", cat = "skill", fps = 12, size = 120, blend = "add", sfx = "poison", loop = false },
+    acid_splash      = { name = "腐蚀酸液", cat = "skill", fps = 16, size = 90, blend = "add", sfx = "acid", loop = false },
+    earth_spikes     = { name = "裂地岩刺", cat = "skill", fps = 15, size = 120, blend = "add", sfx = "earth", loop = false },
+    water_wave       = { name = "怒涛冲击", cat = "skill", fps = 15, size = 130, blend = "add", sfx = "water", loop = false },
+    shadow_vortex    = { name = "暗影漩涡", cat = "skill", fps = 14, size = 120, blend = "add", sfx = "void", loop = false },
+    void_blackhole   = { name = "虚空黑洞", cat = "skill", fps = 12, size = 130, blend = "add", sfx = "void", loop = false },
+    holy_pillar      = { name = "神圣光柱", cat = "skill", fps = 15, size = 120, blend = "add", sfx = "holy_choir", loop = false },
+    holy_judgement   = { name = "审判圣剑", cat = "skill", fps = 15, size = 130, blend = "add", sfx = "holy_choir", loop = false },
+    blood_burst      = { name = "血魔汲取", cat = "skill", fps = 16, size = 90, blend = "add", sfx = "blood", loop = false },
+    rune_circle      = { name = "奥术法阵", cat = "skill", fps = 14, size = 120, blend = "add", sfx = "magic_cast", loop = false },
+    energy_beam      = { name = "能量光束", cat = "skill", fps = 20, size = 110, blend = "add", sfx = "laser", loop = false },
+    crit_burst       = { name = "暴击星爆", cat = "skill", fps = 20, size = 90, blend = "add", sfx = "crit", loop = false },
+    shockwave_ring   = { name = "冲击波环", cat = "skill", fps = 18, size = 130, blend = "add", sfx = "smash", loop = false },
+    heal_burst       = { name = "治愈之光", cat = "support", fps = 14, size = 90, blend = "add", sfx = "heal", loop = false },
+    heal_circle      = { name = "生命法阵", cat = "support", fps = 12, size = 120, blend = "add", sfx = "heal", loop = false },
+    shield_bubble    = { name = "护盾结界", cat = "support", fps = 14, size = 100, blend = "add", sfx = "shield_up", loop = false },
+    buff_attack      = { name = "攻击强化", cat = "support", fps = 14, size = 90, blend = "add", sfx = "buff_up", loop = false },
+    buff_speed       = { name = "疾速加持", cat = "support", fps = 16, size = 90, blend = "add", sfx = "buff_up", loop = false },
+    buff_defense     = { name = "铁壁守护", cat = "support", fps = 14, size = 90, blend = "add", sfx = "shield_up", loop = false },
+    revive_phoenix   = { name = "凤凰涅槃", cat = "support", fps = 14, size = 130, blend = "add", sfx = "revive", loop = false },
+    summon_portal    = { name = "召唤魔阵", cat = "support", fps = 14, size = 110, blend = "add", sfx = "summon_fx", loop = false },
+    level_up         = { name = "升星荣光", cat = "support", fps = 14, size = 120, blend = "add", sfx = "level_up", loop = false },
+    teleport_flash   = { name = "瞬影闪现", cat = "support", fps = 20, size = 90, blend = "add", sfx = "teleport", loop = false },
+    stun_stars       = { name = "眩晕星环", cat = "status", fps = 12, size = 56, blend = "add", sfx = "stun", loop = true },
+    curse_mark       = { name = "厄运诅咒", cat = "status", fps = 12, size = 70, blend = "add", sfx = "curse_fx", loop = false },
+    burn_dot         = { name = "灼烧", cat = "status", fps = 14, size = 56, blend = "add", sfx = "burn", loop = true },
+    poison_dot       = { name = "中毒", cat = "status", fps = 12, size = 56, blend = "add", sfx = "poison", loop = true },
+    slow_frost       = { name = "冰缓", cat = "status", fps = 12, size = 60, blend = "add", sfx = "ice_crack", loop = true },
+    armor_break      = { name = "破甲", cat = "status", fps = 16, size = 70, blend = "add", sfx = "armor_break", loop = false },
+    gold_burst       = { name = "金币迸溅", cat = "misc", fps = 16, size = 80, blend = "add", sfx = "gold_fx", loop = false },
+    death_puff       = { name = "魂散烟尘", cat = "misc", fps = 16, size = 80, blend = "add", sfx = "death_puff", loop = false },
+    spawn_smoke      = { name = "登场烟尘", cat = "misc", fps = 18, size = 90, blend = "add", sfx = "spawn", loop = false },
+    boss_aura        = { name = "魔王威压", cat = "misc", fps = 12, size = 150, blend = "add", sfx = "boss_roar", loop = false },
+}
+
+M.EFFECT_ORDER = {
+    "slash_steel", "slash_heavy", "slash_cross", "stab_shadow", "claw_beast", "smash_ground",
+    "shield_bash", "spear_thrust", "punch_impact", "arrow_hit", "arcane_hit", "holy_hit",
+    "dark_hit", "music_hit", "gun_hit", "nature_hit", "fire_explosion", "fire_pillar",
+    "meteor_impact", "ice_nova", "ice_spikes", "frozen_block", "lightning_strike", "electric_burst",
+    "thunder_ring", "tornado", "wind_blades", "poison_cloud", "acid_splash", "earth_spikes",
+    "water_wave", "shadow_vortex", "void_blackhole", "holy_pillar", "holy_judgement", "blood_burst",
+    "rune_circle", "energy_beam", "crit_burst", "shockwave_ring", "heal_burst", "heal_circle",
+    "shield_bubble", "buff_attack", "buff_speed", "buff_defense", "revive_phoenix", "summon_portal",
+    "level_up", "teleport_flash", "stun_stars", "curse_mark", "burn_dot", "poison_dot",
+    "slow_frost", "armor_break", "gold_burst", "death_puff", "spawn_smoke", "boss_aura",
+}
+
+-- 飞行道具（统一朝右绘制，引擎按飞行方向旋转；图片 192×96）
+M.PROJECTILES = {
+    arrow         = { name = "木羽箭" },
+    arrow_fire    = { name = "火焰箭" },
+    ice_shard     = { name = "冰锥" },
+    arcane_orb    = { name = "奥术法球" },
+    fireball      = { name = "火球" },
+    dark_bolt     = { name = "暗影箭" },
+    holy_orb      = { name = "圣光弹" },
+    music_note    = { name = "音符弹" },
+    cannonball    = { name = "炮弹" },
+    lightning_orb = { name = "雷电球" },
+    poison_glob   = { name = "毒液弹" },
+    wind_blade    = { name = "风刃" },
+    dagger        = { name = "飞刀" },
+    spear         = { name = "投枪" },
+    shuriken      = { name = "手里剑" },
+    rock          = { name = "巨石" },
+    water_orb     = { name = "水弹" },
+    leaf_dart     = { name = "飞叶" },
+}
+M.PROJECTILE_ORDER = { "arrow", "arrow_fire", "ice_shard", "arcane_orb", "fireball", "dark_bolt", "holy_orb", "music_note", "cannonball", "lightning_orb", "poison_glob", "wind_blade", "dagger", "spear", "shuriken", "rock", "water_orb", "leaf_dart" }
+
+-- 音效 key 列表（Audio 以 "vfx_" .. key 注册）
+M.SFX = { "slash_light", "slash_heavy", "stab", "claw", "smash", "shield_bash", "spear", "punch", "bow_shot", "arrow_hit", "magic_cast", "magic_hit", "holy_hit", "dark_hit", "music_hit", "gun_hit", "nature_hit", "fire_explosion", "fire_whoosh", "meteor", "ice_shatter", "ice_crack", "lightning", "electric_zap", "wind_whoosh", "tornado", "poison", "acid", "earth", "water", "void", "holy_choir", "blood", "laser", "crit", "heal", "shield_up", "buff_up", "revive", "summon_fx", "level_up", "teleport", "stun", "curse_fx", "burn", "armor_break", "gold_fx", "death_puff", "spawn", "boss_roar" }
+
+-- 职业特效预设：新角色在 Config.UNITS 中写 fxPreset = "<预设名>" 即可整套复用命中/弹道/技能/音效
+M.PRESETS = {
+    warrior       = { name = "剑士/战士", hit = "slash_steel", hit3 = "slash_heavy", skill = "slash_cross" },
+    berserker     = { name = "狂战士", hit = "slash_heavy", hit3 = "slash_heavy", skill = "shockwave_ring" },
+    duelist       = { name = "双刀客", hit = "slash_cross", hit3 = "slash_cross", skill = "wind_blades" },
+    paladin       = { name = "圣骑士/坦克", hit = "shield_bash", hit3 = "shield_bash", skill = "smash_ground", cast = "buff_defense" },
+    guardian      = { name = "重锤守卫", hit = "smash_ground", hit3 = "smash_ground", skill = "shockwave_ring", cast = "buff_defense" },
+    assassin      = { name = "刺客", hit = "stab_shadow", hit3 = "stab_shadow", skill = "crit_burst", cast = "teleport_flash" },
+    beast         = { name = "野兽/狼人", hit = "claw_beast", hit3 = "claw_beast", skill = "blood_burst" },
+    lancer        = { name = "枪兵", hit = "spear_thrust", hit3 = "spear_thrust", skill = "wind_blades" },
+    monk          = { name = "武僧/拳师", hit = "punch_impact", hit3 = "punch_impact", skill = "shockwave_ring", cast = "buff_attack" },
+    archer        = { name = "弓手", proj = "arrow", hit = "arrow_hit", shoot = "bow_shot", skill = "wind_blades" },
+    fire_archer   = { name = "火焰弓手", proj = "arrow_fire", hit = "fire_explosion", hitScale = 0.5, shoot = "bow_shot", skill = "fire_pillar" },
+    arcane_mage   = { name = "奥术法师", proj = "arcane_orb", hit = "arcane_hit", shoot = "magic_cast", skill = "rune_circle", cast = "rune_circle" },
+    fire_mage     = { name = "火焰法师", proj = "fireball", hit = "fire_explosion", hitScale = 0.7, shoot = "fire_whoosh", skill = "meteor_impact", cast = "rune_circle" },
+    frost_mage    = { name = "冰霜法师", proj = "ice_shard", hit = "ice_nova", hitScale = 0.6, shoot = "ice_crack", skill = "ice_spikes", status = "slow_frost" },
+    storm_mage    = { name = "雷电法师", proj = "lightning_orb", hit = "electric_burst", hitScale = 0.7, shoot = "electric_zap", skill = "lightning_strike" },
+    necromancer   = { name = "死灵/术士", proj = "dark_bolt", hit = "dark_hit", shoot = "dark_hit", skill = "summon_portal", cast = "shadow_vortex" },
+    void_caller   = { name = "虚空法师", proj = "dark_bolt", hit = "shadow_vortex", hitScale = 0.6, skill = "void_blackhole" },
+    priest        = { name = "牧师/治疗", proj = "holy_orb", hit = "holy_hit", skill = "heal_burst", cast = "heal_circle", shield = "shield_bubble" },
+    templar       = { name = "审判者", proj = "holy_orb", hit = "holy_hit", skill = "holy_judgement", cast = "holy_pillar" },
+    bard          = { name = "吟游诗人", proj = "music_note", hit = "music_hit", skill = "buff_attack", cast = "buff_speed" },
+    cannoneer     = { name = "炮手", proj = "cannonball", hit = "fire_explosion", hitScale = 0.75, shoot = "gun_hit", skill = "meteor_impact" },
+    gunner        = { name = "火枪手", proj = "cannonball", projScale = 0.55, hit = "gun_hit", shoot = "gun_hit", skill = "crit_burst" },
+    druid         = { name = "德鲁伊", proj = "leaf_dart", hit = "nature_hit", skill = "heal_circle", cast = "nature_hit" },
+    plaguebearer  = { name = "毒师", proj = "poison_glob", hit = "acid_splash", skill = "poison_cloud", status = "poison_dot" },
+    windwalker    = { name = "风行者", proj = "wind_blade", hit = "wind_blades", hitScale = 0.6, shoot = "wind_whoosh", skill = "tornado" },
+    ninja         = { name = "忍者", proj = "shuriken", hit = "stab_shadow", shoot = "wind_whoosh", skill = "teleport_flash" },
+    knife_thrower = { name = "飞刀手", proj = "dagger", hit = "stab_shadow", shoot = "stab", skill = "crit_burst" },
+    javelineer    = { name = "投枪手", proj = "spear", hit = "spear_thrust", shoot = "spear", skill = "earth_spikes" },
+    geomancer     = { name = "大地术士", proj = "rock", hit = "earth_spikes", hitScale = 0.6, shoot = "earth", skill = "smash_ground" },
+    tidecaller    = { name = "潮汐祭司", proj = "water_orb", hit = "water_wave", hitScale = 0.55, shoot = "water", skill = "water_wave" },
+    phoenix       = { name = "凤凰/复活", proj = "fireball", hit = "fire_explosion", hitScale = 0.6, skill = "revive_phoenix" },
+    laser_mech    = { name = "能量机兵", proj = "arcane_orb", hit = "energy_beam", hitScale = 0.6, shoot = "laser", skill = "energy_beam" },
+}
+
+return M

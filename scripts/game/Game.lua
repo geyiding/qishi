@@ -1,6 +1,6 @@
 -- Game.lua
 -- 状态机：
---   title（标题主页）→ prep（备战：抓一把丢 ×3）→ battle（自动战斗）→ reward（进货三选一 / 精简袋子）→ prep …
+--   title（标题主页）→ prep（备战：每波抓一把丢；教学关沿用三把固定脚本）→ battle（自动战斗）→ reward（进货三选一 / 精简袋子）→ prep …
 --   城墙归零 → over；打完第 RUN_WAVES 波 → win
 -- 扩展玩法：Boss 厄运诅咒（骷髅牌 / 厄运黑骰）+ 金币净化、精简删件、传奇硬币图鉴、棋子外观、自动战斗与二倍速、3步引导。
 
@@ -97,7 +97,7 @@ function Game.Reset(opts)
     Game.bag = {}
     for i, it in ipairs(Config.START_BAG) do Game.bag[i] = copyItem(it) end
     Game.handSize = Config.HAND_SIZE
-    Game.throwsLeft = Config.THROWS_PER_WAVE
+    Game.throwsLeft = startTut and Config.TUTORIAL_THROWS or Config.THROWS_PER_WAVE
     Game.raises = 0
     Game.purifyCount = 0
     Game.luck = 0
@@ -109,6 +109,10 @@ function Game.Reset(opts)
     Game.autoThrowT = 0.6
     Game.summonQ, Game.summonIdx, Game.summonT = {}, 1, 0
     Game.rewardOptions = {}
+    Game.equipInventory = {}
+    Game.mysteryBoxes = 0
+    Game.boxBuys = 0
+    Game.lastBoxPrize = nil
     Game.battle:Reset()
     Game.battle.wave = Game.wave
     Game.tray.count = 0
@@ -362,7 +366,7 @@ local function buildSchedule(out)
     local S = { spins = {}, coinAt = {} }
     local t = 0
     S.cards = t
-    t = t + REVEAL.cardHold + REVEAL.cardStep * math.max(1, #out.pool + #out.curseIdx)
+    t = t + REVEAL.cardHold + REVEAL.cardStep * math.max(1, #out.pool + #(out.fieldCards or {}) + #out.curseIdx)
     S.dice = t
     t = t + REVEAL.dieHold + REVEAL.dieStep * math.max(1, #out.dice)
     S.lines = t
@@ -432,23 +436,46 @@ local function applySummon()
     if out.gold > 0 then Game.AddGold(out.gold, Battle.W / 2, Battle.WALL_Y - 30) end
     Game.luck = math.min(Config.LUCK_MAX, Game.luck + out.luckDelta)
     if out.total <= Config.LUCK_BAD and not Game.lucky then Game.luck = math.min(Config.LUCK_MAX, Game.luck + 1) end
-    if out.haste > 0 then b.waveSpd = b.waveSpd + out.haste end
+    if out.haste > 0 then
+        b.waveSpd = b.waveSpd + out.haste
+        for i, u in ipairs(b.units) do
+            b:Vfx("buff_speed", u.x, u.y - Battle.CARD_H * 0.5, { scale = 0.8, follow = u, offY = -Battle.CARD_H * 0.5, delay = i * 0.04, silent = i > 1 })
+        end
+    end
     if out.shieldBuff > 0 then
         b.waveShield = b.waveShield + out.shieldBuff
         b:ApplyWaveShield()
+        for i, u in ipairs(b.units) do
+            b:Vfx("shield_bubble", u.x, u.y - Battle.CARD_H * 0.5, { scale = 0.85, follow = u, offY = -Battle.CARD_H * 0.5, delay = i * 0.04, silent = i > 1 })
+        end
     end
     if out.thunderStrike > 0 then b.waveThunder = b.waveThunder + out.thunderStrike end
-    if out.doomPips > 0 then b.pendingDoomPips = (b.pendingDoomPips or 0) + out.doomPips end
+    if out.doomPips > 0 then
+        b.pendingDoomPips = (b.pendingDoomPips or 0) + out.doomPips
+        b:Vfx("curse_mark", Battle.W / 2, 150, { scale = 1.6 })
+    end
     if out.wallDelta ~= 0 then
         b.wallHp = math.min(b.wallMax, math.max(1, b.wallHp + out.wallDelta))
     end
     if out.curseCards > 0 or out.doomPips > 0 then Game.Emit("curse") end
+    for _, f in ipairs(out.fields or {}) do
+        b:DeployField(f.fieldType, f.level)
+        for _, idx in ipairs(f.idxList or {}) do
+            local o = tray.items[idx]
+            if o then o.lift = 0.001 end
+        end
+    end
     for _, sq in ipairs(out.squads) do
         Game.summonQ[#Game.summonQ + 1] = sq
     end
     for _, t in ipairs(out.pool) do
         local o = tray.items[t.idx]
         if o then o.lift = 0.001 end
+    end
+    if not Game.isTutorial and (out.diceBonus or 0) >= (Config.BOX_COMBO_MIN_BONUS or 3) then
+        Game.mysteryBoxes = (Game.mysteryBoxes or 0) + 1
+        b:Float(Battle.W / 2, Battle.FRONT_Y - 76, "惊喜盲盒 +1!", Config.PAL.luck, 15)
+        Game.ShowToast("高阶组合！获得【惊喜盲盒】×1", true)
     end
     if out.total > 0 then Game.Emit("summon") end
     Game.summonT = 0
@@ -462,12 +489,23 @@ local function stepResolve(dt)
     local t = Game.resolveT
 
     -- 牌桌联动：牌 / 骰 / 币 依次亮起（和弹窗同步）
-    local nCards = #out.pool + #out.curseIdx
+    local nPool, nFieldC = #out.pool, #(out.fieldCards or {})
+    local nCards = nPool + nFieldC + #out.curseIdx
     while M.cards < nCards and t >= S.cards + REVEAL.cardStep * M.cards do
         M.cards = M.cards + 1
-        local isPool = M.cards <= #out.pool
-        local o = tray.items[isPool and out.pool[M.cards].idx or out.curseIdx[M.cards - #out.pool]]
-        if o then o.glow = isPool and Config.PAL.luck or Config.PAL.bad; o.glowT = 0 end
+        local o, glowCol
+        if M.cards <= nPool then
+            o = tray.items[out.pool[M.cards].idx]
+            glowCol = Config.PAL.luck
+        elseif M.cards <= nPool + nFieldC then
+            local fc = out.fieldCards[M.cards - nPool]
+            o = tray.items[fc.idx]
+            glowCol = (Config.FACES[fc.fieldType] and Config.FACES[fc.fieldType].color) or Config.PAL.good
+        else
+            o = tray.items[out.curseIdx[M.cards - nPool - nFieldC]]
+            glowCol = Config.PAL.bad
+        end
+        if o then o.glow = glowCol; o.glowT = 0 end
         Game.Emit("click")
     end
     while M.dice < #out.dice and t >= S.dice + REVEAL.dieStep * M.dice do
@@ -539,22 +577,193 @@ function Game.StartBattle()
     return true
 end
 
+local function shuffle(list)
+    for i = #list, 2, -1 do
+        local j = math.random(i)
+        list[i], list[j] = list[j], list[i]
+    end
+    return list
+end
+
 local function rollRewards()
-    local pool = {}
+    local ownedRanks = {}
+    for _, it in ipairs(Game.bag or {}) do
+        if it.kind == "card" and it.rank then ownedRanks[it.rank] = true end
+    end
+
+    local unitPool, newUnitPool, fieldPool, utilPool = {}, {}, {}, {}
     for _, r in ipairs(Config.REWARDS) do
         local lockedCoin = r.unlockCoin and not Game.meta.unlockedCoins[r.unlockCoin]
         if not lockedCoin and not (r.id == "hand" and Game.handSize >= Config.MAX_HAND) then
-            pool[#pool + 1] = r
+            if r.slot == "unit" then
+                unitPool[#unitPool + 1] = r
+                if r.item and r.item.rank and not ownedRanks[r.item.rank] then
+                    newUnitPool[#newUnitPool + 1] = r
+                end
+            elseif r.slot == "field" then
+                fieldPool[#fieldPool + 1] = r
+            else
+                utilPool[#utilPool + 1] = r
+            end
         end
     end
-    for i = #pool, 2, -1 do
-        local j = math.random(i)
-        pool[i], pool[j] = pool[j], pool[i]
+    shuffle(unitPool); shuffle(newUnitPool); shuffle(fieldPool); shuffle(utilPool)
+
+    local picked, used = {}, {}
+    local function pickFrom(list)
+        for _, r in ipairs(list) do
+            if not used[r.id] then
+                used[r.id] = true
+                picked[#picked + 1] = r
+                return true
+            end
+        end
     end
-    Game.rewardOptions = { pool[1], pool[2], pool[3] }
+
+    -- 第 1 槽：优先未拥有的新兵种牌，构筑流派
+    if #newUnitPool > 0 then pickFrom(newUnitPool) else pickFrom(unitPool) end
+    -- 第 2 槽：地形 / 机关牌（与常规工具交错出现，首两波更高概率拿到战术牌）
+    if #fieldPool > 0 and (Game.wave <= 2 or math.random() < 0.72) then
+        pickFrom(fieldPool)
+    else
+        pickFrom(utilPool)
+    end
+    -- 第 3 槽：硬币 / 骰子 / 扩容 或 再来一张新兵种
+    if not pickFrom(utilPool) then pickFrom(unitPool) end
+    -- 兜底补齐 3 个
+    for _, pool in ipairs({ unitPool, fieldPool, utilPool }) do
+        while #picked < 3 and pickFrom(pool) do end
+    end
+    Game.rewardOptions = picked
 end
 
 local SUIT_KEYS = { "S", "H", "C", "D" }
+local RARE_BOX_RANKS = { "Q", "S", "G", "N", "P", "B" }
+
+function Game.BoxBuyCost()
+    return (Config.BOX_BUY_COST or 15) + (Game.boxBuys or 0) * (Config.BOX_BUY_STEP or 5)
+end
+
+function Game.CanBuyMysteryBox()
+    return (Game.state == "prep" or Game.state == "reward")
+        and not Game.isTutorial
+        and Game.gold >= Game.BoxBuyCost()
+end
+
+function Game.BuyMysteryBox()
+    if Game.isTutorial then return false, "教学关暂不可购置盲盒" end
+    if Game.state ~= "prep" and Game.state ~= "reward" then return false, "仅可在备战或结算阶段购买" end
+    local cost = Game.BoxBuyCost()
+    if Game.gold < cost then return false, "金币不足" end
+    Game.gold = Game.gold - cost
+    Game.boxBuys = (Game.boxBuys or 0) + 1
+    Game.mysteryBoxes = (Game.mysteryBoxes or 0) + 1
+    Game.dirty = true
+    Game.Emit("coin")
+    Game.Emit("save")
+    Game.ShowToast("购得【惊喜盲盒】×1！快去开启吧", true)
+    return true
+end
+
+function Game.EquipFromInventory(invIdx, unitIdx)
+    if Game.state == "title" or Game.state == "over" or Game.state == "win" then
+        return false, "当前阶段不可佩戴装备"
+    end
+    local eqId = Game.equipInventory and Game.equipInventory[invIdx]
+    if not eqId or not Config.EQUIPS[eqId] then return false, "未找到该装备牌" end
+    local ok, err = Game.battle:AttachEquip(unitIdx, eqId)
+    if not ok then return false, err end
+    table.remove(Game.equipInventory, invIdx)
+    Game.dirty = true
+    Game.Emit("equip")
+    Game.Emit("save")
+    local eq = Config.EQUIPS[eqId]
+    Game.ShowToast("已为英雄佩戴「" .. eq.name .. "」", true)
+    return true
+end
+
+function Game.OpenMysteryBox(forcedRoll)
+    if (Game.mysteryBoxes or 0) < 1 then
+        return false, "暂无未开启的惊喜盲盒"
+    end
+    Game.mysteryBoxes = Game.mysteryBoxes - 1
+    local r = forcedRoll or math.random()
+    local prize
+    if r < 0.55 then
+        local order = Config.EQUIP_ORDER or { "blood_blade" }
+        local eid = order[math.random(#order)]
+        local eq = Config.EQUIPS[eid]
+        Game.equipInventory[#Game.equipInventory + 1] = eid
+        prize = {
+            kind = "equip",
+            id = eid,
+            title = eq.name,
+            tag = "装备牌 · " .. eq.tag,
+            sub = eq.desc,
+            icon = eq.icon,
+            col = eq.col,
+            note = "已放入「装备行囊」（不占牌袋），可随时直接贴给场上英雄！",
+        }
+    elseif r < 0.75 then
+        local rankKey = RARE_BOX_RANKS[math.random(#RARE_BOX_RANKS)]
+        local uType = Config.RANKS[rankKey].unit
+        local uDef = Config.UNITS[uType]
+        local uFace = Config.FACES[uType]
+        Game.bag[#Game.bag + 1] = { kind = "card", rank = rankKey, suit = SUIT_KEYS[math.random(4)] }
+        prize = {
+            kind = "unit",
+            id = uType,
+            rank = rankKey,
+            title = uDef.name .. " 卡牌",
+            tag = "稀有兵种 · " .. (uDef.role or "战友"),
+            sub = uDef.desc,
+            icon = uType,
+            col = uFace.color,
+            note = "已加入出征牌袋，下一把抓牌即有机会抽中上阵！",
+        }
+    elseif r < 0.90 then
+        local fRanks = Config.FIELD_RANK_ORDER or { "TF", "TW", "TS", "TT" }
+        local rankKey = fRanks[math.random(#fRanks)]
+        local fType = Config.RANKS[rankKey].field
+        local fDef = Config.FIELDS[fType]
+        local fFace = Config.FACES[fType]
+        Game.bag[#Game.bag + 1] = { kind = "card", rank = rankKey, suit = SUIT_KEYS[math.random(4)] }
+        prize = {
+            kind = "field",
+            id = fType,
+            rank = rankKey,
+            title = fDef.name .. " 战术牌",
+            tag = "地形 / 机关",
+            sub = fDef.desc,
+            icon = fType,
+            col = fFace.color,
+            note = "已加入出征牌袋，打出即可立即布置战场地形或防御机关！",
+        }
+    else
+        local order = Config.EQUIP_ORDER or { "blood_blade" }
+        local eid = order[math.random(#order)]
+        local eq = Config.EQUIPS[eid]
+        Game.equipInventory[#Game.equipInventory + 1] = eid
+        Game.AddGold(15, Battle.W / 2, Battle.FRONT_Y - 40)
+        Game.battle.wallMax = Game.battle.wallMax + 4
+        Game.battle.wallHp = math.min(Game.battle.wallMax, Game.battle.wallHp + 4)
+        prize = {
+            kind = "jackpot",
+            id = eid,
+            title = "传说大奖 · " .. eq.name .. " +15G",
+            tag = "天选暴富",
+            sub = eq.desc .. "；同时获赠 15 金币与城墙上限 +4！",
+            icon = eq.icon,
+            col = Config.PAL.luck,
+            note = "装备已进「装备行囊」（不占牌袋），金币与城防同步到账！",
+        }
+    end
+    Game.lastBoxPrize = prize
+    Game.dirty = true
+    Game.Emit("combo")
+    Game.Emit("save")
+    return true, prize
+end
 
 function Game.PickReward(i)
     local r = Game.rewardOptions[i]
@@ -710,8 +919,15 @@ function Game.ExportRun()
     end
     local units = {}
     for _, u in ipairs(Game.battle.units) do
-        units[#units + 1] = { type = u.type, star = u.star, suit = u.suit, row = u.row, slot = u.slot, divine = u.divine == true }
+        local eq = {}
+        for _, eid in ipairs(u.equips or {}) do eq[#eq + 1] = eid end
+        units[#units + 1] = {
+            type = u.type, star = u.star, suit = u.suit, row = u.row, slot = u.slot,
+            divine = u.divine == true, equips = eq,
+        }
     end
+    local eqInv = {}
+    for _, eid in ipairs(Game.equipInventory or {}) do eqInv[#eqInv + 1] = eid end
     return {
         wave = Game.wave,
         gold = Game.gold,
@@ -723,6 +939,9 @@ function Game.ExportRun()
         wallHp = Game.battle.wallHp,
         wallMax = Game.battle.wallMax,
         bag = Game.bag,
+        equipInventory = eqInv,
+        mysteryBoxes = Game.mysteryBoxes or 0,
+        boxBuys = Game.boxBuys or 0,
         units = units,
         rewardIds = (function()
             local ids = {}
@@ -738,26 +957,43 @@ function Game.ImportRun(r)
     Game.wave = math.max(1, tonumber(r.wave) or 1)
     Game.gold = math.max(0, tonumber(r.gold) or 0)
     Game.handSize = math.max(Config.HAND_SIZE, math.min(Config.MAX_HAND, tonumber(r.handSize) or Config.HAND_SIZE))
-    Game.throwsLeft = math.max(0, tonumber(r.throwsLeft) or Config.THROWS_PER_WAVE)
+    -- 旧存档可能存着「每波三把」时的剩余次数，按现行每波一把封顶
+    Game.throwsLeft = math.min(Config.THROWS_PER_WAVE, math.max(0, tonumber(r.throwsLeft) or Config.THROWS_PER_WAVE))
     Game.raises = math.max(0, tonumber(r.raises) or 0)
     Game.purifyCount = math.max(0, tonumber(r.purifyCount) or 0)
     Game.luck = math.max(0, math.min(Config.LUCK_MAX, tonumber(r.luck) or 0))
     Game.bag = r.bag
+    Game.equipInventory = {}
+    for _, eid in ipairs(r.equipInventory or {}) do
+        if Config.EQUIPS and Config.EQUIPS[eid] then
+            Game.equipInventory[#Game.equipInventory + 1] = eid
+        end
+    end
+    Game.mysteryBoxes = math.max(0, tonumber(r.mysteryBoxes) or 0)
+    Game.boxBuys = math.max(0, tonumber(r.boxBuys) or 0)
     Game.battle.wave = Game.wave
     Game.battle.wallMax = math.max(1, tonumber(r.wallMax) or Config.WALL_HP)
     Game.battle.wallHp = math.max(1, math.min(Game.battle.wallMax, tonumber(r.wallHp) or Game.battle.wallMax))
     for _, su in ipairs(r.units or {}) do
         if Config.UNITS[su.type] then
             local base = Config.UNITS[su.type]
-            local mul = Config.STAR_MUL[su.star or 1] or 1
-            local hp = base.hp * mul
-            Game.battle.units[#Game.battle.units + 1] = {
+            local row = su.row or base.row
+            local slot = su.slot or 3
+            local hx = Battle.SLOT_X[slot] or Battle.SLOT_X[3]
+            local hy = row == "front" and Battle.FRONT_Y or Battle.BACK_Y
+            local eq = {}
+            for _, eid in ipairs(su.equips or {}) do
+                if Config.EQUIPS and Config.EQUIPS[eid] then eq[#eq + 1] = eid end
+            end
+            local u = {
                 type = su.type, star = su.star or 1, suit = su.suit or "S",
-                row = su.row or base.row, slot = su.slot or 3, divine = su.divine == true,
-                x = Battle.SLOT_X[su.slot or 3] or Battle.SLOT_X[3],
-                y = (su.row or base.row) == "front" and Battle.FRONT_Y or Battle.BACK_Y,
-                cdT = 0.2, atkAnim = 0, flash = 0, dead = false, hp = hp, maxHp = hp, shield = 0,
+                row = row, slot = slot, divine = su.divine == true, equips = eq, actCount = 0,
+                homeX = hx, homeY = hy, x = hx, y = hy,
+                cdT = 0.2, atkAnim = 0, flash = 0, dead = false, hp = 1, maxHp = 1, shield = 0,
             }
+            local hp = Game.battle:GetUnitStats(u)
+            u.hp, u.maxHp = hp, hp
+            Game.battle.units[#Game.battle.units + 1] = u
         end
     end
     if type(r.rewardIds) == "table" and #r.rewardIds > 0 then
@@ -831,6 +1067,11 @@ local function stepSim(dt)
             elseif Game.wave >= Config.RUN_WAVES then
                 finishRun(true)
             else
+                local boxDrop = (Config.BOX_MILESTONE_WAVES and Config.BOX_MILESTONE_WAVES[Game.wave]) or 0
+                if boxDrop > 0 then
+                    Game.mysteryBoxes = (Game.mysteryBoxes or 0) + boxDrop
+                    Game.ShowToast("通关第 " .. Game.wave .. " 波！获赠【惊喜盲盒】×" .. boxDrop, true)
+                end
                 Game.state = "reward"
                 rollRewards()
                 Game.dirty = true

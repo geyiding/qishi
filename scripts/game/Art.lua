@@ -139,6 +139,41 @@ function Art.DrawFace(nvg, face, cx, cy, s, a)
         starPath(nvg, cx, cy + s * 0.05, s * 1.0, 0.46); nvgFillColor(nvg, col(c, a)); nvgFill(nvg)
         nvgStrokeColor(nvg, dark); nvgStroke(nvg)
         starPath(nvg, cx - s * 0.08, cy - s * 0.06, s * 0.42, 0.46); nvgFillColor(nvg, nvgRGBA(255, 236, 160, clamp255(230 * a))); nvgFill(nvg)
+    elseif face == "assassin" then
+        nvgSave(nvg); nvgTranslate(nvg, cx, cy)
+        for side = -1, 1, 2 do
+            nvgSave(nvg); nvgRotate(nvg, side * 0.45)
+            nvgBeginPath(nvg); nvgMoveTo(nvg, 0, -s * 0.9); nvgLineTo(nvg, s * 0.16, s * 0.35); nvgLineTo(nvg, -s * 0.16, s * 0.35); nvgClosePath(nvg)
+            nvgFillColor(nvg, mixWhite(c, 0.35, a)); nvgFill(nvg); nvgStrokeColor(nvg, dark); nvgStroke(nvg)
+            nvgRestore(nvg)
+        end
+        nvgRestore(nvg)
+    elseif face == "cannon" then
+        nvgBeginPath(nvg); nvgRoundedRect(nvg, cx - s * 0.85, cy - s * 0.25, s * 1.5, s * 0.5, s * 0.12)
+        nvgFillColor(nvg, col(c, a)); nvgFill(nvg); nvgStrokeColor(nvg, dark); nvgStroke(nvg)
+        fillCircle(nvg, cx - s * 0.3, cy + s * 0.45, s * 0.34, dark)
+    elseif face == "necro" then
+        fillCircle(nvg, cx, cy - s * 0.1, s * 0.62, mixWhite(c, 0.25, a))
+        fillCircle(nvg, cx - s * 0.22, cy - s * 0.14, s * 0.15, col(PAL.ink, a))
+        fillCircle(nvg, cx + s * 0.22, cy - s * 0.14, s * 0.15, col(PAL.ink, a))
+        nvgBeginPath(nvg); nvgRect(nvg, cx - s * 0.3, cy + s * 0.45, s * 0.6, s * 0.25); nvgFillColor(nvg, mixWhite(c, 0.25, a)); nvgFill(nvg)
+    elseif face == "priest" then
+        fillCircle(nvg, cx, cy, s * 0.78, col(c, a, 0.35))
+        nvgBeginPath(nvg); nvgRect(nvg, cx - s * 0.14, cy - s * 0.72, s * 0.28, s * 1.44); nvgFillColor(nvg, col(c, a)); nvgFill(nvg)
+        nvgBeginPath(nvg); nvgRect(nvg, cx - s * 0.68, cy - s * 0.22, s * 1.36, s * 0.28); nvgFillColor(nvg, col(c, a)); nvgFill(nvg)
+    elseif face == "bard" then
+        nvgBeginPath(nvg); nvgMoveTo(nvg, cx - s * 0.5, cy + s * 0.9); nvgLineTo(nvg, cx - s * 0.5, cy - s * 0.85)
+        nvgStrokeColor(nvg, dark); nvgStrokeWidth(nvg, s * 0.14); nvgStroke(nvg)
+        nvgBeginPath(nvg); nvgMoveTo(nvg, cx - s * 0.44, cy - s * 0.8); nvgLineTo(nvg, cx + s * 0.8, cy - s * 0.45); nvgLineTo(nvg, cx - s * 0.44, cy + s * 0.05); nvgClosePath(nvg)
+        nvgFillColor(nvg, col(c, a)); nvgFill(nvg)
+    elseif face == "minion" then
+        fillCircle(nvg, cx, cy - s * 0.1, s * 0.55, col(c, a))
+        fillCircle(nvg, cx - s * 0.18, cy - s * 0.12, s * 0.13, col(PAL.ink, a))
+        fillCircle(nvg, cx + s * 0.18, cy - s * 0.12, s * 0.13, col(PAL.ink, a))
+    else
+        nvgBeginPath(nvg); nvgRoundedRect(nvg, cx - s * 0.7, cy - s * 0.7, s * 1.4, s * 1.4, s * 0.25)
+        nvgFillColor(nvg, col(c or PAL.brass, a)); nvgFill(nvg); nvgStrokeColor(nvg, dark); nvgStroke(nvg)
+        starPath(nvg, cx, cy, s * 0.45, 0.45); nvgFillColor(nvg, nvgRGBA(255, 250, 220, clamp255(230 * a))); nvgFill(nvg)
     end
 end
 
@@ -172,10 +207,17 @@ function Art.Suit(nvg, suit, cx, cy, r, a)
 end
 
 ---------------------------------------------------------------------------
--- 我方棋子（贴图优先 + 外观光环 + 护盾 + 花色角标 + 星级 + 血条）
+-- 卡牌：战场上的我方与敌人都是一张卡牌（形象 + 卡牌封面），整张卡牌一起动
+--   · 封面 = assets/image/battle/card_frame_*.png（中间透明镂空），形象画在镂空里；无贴图时回退程序化边框
+--   · 卡牌底边中点 = 棋子的落点坐标；出手前冲、受击抖动、倒下翻面都作用在整张卡上
 ---------------------------------------------------------------------------
-local SKIN = { 252, 224, 192, 255 }
-local STEEL = { 196, 204, 214, 255 }
+Art.CARD_W, Art.CARD_H = 52, 72                          -- 我方卡牌尺寸（战场逻辑像素，Battle.CARD_H 与之一致）
+local ALLY_WIN = { 0.127, 0.093, 0.873, 0.893 }          -- 我方封面镂空在卡牌内的比例：左、上、右、下
+local ENEMY_WIN = { 0.143, 0.129, 0.857, 0.864 }         -- 敌方封面镂空
+local ALLY_SEAL = { 0.113, 0.924 }                       -- 我方封面左下角圆章的圆心（卡牌内比例）：花色徽记嵌在这里
+local ENEMY_CARD_W = { slime = 44, skeleton = 46, bat = 40, imp = 44, boss = 100 }    -- 敌人卡牌宽度（高度 = 宽度 × 1.38）
+local ENEMY_FIT = { slime = 0.8, skeleton = 1.0, bat = 0.78, imp = 0.9, boss = 0.84 }  -- 形象高度占镂空高度的比例
+local FRAME_DARK_BOTTOM = { 26, 14, 40, 255 }
 local bone = { 236, 228, 214, 255 }
 
 local function findSkinAura(skinId)
@@ -186,110 +228,192 @@ local function findSkinAura(skinId)
     return nil
 end
 
+--- 镂空矩形（原点 = 卡牌底边中点）：x, y, w, h
+local function cardWindow(w, h, win)
+    return -w / 2 + w * win[1], -h + h * win[2], w * (win[3] - win[1]), h * (win[4] - win[2])
+end
+
+--- 卡内底板：与封面外缘同色，圆角处不露底
+local function drawCardPlate(nvg, w, h, c)
+    nvgBeginPath(nvg); nvgRoundedRect(nvg, -w / 2 + 0.4, -h + 0.4, w - 0.8, h - 0.8, w * 0.045)
+    nvgFillColor(nvg, col(c)); nvgFill(nvg)
+    nvgStrokeColor(nvg, col(PAL.ink)); nvgStrokeWidth(nvg, max(1, w * 0.026)); nvgStroke(nvg)
+end
+
+--- 镂空里的形象：衬底渐变 + 贴图 + 受击闪白（裁剪在镂空内）
+local function drawCardPortrait(nvg, key, w, h, win, fit, cTop, cBottom, fl, drawFallback)
+    local wx, wy, ww, wh = cardWindow(w, h, win)
+    nvgSave(nvg)
+    ;(nvgIntersectScissor or nvgScissor)(nvg, wx, wy, ww, wh)
+    nvgBeginPath(nvg); nvgRect(nvg, wx, wy, ww, wh)
+    nvgFillPaint(nvg, nvgLinearGradient(nvg, 0, wy, 0, wy + wh, cTop, cBottom))
+    nvgFill(nvg)
+    local sz = wh * (fit or 1)
+    if not Assets.Draw(nvg, key, -sz / 2, wy + wh - sz, sz, sz, 1) then
+        drawFallback(wx, wy, ww, wh)
+    end
+    if fl > 0 then
+        nvgBeginPath(nvg); nvgRect(nvg, wx, wy, ww, wh)
+        nvgFillColor(nvg, nvgRGBA(255, 255, 255, floor(170 * fl))); nvgFill(nvg)
+    end
+    nvgRestore(nvg)
+end
+
+--- 程序化封面（无贴图时兜底）：金属边带 + 镂空内沿 + 四角圆章
+local function drawCardFrameFallback(nvg, w, h, win, dark)
+    local r = w * 0.07
+    local inset = w * 0.045
+    nvgBeginPath(nvg); nvgRoundedRect(nvg, -w / 2 + inset, -h + inset, w - inset * 2, h - inset * 2, r * 0.75)
+    nvgStrokeColor(nvg, col(dark and PAL.doom or PAL.brass)); nvgStrokeWidth(nvg, max(1, w * 0.042)); nvgStroke(nvg)
+    local wx, wy, ww, wh = cardWindow(w, h, win)
+    nvgBeginPath(nvg); nvgRect(nvg, wx, wy, ww, wh)
+    nvgStrokeColor(nvg, col(dark and PAL.doom or PAL.brassDark)); nvgStrokeWidth(nvg, max(1, w * 0.022)); nvgStroke(nvg)
+    for sx = -1, 1, 2 do
+        for sy = 0, 1 do
+            local cx, cy = sx * (w / 2 - w * 0.113), -h + h * 0.076 + sy * h * 0.848
+            fillCircle(nvg, cx, cy, w * 0.066, col(dark and PAL.doom or PAL.brass))
+            nvgBeginPath(nvg); nvgCircle(nvg, cx, cy, w * 0.066)
+            nvgStrokeColor(nvg, col(PAL.ink)); nvgStrokeWidth(nvg, 1); nvgStroke(nvg)
+        end
+    end
+end
+
+--- 卡牌背面：倒下时翻过来的样子
+local function drawCardBack(nvg, w, h)
+    if not Assets.Draw(nvg, "card_back", -w / 2, -h, w, h, 1) then
+        nvgBeginPath(nvg); nvgRoundedRect(nvg, -w / 2, -h, w, h, w * 0.07)
+        nvgFillPaint(nvg, nvgLinearGradient(nvg, 0, -h, 0, 0, mixWhite(PAL.cardBack, 0.1), col(PAL.cardBack, 1, 0.8)))
+        nvgFill(nvg)
+        nvgStrokeColor(nvg, col(PAL.ivoryShade)); nvgStrokeWidth(nvg, max(1, w * 0.04)); nvgStroke(nvg)
+    end
+end
+
 function Art.DrawUnit(nvg, u, x, y, s, t, rally, skinId)
+    local isMinion = Config.UNITS[u.type] and Config.UNITS[u.type].isMinion
+    local starScale = (not isMinion and (u.star or 1) >= 3 and 1.12)
+        or (not isMinion and u.star == 2 and 1.05) or 1
+    local w = (isMinion and 36 or Art.CARD_W) * s * starScale
+    local h = (isMinion and 50 or Art.CARD_H) * s * starScale
     local c = Config.FACES[u.type].color
-    local R = 15 * s * (1 + 0.12 * (u.star - 1))
-    local a = u.dead and 0.35 or 1
+
+    -- 整张卡牌的动作：出手前冲 / 辅助微升 / 远程后坐、受击抖动
+    local dx, dy, rot, sy = 0, 0, 0, 1
+    local k = u.atkAnim and u.atkAnim / 0.2 or 0
+    if k > 0 then
+        local b = sin(k * pi)                                    -- 0 → 1 → 0
+        local kind = Config.UNITS[u.type].kind
+        if kind == "melee_cleave" or kind == "tank_bash" or kind == "assassin_leap" then
+            dy, rot, sy = -13 * s * b, -0.06 * b, 1 + 0.06 * b   -- 近战：整张卡往前扑
+        elseif kind == "heal" or kind == "buff" or kind == "summon" then
+            dy, sy = -6 * s * b, 1 + 0.04 * b                    -- 辅助/召唤：轻盈上浮施法
+        else
+            dy, sy = 3 * s * k, 1 - 0.03 * k                     -- 远程：出手后坐
+        end
+    end
+    local fl = (u.flash and u.flash > 0) and min(1, u.flash / 0.12) or 0
+    if fl > 0 then dx, rot = dx + sin(t * 80) * 3 * s * fl, rot + 0.1 * fl end
     local pop = 1
     if u.summonT and u.summonT < 0.35 then
-        local k = u.summonT / 0.35
-        pop = k < 0.7 and (k / 0.7) * 1.15 or 1.15 - (k - 0.7) / 0.3 * 0.15
+        local q = u.summonT / 0.35
+        pop = q < 0.7 and (q / 0.7) * 1.15 or 1.15 - (q - 0.7) / 0.3 * 0.15
     end
-    local bob = u.dead and 0 or sin(t * 3 + (u.slot or 1) * 1.7) * 1.2 * s
-    local lunge = (u.atkAnim and u.atkAnim > 0) and -5 * s * (u.atkAnim / 0.2) or 0
-    local fl = (u.flash and u.flash > 0) and 0.7 or 0
+    -- 倒下：0.3 秒内翻成背面，之后背面朝上压暗躺着
+    local deadT = u.dead and (u.deadT or 1) or 0
+    local face = cos(min(1, deadT / 0.3) * pi)                  -- 1 → -1
+    local a = (u.dead and 0.62 or 1) * min(1, (u.summonT or 1) / 0.12)
 
-    softShadow(nvg, x + 2 * s, y + 2 * s, R * 1.2, R * 0.42, a)
+    softShadow(nvg, x + 2 * s, y + 2 * s, w * 0.62, w * 0.2, a)
+
+    if not isMinion and not u.dead and (u.star or 1) >= 2 then
+        local sp = 0.55 + 0.45 * sin(t * ((u.star >= 3) and 5.5 or 3.5) + (u.slot or 1))
+        if u.star >= 3 then
+            nvgBeginPath(nvg); nvgEllipse(nvg, x, y, w * (0.76 + 0.06 * sp), w * 0.28)
+            nvgFillColor(nvg, nvgRGBA(255, 206, 86, floor(46 * sp))); nvgFill(nvg)
+            nvgStrokeColor(nvg, nvgRGBA(255, 224, 120, floor(210 * sp))); nvgStrokeWidth(nvg, 2.2 * s); nvgStroke(nvg)
+        else
+            nvgBeginPath(nvg); nvgEllipse(nvg, x, y, w * 0.68, w * 0.23)
+            nvgStrokeColor(nvg, nvgRGBA(246, 198, 96, floor(150 * sp))); nvgStrokeWidth(nvg, 1.5 * s); nvgStroke(nvg)
+        end
+    end
 
     local skinAura = findSkinAura(skinId)
     if skinAura and not u.dead then
         local p = 0.55 + 0.45 * sin(t * 5 + (u.slot or 1))
-        nvgBeginPath(nvg); nvgEllipse(nvg, x, y, R * 1.18, R * 0.48)
+        nvgBeginPath(nvg); nvgEllipse(nvg, x, y, w * 0.66, w * 0.24)
         nvgStrokeColor(nvg, col(skinAura, 0.75 * p)); nvgStrokeWidth(nvg, 1.8 * s); nvgStroke(nvg)
     end
-
-    if rally and not u.dead then
+    if (rally or (u.buffT and u.buffT > 0)) and not u.dead then
         local p = 0.5 + 0.5 * sin(t * 8)
-        nvgBeginPath(nvg); nvgEllipse(nvg, x, y, R * (1.25 + 0.15 * p), R * (0.5 + 0.06 * p))
-        nvgStrokeColor(nvg, col(PAL.luck, 0.8)); nvgStrokeWidth(nvg, 2 * s); nvgStroke(nvg)
+        local bc = (u.buffT and u.buffT > 0) and Config.FACES.bard.color or PAL.luck
+        nvgBeginPath(nvg); nvgEllipse(nvg, x, y, w * (0.7 + 0.08 * p), w * (0.26 + 0.03 * p))
+        nvgStrokeColor(nvg, col(bc, 0.82)); nvgStrokeWidth(nvg, 2 * s); nvgStroke(nvg)
     end
-
     if u.shield and u.shield > 0 and not u.dead then
         local sp = 0.65 + 0.35 * sin(t * 6)
-        nvgBeginPath(nvg); nvgCircle(nvg, x, y - R * 1.0, R * 1.35)
-        nvgFillPaint(nvg, nvgRadialGradient(nvg, x, y - R * 1.0, R * 0.6, R * 1.35, nvgRGBA(120, 210, 255, 0), nvgRGBA(140, 225, 255, floor(90 * sp))))
+        nvgBeginPath(nvg); nvgRoundedRect(nvg, x - w / 2 - 3 * s, y - h - 3 * s, w + 6 * s, h + 6 * s, w * 0.1)
+        nvgFillPaint(nvg, nvgLinearGradient(nvg, 0, y - h, 0, y, nvgRGBA(120, 210, 255, floor(26 * sp)), nvgRGBA(140, 225, 255, floor(70 * sp))))
         nvgFill(nvg)
         nvgStrokeColor(nvg, nvgRGBA(170, 238, 255, floor(170 * sp))); nvgStrokeWidth(nvg, 1.4 * s); nvgStroke(nvg)
     end
 
     nvgSave(nvg)
-    nvgTranslate(nvg, x, y + lunge)
-    nvgScale(nvg, pop, pop)
-    if u.dead then nvgGlobalAlpha(nvg, 0.4) end
-
-    local texKey = "unit_" .. u.type .. (u.star >= 3 and "_awaken" or "")
-    if u.divine then texKey = "unit_divine" end
-
-    local sz = R * 3.1
-    local drewTex = Assets.Draw(nvg, texKey, -sz / 2, -sz * 0.86 + bob, sz, sz, 1)
-    if drewTex then
-        if fl > 0 then
-            fillCircle(nvg, 0, -sz * 0.42 + bob, R * 0.95, nvgRGBA(255, 255, 255, 110))
-        end
-        if u.suit then
-            fillCircle(nvg, 0, R * 0.14, R * 0.32, col(PAL.ivory))
-            Art.Suit(nvg, u.suit, 0, R * 0.14, R * 0.22, 1)
-        end
+    nvgTranslate(nvg, x + dx, y + dy)
+    nvgRotate(nvg, rot)
+    nvgScale(nvg, pop * max(0.02, math.abs(face)), pop * sy)
+    if a < 1 then nvgGlobalAlpha(nvg, a) end
+    if face < 0 then
+        drawCardBack(nvg, w, h)
     else
-        -- 程序化兜底
-        nvgBeginPath(nvg); nvgEllipse(nvg, 0, 0, R * 1.02, R * 0.4); nvgFillColor(nvg, col(c, 1, 0.7)); nvgFill(nvg)
-        nvgBeginPath(nvg); nvgEllipse(nvg, 0, -R * 0.1, R * 0.92, R * 0.34)
-        nvgFillPaint(nvg, nvgLinearGradient(nvg, 0, -R * 0.45, 0, R * 0.2, col(PAL.brass), col(PAL.brassDark))); nvgFill(nvg)
-        if u.suit then
-            fillCircle(nvg, 0, R * 0.12, R * 0.3, col(PAL.ivory))
-            Art.Suit(nvg, u.suit, 0, R * 0.12, R * 0.2, 1)
+        local texKey = "unit_" .. u.type .. (u.star >= 3 and not isMinion and Assets.Path("unit_" .. u.type .. "_awaken") and "_awaken" or "")
+        if u.divine then texKey = "unit_divine" end
+        drawCardPlate(nvg, w, h, PAL.woodDark)
+        drawCardPortrait(nvg, texKey, w, h, ALLY_WIN, 1, mixWhite(c, 0.22), col(c, 1, 0.42), fl, function(wx, wy, ww, wh)
+            Art.DrawFace(nvg, u.type, wx + ww / 2, wy + wh * 0.5, wh * 0.26, 1)     -- 程序化兜底：兵种徽记当形象
+        end)
+        if not Assets.Draw(nvg, "card_frame_ally", -w / 2, -h, w, h, 1) then
+            drawCardFrameFallback(nvg, w, h, ALLY_WIN, false)
         end
-        local by = -R * 0.15 + bob
-        nvgBeginPath(nvg); nvgMoveTo(nvg, -R * 0.62, by); nvgLineTo(nvg, R * 0.62, by); nvgLineTo(nvg, R * 0.46, by - R * 1.05)
-        nvgQuadTo(nvg, 0, by - R * 1.32, -R * 0.46, by - R * 1.05); nvgClosePath(nvg)
-        nvgFillPaint(nvg, nvgLinearGradient(nvg, 0, by - R * 1.2, 0, by, mixWhite(c, 0.25 + fl), col(c, 1, 0.8 + fl))); nvgFill(nvg)
-        nvgStrokeColor(nvg, col(PAL.ink, 0.8)); nvgStrokeWidth(nvg, max(1, R * 0.07)); nvgStroke(nvg)
-        nvgBeginPath(nvg); nvgRect(nvg, -R * 0.55, by - R * 0.42, R * 1.1, R * 0.14); nvgFillColor(nvg, col(PAL.brassDark)); nvgFill(nvg)
-        local hy = by - R * 1.55
-        fillCircle(nvg, 0, hy, R * 0.56, mixWhite(SKIN, fl))
-        nvgBeginPath(nvg); nvgCircle(nvg, 0, hy, R * 0.56); nvgStrokeColor(nvg, col(PAL.ink, 0.8)); nvgStroke(nvg)
-        fillCircle(nvg, -R * 0.2, hy + R * 0.06, R * 0.075, col(PAL.ink))
-        fillCircle(nvg, R * 0.2, hy + R * 0.06, R * 0.075, col(PAL.ink))
-        local typ = u.type
-        if typ == "sword" then
-            nvgBeginPath(nvg); nvgArc(nvg, 0, hy - R * 0.02, R * 0.6, pi, 0, NVG_CW); nvgClosePath(nvg)
-            nvgFillColor(nvg, col(STEEL)); nvgFill(nvg)
-        elseif typ == "shield" then
-            nvgBeginPath(nvg); nvgArc(nvg, 0, hy, R * 0.62, pi * 1.05, pi * 1.95, NVG_CW); nvgClosePath(nvg)
-            nvgFillColor(nvg, col(c, 1, 0.85)); nvgFill(nvg)
-        elseif typ == "bow" then
-            nvgBeginPath(nvg); nvgArc(nvg, 0, hy, R * 0.6, pi, 0, NVG_CW); nvgClosePath(nvg)
-            nvgFillColor(nvg, col(c, 1, 0.75)); nvgFill(nvg)
-        elseif typ == "mage" then
-            nvgBeginPath(nvg); nvgMoveTo(nvg, -R * 0.78, hy - R * 0.22); nvgLineTo(nvg, R * 0.78, hy - R * 0.22); nvgLineTo(nvg, R * 0.2, hy - R * 1.35); nvgClosePath(nvg)
-            nvgFillColor(nvg, col(c, 1, 0.75)); nvgFill(nvg)
+        -- 花色徽记嵌在封面左下角的圆章上
+        local ex, ey = -w / 2 + w * ALLY_SEAL[1], -h + h * ALLY_SEAL[2]
+        fillCircle(nvg, ex, ey, w * 0.095, col(PAL.ivory))
+        nvgBeginPath(nvg); nvgCircle(nvg, ex, ey, w * 0.095)
+        nvgStrokeColor(nvg, col(PAL.brassDark)); nvgStrokeWidth(nvg, max(1, w * 0.016)); nvgStroke(nvg)
+        Art.Suit(nvg, u.suit, ex, ey, w * 0.066, 1)
+        -- 星级压在封面顶边中央；3★ 用皇冠，2★/3★ 加镶金亮边
+        if (u.star or 1) >= 2 then
+            local ga = u.star >= 3 and 0.72 or 0.45
+            nvgBeginPath(nvg); nvgRoundedRect(nvg, -w / 2 + 1, -h + 1, w - 2, h - 2, w * 0.09)
+            nvgStrokeColor(nvg, col(PAL.luck, ga)); nvgStrokeWidth(nvg, (u.star >= 3 and 2.2 or 1.4)); nvgStroke(nvg)
+        end
+        local ty = -h + h * 0.076
+        if u.star >= 3 then
+            Art.DrawIcon(nvg, "crown", 0, ty, h * 0.1)
+        else
+            for i = 1, u.star do
+                starPath(nvg, (i - (u.star + 1) / 2) * w * 0.15, ty, w * 0.062, 0.45)
+                nvgFillColor(nvg, col(PAL.luck)); nvgFill(nvg)
+                nvgStrokeColor(nvg, col(PAL.ink)); nvgStrokeWidth(nvg, 1); nvgStroke(nvg)
+            end
+        end
+        -- 贴在英雄牌右侧边缘的装备徽章（最多 2 个）
+        if u.equips and #u.equips > 0 then
+            local er = max(6, w * 0.155)
+            local ex = w / 2 - w * 0.08
+            for idx, eid in ipairs(u.equips) do
+                if idx > 2 then break end
+                local eq = Config.EQUIPS and Config.EQUIPS[eid]
+                local ey = -h + h * (0.28 + (idx - 1) * 0.27)
+                fillCircle(nvg, ex, ey, er, nvgRGBA(24, 16, 32, 232))
+                nvgBeginPath(nvg); nvgCircle(nvg, ex, ey, er)
+                nvgStrokeColor(nvg, col((eq and eq.col) or PAL.luck)); nvgStrokeWidth(nvg, max(1.1, w * 0.022)); nvgStroke(nvg)
+                Art.DrawIcon(nvg, (eq and eq.icon) or eid, ex, ey, er * 0.80, 1)
+            end
         end
     end
     nvgRestore(nvg)
 
-    local sy = y - R * (drewTex and 2.55 or 2.65) * pop + lunge
-    if u.star >= 3 then
-        Art.DrawIcon(nvg, "crown", x, sy - R * 0.15, R * 0.52)
-    else
-        for i = 1, u.star do
-            local sx = x + (i - (u.star + 1) / 2) * R * 0.52
-            starPath(nvg, sx, sy, R * 0.24, 0.45)
-            nvgFillColor(nvg, col(PAL.luck, a)); nvgFill(nvg)
-            nvgStrokeColor(nvg, col(PAL.ink, a)); nvgStrokeWidth(nvg, 1); nvgStroke(nvg)
-        end
-    end
     if not u.dead and u.hp < u.maxHp then
-        Art.HpBar(nvg, x, y + R * 0.55, R * 1.7, 3.5 * s, u.hp / u.maxHp, PAL.good)
+        Art.HpBar(nvg, x, y + h * 0.07, w * 0.82, 3.5 * s, u.hp / u.maxHp, PAL.good)
     end
 end
 
@@ -304,7 +428,7 @@ function Art.HpBar(nvg, cx, cy, w, h, k, c)
 end
 
 ---------------------------------------------------------------------------
--- 厄运军（贴图优先 + 受击闪白/弹跳 + 血条）
+-- 厄运军：同样是卡牌（形象 + 黑铁荆棘封面），整张卡压过来
 ---------------------------------------------------------------------------
 local function eyes(nvg, x, y, r, gap, glow)
     for side = -1, 1, 2 do
@@ -314,65 +438,77 @@ local function eyes(nvg, x, y, r, gap, glow)
     end
 end
 
+--- 程序化敌人形象（无贴图时兜底），以 (x, y) 为身体中心
+local function drawEnemyShape(nvg, e, x, y, R, t, fl)
+    local doom = PAL.doom
+    if e.kind == "slime" then
+        local w = 1 + 0.08 * sin(t * 6 + e.phase)
+        nvgBeginPath(nvg)
+        nvgMoveTo(nvg, x - R * w, y + R * 0.7)
+        nvgBezierTo(nvg, x - R * w * 1.1, y - R * 0.4, x - R * 0.5, y - R * 1.05 / w, x, y - R * 1.05 / w)
+        nvgBezierTo(nvg, x + R * 0.5, y - R * 1.05 / w, x + R * w * 1.1, y - R * 0.4, x + R * w, y + R * 0.7)
+        nvgClosePath(nvg)
+        nvgFillPaint(nvg, nvgLinearGradient(nvg, x, y - R, x, y + R * 0.7, mixWhite(doom, 0.25 + fl), col(doom, 1, 0.65 + fl)))
+        nvgFill(nvg)
+        eyes(nvg, x, y - R * 0.1, R * 0.22, R * 0.34)
+    elseif e.kind == "skeleton" then
+        nvgBeginPath(nvg); nvgRoundedRect(nvg, x - R * 0.5, y - R * 0.2, R, R * 0.9, R * 0.2); nvgFillColor(nvg, col(PAL.doomDark)); nvgFill(nvg)
+        fillCircle(nvg, x, y - R * 0.65, R * 0.62, mixWhite(bone, fl))
+        local gl = 0.7 + 0.3 * sin(t * 7 + e.phase)
+        fillCircle(nvg, x - R * 0.24, y - R * 0.68, R * 0.17, col(PAL.doom, gl, 1.4))
+        fillCircle(nvg, x + R * 0.24, y - R * 0.68, R * 0.17, col(PAL.doom, gl, 1.4))
+    elseif e.kind == "bat" or e.kind == "imp" then
+        fillCircle(nvg, x, y, R * 0.62, mixWhite(PAL.doom, fl * 0.8, 1))
+        fillCircle(nvg, x - R * 0.2, y - R * 0.05, R * 0.13, col(e.kind == "imp" and PAL.luck or PAL.bad))
+        fillCircle(nvg, x + R * 0.2, y - R * 0.05, R * 0.13, col(e.kind == "imp" and PAL.luck or PAL.bad))
+    elseif e.kind == "boss" then
+        nvgBeginPath(nvg); nvgRoundedRect(nvg, x - R, y - R, R * 2, R * 2, R * 0.3)
+        nvgFillColor(nvg, col(PAL.doomDark, 1, 0.9 + fl)); nvgFill(nvg)
+        fillCircle(nvg, x, y, R * 0.42, nvgRGBA(255, 240, 220, 255))
+        fillCircle(nvg, x, y, R * 0.22, col(PAL.bad))
+    end
+end
+
 function Art.DrawEnemy(nvg, e, x, y, s, t)
     local R = e.radius * s
-    local fl = e.flash > 0 and 0.75 or 0
-    local doom = PAL.doom
-    if e.kind ~= "bat" then softShadow(nvg, x + 2 * s, y + R * 0.75, R * 1.05, R * 0.35, 1) end
-    local hitDip = e.atkAnim > 0 and R * 0.18 or 0
-    local pop = e.flash > 0 and 1.1 or 1.0
+    local w = (ENEMY_CARD_W[e.kind] or 44) * s
+    local h = w * 1.38
+    local fl = (e.flash and e.flash > 0) and min(1, e.flash / 0.12) or 0
+    local k = e.atkAnim and e.atkAnim / 0.18 or 0
+    local lunge = k > 0 and sin(k * pi) or 0                     -- 扑击：整张卡往前撞
+    local fly = e.flying and true or false
+    local wob = e.isBoss and sin(t * 2) * 0.03 or (fly and sin(t * 14 + e.phase) * 0.07 or sin(t * 6 + e.phase) * 0.035)
+    local dx = fl > 0 and sin(t * 80) * 3 * s * fl or 0          -- 受击抖动
+    local dy = lunge * 9 * s - (fly and sin(t * 4 + e.phase) * 3 * s or 0)
+    local by = y + R * 0.9                                       -- 卡牌底边落在原来的身体下缘
 
-    local texKey = "enemy_" .. e.kind
-    local sz = R * (e.isBoss and 2.65 or 2.75) * pop
-    local wob = e.isBoss and sin(t * 2) * 0.06 or (e.kind == "bat" and sin(t * 14 + e.phase) * 0.05 or 0)
+    -- 落影：飞行单位离桌面更高，影子更远更淡
+    if fly then softShadow(nvg, x + 7 * s, by + 9 * s, w * 0.5, w * 0.16, 0.55)
+    else softShadow(nvg, x + 2 * s, by + 2 * s, w * 0.6, w * 0.2, 1) end
 
-    if Assets.Get(nvg, texKey) > 0 then
-        if e.isBoss then
-            local aura = 0.5 + 0.5 * sin(t * 3)
-            nvgBeginPath(nvg); nvgCircle(nvg, x, y, R * 1.8)
-            nvgFillPaint(nvg, nvgRadialGradient(nvg, x, y, R * 0.6, R * 1.8, col(PAL.doom, 0.55 * aura), col(PAL.doom, 0)))
-            nvgFill(nvg)
-        end
-        nvgSave(nvg)
-        nvgTranslate(nvg, x, y + hitDip)
-        if wob ~= 0 then nvgRotate(nvg, wob) end
-        Assets.Draw(nvg, texKey, -sz / 2, -sz / 2, sz, sz, 1)
-        if fl > 0 then
-            fillCircle(nvg, 0, 0, R * 0.9, nvgRGBA(255, 255, 255, 115))
-        end
-        nvgRestore(nvg)
-    else
-        -- 程序化兜底
-        if e.kind == "slime" then
-            local w = 1 + 0.08 * sin(t * 6 + e.phase)
-            nvgBeginPath(nvg)
-            nvgMoveTo(nvg, x - R * w, y + R * 0.7)
-            nvgBezierTo(nvg, x - R * w * 1.1, y - R * 0.4, x - R * 0.5, y - R * 1.05 / w + hitDip, x, y - R * 1.05 / w + hitDip)
-            nvgBezierTo(nvg, x + R * 0.5, y - R * 1.05 / w + hitDip, x + R * w * 1.1, y - R * 0.4, x + R * w, y + R * 0.7)
-            nvgClosePath(nvg)
-            nvgFillPaint(nvg, nvgLinearGradient(nvg, x, y - R, x, y + R * 0.7, mixWhite(doom, 0.25 + fl), col(doom, 1, 0.65 + fl)))
-            nvgFill(nvg)
-            eyes(nvg, x, y - R * 0.1, R * 0.22, R * 0.34)
-        elseif e.kind == "skeleton" then
-            nvgBeginPath(nvg); nvgRoundedRect(nvg, x - R * 0.5, y - R * 0.2, R, R * 0.9, R * 0.2); nvgFillColor(nvg, col(PAL.doomDark)); nvgFill(nvg)
-            fillCircle(nvg, x, y - R * 0.65 + hitDip, R * 0.62, mixWhite(bone, fl))
-            local gl = 0.7 + 0.3 * sin(t * 7 + e.phase)
-            fillCircle(nvg, x - R * 0.24, y - R * 0.68 + hitDip, R * 0.17, col(PAL.doom, gl, 1.4))
-            fillCircle(nvg, x + R * 0.24, y - R * 0.68 + hitDip, R * 0.17, col(PAL.doom, gl, 1.4))
-        elseif e.kind == "bat" then
-            fillCircle(nvg, x, y, R * 0.6, mixWhite(PAL.doom, fl * 0.8, 1))
-            fillCircle(nvg, x - R * 0.2, y - R * 0.05, R * 0.12, col(PAL.bad))
-            fillCircle(nvg, x + R * 0.2, y - R * 0.05, R * 0.12, col(PAL.bad))
-        elseif e.kind == "boss" then
-            nvgBeginPath(nvg); nvgRoundedRect(nvg, x - R, y - R, R * 2, R * 2, R * 0.3)
-            nvgFillColor(nvg, col(PAL.doomDark, 1, 0.9 + fl)); nvgFill(nvg)
-            fillCircle(nvg, x, y, R * 0.42, nvgRGBA(255, 240, 220, 255))
-            fillCircle(nvg, x, y, R * 0.22, col(PAL.bad))
-        end
+    if e.isBoss then
+        local aura = 0.5 + 0.5 * sin(t * 3)
+        nvgBeginPath(nvg); nvgCircle(nvg, x, by - h * 0.5, h * 0.72)
+        nvgFillPaint(nvg, nvgRadialGradient(nvg, x, by - h * 0.5, h * 0.3, h * 0.72, col(PAL.doom, 0.5 * aura), col(PAL.doom, 0)))
+        nvgFill(nvg)
     end
 
+    nvgSave(nvg)
+    nvgTranslate(nvg, x + dx, by + dy)
+    nvgRotate(nvg, wob)
+    nvgScale(nvg, 1 + fl * 0.06, 1 + lunge * 0.05)
+    drawCardPlate(nvg, w, h, FRAME_DARK_BOTTOM)
+    drawCardPortrait(nvg, "enemy_" .. e.kind, w, h, ENEMY_WIN, ENEMY_FIT[e.kind] or 1,
+        col(PAL.doom, 1, 0.75), col(FRAME_DARK_BOTTOM), fl, function(wx, wy, ww, wh)
+            drawEnemyShape(nvg, e, wx + ww / 2, wy + wh * 0.58, min(ww, wh) * 0.46, t, fl)
+        end)
+    if not Assets.Draw(nvg, "card_frame_enemy", -w / 2, -h, w, h, 1) then
+        drawCardFrameFallback(nvg, w, h, ENEMY_WIN, true)
+    end
+    nvgRestore(nvg)
+
     if not e.isBoss and e.hp < e.maxHp then
-        Art.HpBar(nvg, x, y - R * 1.45, R * 1.8, 3 * s, e.hp / e.maxHp, PAL.bad)
+        Art.HpBar(nvg, x, by + h * 0.07, w * 0.72, 3 * s, e.hp / e.maxHp, PAL.bad)
     end
 end
 
@@ -384,6 +520,29 @@ local ICON_TEX = {
     bow          = "unit_bow",
     shield       = "unit_shield",
     mage         = "unit_mage",
+    assassin     = "unit_assassin",
+    cannon       = "unit_cannon",
+    necro        = "unit_necro",
+    priest       = "unit_priest",
+    bard         = "unit_bard",
+    minion       = "unit_minion",
+    frost_field  = "field_frost",
+    war_forge    = "field_forge",
+    spike_trap   = "field_spike",
+    arrow_tower  = "field_tower",
+    field_frost  = "field_frost",
+    field_forge  = "field_forge",
+    field_spike           = "field_spike",
+    field_tower           = "field_tower",
+    equip_blood_blade     = "equip_blood_blade",
+    equip_swift_feather   = "equip_swift_feather",
+    equip_titan_armor     = "equip_titan_armor",
+    equip_crit_dagger     = "equip_crit_dagger",
+    equip_arcane_tome     = "equip_arcane_tome",
+    equip_thorns_crown    = "equip_thorns_crown",
+    mystery_box           = "icon_mystery_box",
+    mystery_box_open      = "icon_mystery_box_open",
+    equip_bag             = "icon_equip_bag",
     gold         = "icon_coin",
     coin         = "icon_coin",
     heart        = "icon_heart",
@@ -512,21 +671,30 @@ function Art.MiniDie(nvg, cx, cy, size, v, tilt)
     nvgRestore(nvg)
 end
 
-local RANK_LABEL = { J = "J", Q = "Q", K = "K", A = "A", W = "王" }
+local RANK_LABEL = {
+    J = "J", Q = "Q", K = "K", A = "A", S = "S", G = "G", N = "N", P = "P", B = "B",
+    TF = "冰", TW = "焰", TS = "刺", TT = "弩", W = "王",
+}
 function Art.MiniCard(nvg, cx, cy, w, rank, suit, tilt)
     local h = w * 1.4
+    local rk = Config.RANKS[rank]
     nvgSave(nvg); nvgTranslate(nvg, cx, cy); nvgRotate(nvg, tilt or 0)
-    if not Assets.Draw(nvg, "card_" .. (rank or "J"), -w / 2, -h / 2, w, h, 1, w * 0.12) then
+    if rk and rk.field then
+        local fc = Config.FACES[rk.field] and Config.FACES[rk.field].color or PAL.brass
+        nvgBeginPath(nvg); nvgRoundedRect(nvg, -w / 2, -h / 2, w, h, w * 0.14)
+        nvgFillColor(nvg, col(fc, 1, 0.35)); nvgFill(nvg)
+        nvgStrokeColor(nvg, col(fc)); nvgStrokeWidth(nvg, 1.4); nvgStroke(nvg)
+        Art.DrawIcon(nvg, rk.field, 0, h * 0.08, w * 0.34, 1)
+    elseif not Assets.Draw(nvg, "card_" .. (rank or "J"), -w / 2, -h / 2, w, h, 1, w * 0.12) then
         nvgBeginPath(nvg); nvgRoundedRect(nvg, -w / 2, -h / 2, w, h, w * 0.14)
         nvgFillColor(nvg, col(PAL.ivory)); nvgFill(nvg)
         nvgStrokeColor(nvg, nvgRGBA(120, 96, 70, 255)); nvgStrokeWidth(nvg, 1); nvgStroke(nvg)
-        local rk = Config.RANKS[rank]
-        if rk and rk.unit then Art.DrawFace(nvg, rk.unit, 0, h * 0.1, w * 0.3, 1) end
+        if rk and rk.unit then Art.DrawIcon(nvg, rk.unit, 0, h * 0.14, w * 0.42, 1) end
     end
     local red = Config.SUITS[suit] and Config.SUITS[suit].red
     nvgFontFace(nvg, Art.FONT_BOLD); nvgFontSize(nvg, w * 0.42)
     nvgTextAlign(nvg, NVG_ALIGN_CENTER + NVG_ALIGN_MIDDLE)
-    nvgFillColor(nvg, red and col(PAL.suitRed) or col(PAL.suitBlack))
+    nvgFillColor(nvg, (rk and rk.field) and col(PAL.text) or (red and col(PAL.suitRed) or col(PAL.suitBlack)))
     nvgText(nvg, -w * 0.26, -h * 0.32, RANK_LABEL[rank] or "?")
     Art.Suit(nvg, suit, w * 0.24, -h * 0.32, w * 0.13, 1)
     nvgRestore(nvg)
@@ -630,6 +798,52 @@ function Art.DrawField(nvg, ox, oy, sx, sy, W, H, t, wallK)
         nvgBeginPath(nvg); nvgMoveTo(nvg, bx - 9 * s, byy); nvgLineTo(nvg, bx + 9 * s, byy); nvgLineTo(nvg, bx + 9 * s, byy + 26 * sy); nvgLineTo(nvg, bx, byy + 20 * sy); nvgLineTo(nvg, bx - 9 * s, byy + 26 * sy); nvgClosePath(nvg)
         nvgFillColor(nvg, col(PAL.luck, 1, 0.9)); nvgFill(nvg)
         Art.Clover(nvg, bx, byy + 9 * sy, 5 * s, true, 1)
+    end
+end
+
+function Art.DrawFieldLayer(nvg, b, ox, oy, sx, sy, s, t)
+    for _, f in ipairs(b.fields or {}) do
+        local ft = f.type
+        if ft == "frost_field" then
+            local y1, y2 = oy + 75 * sy, oy + 265 * sy
+            local fc = Config.FACES.frost_field.color
+            nvgBeginPath(nvg); nvgRect(nvg, ox, y1, 360 * sx, y2 - y1)
+            nvgFillPaint(nvg, nvgLinearGradient(nvg, ox, y1, ox, y2, col(fc, 0.04), col(fc, 0.22)))
+            nvgFill(nvg)
+            nvgBeginPath(nvg); nvgMoveTo(nvg, ox, y1); nvgLineTo(nvg, ox + 360 * sx, y1)
+            nvgMoveTo(nvg, ox, y2); nvgLineTo(nvg, ox + 360 * sx, y2)
+            nvgStrokeColor(nvg, col(fc, 0.55)); nvgStrokeWidth(nvg, 1.5 * s); nvgStroke(nvg)
+            Art.DrawIcon(nvg, "frost_field", ox + 24 * sx, oy + 170 * sy, 18 * s, 0.92)
+        elseif ft == "war_forge" then
+            local y1, y2 = oy + 235 * sy, oy + 392 * sy
+            local fc = Config.FACES.war_forge.color
+            nvgBeginPath(nvg); nvgRect(nvg, ox, y1, 360 * sx, y2 - y1)
+            nvgFillPaint(nvg, nvgLinearGradient(nvg, ox, y1, ox, y2, col(fc, 0.04), col(fc, 0.24)))
+            nvgFill(nvg)
+            nvgBeginPath(nvg); nvgMoveTo(nvg, ox, y1); nvgLineTo(nvg, ox + 360 * sx, y1)
+            nvgStrokeColor(nvg, col(fc, 0.55)); nvgStrokeWidth(nvg, 1.5 * s); nvgStroke(nvg)
+            Art.DrawIcon(nvg, "war_forge", ox + 24 * sx, oy + 356 * sy, 18 * s, 0.92)
+        elseif ft == "spike_trap" then
+            local y1, y2 = oy + 190 * sy, oy + 236 * sy
+            local fc = Config.FACES.spike_trap.color
+            local pulse = (f.anim and f.anim > 0) and (f.anim / 0.35) or 0
+            nvgBeginPath(nvg); nvgRect(nvg, ox + 12 * sx, y1, 336 * sx, y2 - y1)
+            nvgFillColor(nvg, nvgRGBA(40, 36, 46, 115)); nvgFill(nvg)
+            nvgStrokeColor(nvg, col(fc, 0.5 + 0.4 * pulse)); nvgStrokeWidth(nvg, 1.5 * s); nvgStroke(nvg)
+            for i = 1, 5 do
+                local px = ox + (36 + (i - 1) * 72) * sx
+                local py = oy + 213 * sy - pulse * 5 * s
+                Art.DrawIcon(nvg, "spike_trap", px, py, (14 + pulse * 3) * s, 0.95)
+            end
+        elseif ft == "arrow_tower" then
+            local tx = ox + (360 - 22) * sx
+            local ty = oy + (b.BACK_Y - 14) * sy
+            local rec = (f.anim and f.anim > 0) and (f.anim / 0.18) or 0
+            nvgBeginPath(nvg); nvgCircle(nvg, tx, ty, 20 * s)
+            nvgFillPaint(nvg, nvgRadialGradient(nvg, tx, ty, 4 * s, 20 * s, col(PAL.luck, 0.35), col(PAL.luck, 0)))
+            nvgFill(nvg)
+            Art.DrawIcon(nvg, "arrow_tower", tx, ty + rec * 3 * s, 20 * s, 1)
+        end
     end
 end
 

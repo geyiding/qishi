@@ -24,6 +24,11 @@ Audio.SFX = {
 local scene_ = nil
 local musicSource_ = nil
 local effectSource_ = nil
+local fxPool_ = {}                 -- 特效音效发声池：多个 SoundSource 轮转，避免新音效掐断上一个
+local fxPoolIdx_ = 0
+local FX_POOL_SIZE = 8
+local fxRecent_ = {}               -- 最近 0.12 秒内播放的特效音效时间戳（全局并发上限，防止糊成一片）
+local FX_WINDOW, FX_MAX_IN_WINDOW, FX_KEY_GAP = 0.12, 3, 0.09
 local settings_ = { music = true, sfx = true, vibrate = true }
 local unlocked_ = false
 local lastPlayAt_ = {}
@@ -49,6 +54,11 @@ local function ensureSources()
     effectSource_ = effectNode:CreateComponent("SoundSource")
     if musicSource_ and SOUND_MUSIC then musicSource_:SetSoundType(SOUND_MUSIC) end
     if effectSource_ and SOUND_EFFECT then effectSource_:SetSoundType(SOUND_EFFECT) end
+    for i = 1, FX_POOL_SIZE do
+        local src = effectNode:CreateComponent("SoundSource")
+        if src and SOUND_EFFECT then src:SetSoundType(SOUND_EFFECT) end
+        fxPool_[i] = src
+    end
     return true
 end
 
@@ -134,6 +144,35 @@ function Audio.Play(kind, gain)
     return false
 end
 
+--- 播放特效配套音效（key 不含 "vfx_" 前缀）。走独立发声池，带单键间隔与全局并发窗口节流。
+function Audio.PlayVfx(key, gain)
+    if not settings_.sfx or not key then return false end
+    local kind = "vfx_" .. key
+    local path = Audio.SFX[kind]
+    if not path then return false end
+    if (now_ - (lastPlayAt_[kind] or -10)) < FX_KEY_GAP then return false end
+    local n = 0
+    for i = #fxRecent_, 1, -1 do
+        if now_ - fxRecent_[i] > FX_WINDOW then table.remove(fxRecent_, i) else n = n + 1 end
+    end
+    if n >= FX_MAX_IN_WINDOW then return false end
+    lastPlayAt_[kind] = now_
+    fxRecent_[#fxRecent_ + 1] = now_
+
+    local c = cache
+    if not c or not ensureSources() then return false end
+    local sound = c:GetResource("Sound", path)
+    if not sound then return false end
+    if sound.SetLooped then sound:SetLooped(false) end
+    fxPoolIdx_ = fxPoolIdx_ % FX_POOL_SIZE + 1
+    local src = fxPool_[fxPoolIdx_] or effectSource_
+    if src then
+        src:Play(sound, 0, math.max(0, math.min(1, gain or 0.55)))
+        return true
+    end
+    return false
+end
+
 function Audio.Vibrate(ms)
     if not settings_.vibrate then return false end
     if input and input.Vibrate then
@@ -150,6 +189,10 @@ end
 function Audio.Shutdown()
     if musicSource_ then pcall(function() musicSource_:StopImmediate() end) end
     if effectSource_ then pcall(function() effectSource_:StopImmediate() end) end
+    for i, src in ipairs(fxPool_) do
+        pcall(function() src:StopImmediate() end)
+        fxPool_[i] = nil
+    end
     musicSource_, effectSource_ = nil, nil
     if scene_ then pcall(function() scene_:Dispose() end); scene_ = nil end
     unlocked_ = false

@@ -178,7 +178,10 @@ end
 ---------------------------------------------------------------------------
 -- 牌（正面 / 背面贴图 + 角标点数与花色）
 ---------------------------------------------------------------------------
-local RANK_TEXT = { J = "J", Q = "Q", K = "K", A = "A", W = "王", X = "☠" }
+local RANK_TEXT = {
+    J = "J", Q = "Q", K = "K", A = "A", S = "S", G = "G", N = "N", P = "P", B = "B",
+    TF = "冰", TW = "焰", TS = "刺", TT = "弩", W = "王", X = "☠",
+}
 
 local function drawCornerSuit(nvg, suit, x, y, r)
     if not Assets.Draw(nvg, "suit_" .. suit, x - r, y - r, r * 2, r * 2, 1) then
@@ -192,9 +195,9 @@ local function drawCardFront(nvg, o, a, b, light)
     local suit = src.suit or "S"
     local red = Config.SUITS[suit] and Config.SUITS[suit].red
     local rk = Config.RANKS[rank]
-    local texKey = "card_" .. rank
+    local texKey = Assets.Path("card_" .. rank) and ("card_" .. rank) or nil
 
-    if Assets.Draw(nvg, texKey, -a, -b, a * 2, b * 2, 1, a * 0.22) then
+    if texKey and Assets.Draw(nvg, texKey, -a, -b, a * 2, b * 2, 1, a * 0.22) then
         if rank ~= "X" then
             nvgFontFace(nvg, Art.FONT_BOLD)
             nvgFontSize(nvg, a * 0.72)
@@ -216,18 +219,21 @@ local function drawCardFront(nvg, o, a, b, light)
         return
     end
 
-    -- 程序化兜底
-    local bg = (rank == "X") and PAL.doomDark or PAL.ivory
+    -- 扩展兵种与地形/机关牌桌面卡面（以及无贴图时程序化兜底）
+    local fieldId = rk and rk.field
+    local bg = (rank == "X") and PAL.doomDark or (fieldId and { 42, 34, 54, 255 } or PAL.ivory)
+    local fc = (fieldId and Config.FACES[fieldId] and Config.FACES[fieldId].color) or (rk and rk.unit and Config.FACES[rk.unit] and Config.FACES[rk.unit].color)
     nvgBeginPath(nvg); nvgRoundedRect(nvg, -a, -b, a * 2, b * 2, a * 0.22)
     nvgFillColor(nvg, col(bg, 1, light)); nvgFill(nvg)
-    nvgStrokeColor(nvg, rank == "X" and col(PAL.doom) or nvgRGBA(120, 96, 70, 255)); nvgStrokeWidth(nvg, 0.9); nvgStroke(nvg)
+    nvgStrokeColor(nvg, rank == "X" and col(PAL.doom) or (fieldId and col(fc) or nvgRGBA(120, 96, 70, 255)))
+    nvgStrokeWidth(nvg, fieldId and 1.4 or 0.9); nvgStroke(nvg)
     nvgBeginPath(nvg); nvgRoundedRect(nvg, -a * 0.82, -b * 0.86, a * 1.64, b * 1.72, a * 0.14)
-    nvgStrokeColor(nvg, col(rank == "X" and PAL.doom or PAL.brass, 0.85)); nvgStrokeWidth(nvg, 0.8); nvgStroke(nvg)
-    local unit = rk and rk.unit
-    if unit then
-        nvgBeginPath(nvg); nvgCircle(nvg, 0, b * 0.08, a * 0.62)
-        nvgFillColor(nvg, col(Config.FACES[unit].color, 0.16)); nvgFill(nvg)
-        Art.DrawFace(nvg, unit, 0, b * 0.08, a * 0.5, 1)
+    nvgStrokeColor(nvg, col(rank == "X" and PAL.doom or (fieldId and fc or PAL.brass), 0.85)); nvgStrokeWidth(nvg, 0.8); nvgStroke(nvg)
+    local iconKind = (rk and (rk.unit or rk.field))
+    if iconKind then
+        nvgBeginPath(nvg); nvgCircle(nvg, 0, b * 0.08, a * 0.64)
+        nvgFillColor(nvg, col(fc or PAL.brass, 0.18)); nvgFill(nvg)
+        Art.DrawIcon(nvg, iconKind, 0, b * 0.08, a * 0.54, 1)
     elseif rank == "X" then
         nvgBeginPath(nvg); nvgCircle(nvg, 0, 0, a * 0.52)
         nvgFillColor(nvg, col(PAL.doom, 0.8)); nvgFill(nvg)
@@ -237,9 +243,9 @@ local function drawCardFront(nvg, o, a, b, light)
     end
     if rank ~= "X" then
         nvgFontFace(nvg, Art.FONT_BOLD)
-        nvgFontSize(nvg, a * 0.78)
+        nvgFontSize(nvg, a * (fieldId and 0.62 or 0.78))
         nvgTextAlign(nvg, NVG_ALIGN_CENTER + NVG_ALIGN_MIDDLE)
-        nvgFillColor(nvg, red and col(PAL.suitRed) or col(PAL.suitBlack))
+        nvgFillColor(nvg, fieldId and col(fc or PAL.luck) or (red and col(PAL.suitRed) or col(PAL.suitBlack)))
         nvgText(nvg, -a * 0.58, -b * 0.66, RANK_TEXT[rank] or "?")
         Art.Suit(nvg, suit, -a * 0.58, -b * 0.33, a * 0.2, 1)
         nvgSave(nvg); nvgRotate(nvg, pi)

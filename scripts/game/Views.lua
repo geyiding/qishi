@@ -9,9 +9,33 @@ local Battle = require("game/Battle")
 local Tray = require("game/Tray")
 local TableArt = require("game/TableArt")
 local Assets = require("game/Assets")
+local Vfx = require("game/Vfx")
 
 local Views = {}
 local min, sin = math.min, math.sin
+
+--- 通用序列帧特效层（ground=true 画在单位脚下，其余画在最上层）
+local function drawVfxLayer(nvg, b, ox, oy, sx, sy, s, ground)
+    for _, v in ipairs(b.vfx or {}) do
+        if v.active and v.t >= 0 and (v.ground == ground) then
+            Vfx.DrawAt(nvg, v.id, v.t, ox + v.x * sx, oy + v.y * sy, v.size * s, { rot = v.rot, flip = v.flip, alpha = v.alpha })
+        end
+    end
+end
+
+--- 敌人身上的持续状态特效（冰缓 / 灼烧 / 中毒），按自身相位循环播放
+local function drawEnemyStatus(nvg, e, x, y, s, t)
+    local r = (e.radius or 13) * s
+    if e.slowT and e.slowT > 0 then
+        Vfx.DrawAt(nvg, "slow_frost", t + e.phase, x, y + r * 0.2, r * 3.2, { loop = true, alpha = 0.9, glow = false })
+    end
+    if e.burnT and e.burnT > 0 then
+        Vfx.DrawAt(nvg, "burn_dot", t + e.phase * 0.7, x, y - r * 0.6, r * 2.6, { loop = true, alpha = 0.95, glow = false })
+    end
+    if e.poisonT and e.poisonT > 0 then
+        Vfx.DrawAt(nvg, "poison_dot", t + e.phase * 1.3, x, y - r * 0.2, r * 2.4, { loop = true, alpha = 0.9, glow = false })
+    end
+end
 
 function Views.Init()
     Art.FONT = UI.Theme.FontFace("sans", "normal")
@@ -62,6 +86,20 @@ local function drawParticles(nvg, b, ox, oy, sx, sy, s, wantPillar)
                 nvgLineTo(nvg, x, y)
                 nvgStrokeColor(nvg, Art.col(Config.PAL.luck, k)); nvgStrokeWidth(nvg, 5 * s * k + 1); nvgStroke(nvg)
                 nvgStrokeColor(nvg, nvgRGBA(255, 255, 240, math.floor(255 * k))); nvgStrokeWidth(nvg, 2 * s); nvgStroke(nvg)
+            elseif p.kind == "heal_beam" or p.kind == "dash_trail" then
+                local tx2, ty2 = ox + (p.tx or p.x) * sx, oy + (p.ty or p.y) * sy
+                nvgBeginPath(nvg); nvgMoveTo(nvg, x, y); nvgLineTo(nvg, tx2, ty2)
+                nvgStrokeColor(nvg, Art.col(p.color or Config.PAL.good, k * 0.9))
+                nvgStrokeWidth(nvg, (p.kind == "dash_trail" and 5 or 3) * s * k + 1); nvgStroke(nvg)
+            elseif p.kind == "buff_ring" then
+                nvgBeginPath(nvg); nvgCircle(nvg, x, y, p.size * s * (1.15 - k * 0.65))
+                nvgStrokeColor(nvg, Art.col(p.color or Config.PAL.luck, k * 0.75)); nvgStrokeWidth(nvg, 3 * s * k + 1); nvgStroke(nvg)
+            elseif p.kind == "spike_snap" then
+                for j = -1, 1 do
+                    local px = x + j * 5 * s
+                    nvgBeginPath(nvg); nvgMoveTo(nvg, px - 3 * s, y + 6 * s); nvgLineTo(nvg, px, y - p.size * s * k); nvgLineTo(nvg, px + 3 * s, y + 6 * s); nvgClosePath(nvg)
+                    nvgFillColor(nvg, Art.mixWhite(p.color or Config.PAL.textDim, 0.3, k)); nvgFill(nvg)
+                end
             end
         end
     end
@@ -85,44 +123,79 @@ function BattleView:Render(nvg)
     nvgSave(nvg)
     nvgScissor(nvg, l.x, l.y, l.w, l.h)
     Art.DrawField(nvg, ox, oy, sx, sy, W, H, t, b.wallHp / b.wallMax)
+    Art.DrawFieldLayer(nvg, b, ox, oy, sx, sy, s, t)
     drawParticles(nvg, b, ox, oy, sx, sy, s, true)
+    drawVfxLayer(nvg, b, ox, oy, sx, sy, s, true)
 
     for _, e in ipairs(b.enemies) do
-        if not e.flying then Art.DrawEnemy(nvg, e, ox + e.x * sx, oy + e.y * sy, s, t) end
-    end
-    for pass = 1, 2 do
-        local row = pass == 1 and "front" or "back"
-        for _, u in ipairs(b.units) do
-            if u.row == row then
-                Art.DrawUnit(nvg, u, ox + u.x * sx, oy + u.y * sy, s, t, b.waveSpd > 1 or b.waveAtk > 1, skinId)
-            end
+        if not e.flying then
+            Art.DrawEnemy(nvg, e, ox + e.x * sx, oy + e.y * sy, s, t)
+            drawEnemyStatus(nvg, e, ox + e.x * sx, oy + e.y * sy, s, t)
         end
     end
+    local allies = {}
+    for _, m in ipairs(b.minions or {}) do allies[#allies + 1] = m end
+    for _, u in ipairs(b.units) do allies[#allies + 1] = u end
+    table.sort(allies, function(a, b2) return a.y < b2.y end)
+    local rally = b.waveSpd > 1 or b.waveAtk > 1
+    for _, u in ipairs(allies) do
+        Art.DrawUnit(nvg, u, ox + u.x * sx, oy + u.y * sy, s, t, rally, skinId)
+    end
     for _, e in ipairs(b.enemies) do
-        if e.flying then Art.DrawEnemy(nvg, e, ox + e.x * sx, oy + e.y * sy, s, t) end
+        if e.flying then
+            Art.DrawEnemy(nvg, e, ox + e.x * sx, oy + e.y * sy, s, t)
+            drawEnemyStatus(nvg, e, ox + e.x * sx, oy + e.y * sy, s, t)
+        end
     end
 
     for _, p in ipairs(b.projectiles) do
         if p.active then
             local x, y = ox + p.x * sx, oy + p.y * sy
-            if p.kind == "arrow" then
+            local spriteLen = ((p.kind == "arrow" or p.kind == "tower_bolt") and 38 or (p.kind == "cannon" and 40 or 36)) * (p.projScale or 1) * s
+            local ang = math.atan(p.ty - p.y, p.tx - p.x)
+            if p.sprite and Vfx.DrawProjectile(nvg, p.sprite, x, y, ang, spriteLen, 1) then
+                -- 已用飞行道具精灵绘制
+            elseif p.kind == "arrow" or p.kind == "tower_bolt" then
                 local dx, dy = p.tx - p.x, p.ty - p.y
                 local d = math.sqrt(dx * dx + dy * dy) + 0.001
-                local tx, ty = x - dx / d * 12 * s, y - dy / d * 12 * s
-                nvgBeginPath(nvg); nvgMoveTo(nvg, tx, ty); nvgLineTo(nvg, x, y)
-                nvgStrokeColor(nvg, nvgRGBA(110, 70, 40, 255)); nvgStrokeWidth(nvg, 2 * s); nvgStroke(nvg)
-                nvgBeginPath(nvg); nvgCircle(nvg, x, y, 2.2 * s)
-                nvgFillColor(nvg, nvgRGBA(230, 230, 240, 255)); nvgFill(nvg)
+                local ux, uy = dx / d, dy / d
+                local bx, by = x - ux * 14 * s, y - uy * 14 * s          -- 箭尾
+                nvgBeginPath(nvg); nvgMoveTo(nvg, bx, by); nvgLineTo(nvg, x, y)
+                nvgStrokeColor(nvg, p.kind == "tower_bolt" and nvgRGBA(212, 168, 72, 255) or nvgRGBA(110, 70, 40, 255))
+                nvgStrokeWidth(nvg, 2.2 * s); nvgStroke(nvg)
+                nvgBeginPath(nvg)
+                nvgMoveTo(nvg, x + ux * 5 * s, y + uy * 5 * s)
+                nvgLineTo(nvg, x - uy * 2.8 * s, y + ux * 2.8 * s)
+                nvgLineTo(nvg, x + uy * 2.8 * s, y - ux * 2.8 * s)
+                nvgClosePath(nvg)
+                nvgFillColor(nvg, nvgRGBA(226, 230, 240, 255)); nvgFill(nvg)
+                nvgBeginPath(nvg)
+                nvgMoveTo(nvg, bx, by); nvgLineTo(nvg, bx - ux * 4 * s - uy * 3.2 * s, by - uy * 4 * s + ux * 3.2 * s)
+                nvgMoveTo(nvg, bx, by); nvgLineTo(nvg, bx - ux * 4 * s + uy * 3.2 * s, by - uy * 4 * s - ux * 3.2 * s)
+                nvgStrokeColor(nvg, nvgRGBA(250, 243, 226, 230)); nvgStrokeWidth(nvg, 1.6 * s); nvgStroke(nvg)
+            elseif p.kind == "cannon" then
+                nvgBeginPath(nvg); nvgCircle(nvg, x, y, 6.5 * s)
+                nvgFillColor(nvg, nvgRGBA(46, 36, 38, 255)); nvgFill(nvg)
+                nvgBeginPath(nvg); nvgCircle(nvg, x - 2 * s, y - 2 * s, 2.6 * s)
+                nvgFillColor(nvg, Art.col(Config.FACES.cannon.color)); nvgFill(nvg)
             else
-                local c = Config.FACES.mage.color
-                nvgBeginPath(nvg); nvgCircle(nvg, x, y, 10 * s)
-                nvgFillPaint(nvg, nvgRadialGradient(nvg, x, y, 2 * s, 10 * s, Art.mixWhite(c, 0.6, 1), Art.col(c, 0)))
+                local c = (p.kind == "enemy_bolt" and Config.PAL.doom)
+                    or (p.kind == "holy_bolt" and Config.FACES.priest.color)
+                    or (p.kind == "music_note" and Config.FACES.bard.color)
+                    or (p.kind == "dark_bolt" and Config.FACES.necro.color)
+                    or Config.FACES.mage.color
+                local rr = (p.kind == "enemy_bolt" and 9 or 11) * s
+                nvgBeginPath(nvg); nvgCircle(nvg, x, y, rr)
+                nvgFillPaint(nvg, nvgRadialGradient(nvg, x, y, 1 * s, rr, Art.mixWhite(c, 0.7, 1), Art.col(c, 0)))
                 nvgFill(nvg)
+                nvgBeginPath(nvg); nvgCircle(nvg, x, y, 3.2 * s)
+                nvgFillColor(nvg, nvgRGBA(255, 255, 255, 235)); nvgFill(nvg)
             end
         end
     end
 
     drawParticles(nvg, b, ox, oy, sx, sy, s, false)
+    drawVfxLayer(nvg, b, ox, oy, sx, sy, s, false)
 
     for _, f in ipairs(b.floaters) do
         if f.active then

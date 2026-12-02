@@ -22,7 +22,6 @@ local min, max, floor, sin, pi = math.min, math.max, math.floor, math.sin, math.
 local VW, VH = 360, 468
 local PANEL_SLICE = { 48, 48, 48, 48 }     -- ui_panel 贴图九宫格切边（源像素）
 local PANEL_DST = { 26, 26, 26, 26 }       -- 画到弹窗上的边宽
-local UNIT_KEY = { sword = "unit_sword", shield = "unit_shield", mage = "unit_mage", bow = "unit_bow" }
 local SEC = {                      -- 各区块的 y 起点与高度
     header = { 8, 30 },
     pool   = { 44, 80 },
@@ -67,8 +66,17 @@ local function prepare(out, S)
     for _, c in ipairs(P.chips) do c.w = utf8Width(c.text, 13) + 18 end
     P.totalText = "抽 ×" .. (#out.pool > 0 and out.draws or 0)
     P.noPool = #out.pool == 0
-    P.noPoolText = "没抓到人头牌 · 本把无法召唤"
-    P.finalText = out.total > 0 and ("召唤 ×" .. out.total .. "！") or "本把没有召唤"
+    local nFields = #(out.fields or {})
+    P.noPoolText = nFields > 0 and "无兵种卡 · 已部署地形/机关" or "没抓到兵种牌 · 本把无法召唤"
+    if out.total > 0 and nFields > 0 then
+        P.finalText = string.format("召唤 ×%d · 地形×%d", out.total, nFields)
+    elseif out.total > 0 then
+        P.finalText = "召唤 ×" .. out.total .. "！"
+    elseif nFields > 0 then
+        P.finalText = "已部署 " .. nFields .. " 处地形/机关！"
+    else
+        P.finalText = "本把没有召唤"
+    end
     P.legion = out.total >= 8
     P.moreText = {}
     -- 老虎机滚轮位置（每次停在目标签上，至少转 2 圈）
@@ -95,9 +103,9 @@ local function prepare(out, S)
             else P.addedAt[j] = S.coinAt[k] end
         end
     end
-    -- 卡池 / 骰子出现时间
+    -- 卡池 / 地形 / 骰子出现时间
     P.cardAt, P.dieAt = {}, {}
-    local nc = #out.pool + #out.curseIdx
+    local nc = #out.pool + #(out.fieldCards or {}) + #out.curseIdx
     for i = 1, nc do P.cardAt[i] = S.cards + Game.REVEAL.cardStep * (i - 1) end
     for i = 1, #out.dice do P.dieAt[i] = S.dice + Game.REVEAL.dieStep * (i - 1) end
     return P
@@ -133,7 +141,8 @@ local function token(nvg, unit, suit, star, cx, cy, r, a, glow)
     nvgBeginPath(nvg); nvgCircle(nvg, cx, cy, r)
     nvgFillPaint(nvg, nvgLinearGradient(nvg, cx, cy - r, cx, cy + r, col(fc, a, 0.75), col(fc, a, 0.4)))
     nvgFill(nvg)
-    if not Assets.Draw(nvg, UNIT_KEY[unit] or "unit_sword", cx - r * 0.95, cy - r * 0.98, r * 1.9, r * 1.9, a, r * 0.95) then
+    local texKey = "unit_" .. tostring(unit or "sword")
+    if not Assets.Draw(nvg, texKey, cx - r * 0.95, cy - r * 0.98, r * 1.9, r * 1.9, a, r * 0.95) then
         Art.DrawFace(nvg, unit, cx, cy, r * 0.58, a)
     end
     nvgBeginPath(nvg); nvgCircle(nvg, cx, cy, r)
@@ -222,10 +231,12 @@ function RevealView:Render(nvg)
 
     ---------------- ① 卡池 ----------------
     local py = SEC.pool[1]
-    sectionTitle(nvg, py + 8, "① 卡池 · 牌决定召唤谁", min(1, t / 0.2))
-    local nCards = #out.pool + #out.curseIdx
+    sectionTitle(nvg, py + 8, "① 卡池 · 牌决定召唤与地形", min(1, t / 0.2))
+    local nPool = #out.pool
+    local nFieldC = #(out.fieldCards or {})
+    local nCards = nPool + nFieldC + #out.curseIdx
     if nCards == 0 then
-        label(nvg, VW / 2, py + 46, "没抓到人头牌", 15, PAL.bad, min(1, t / 0.3), NVG_ALIGN_CENTER)
+        label(nvg, VW / 2, py + 46, "没抓到牌", 15, PAL.bad, min(1, t / 0.3), NVG_ALIGN_CENTER)
     else
         local r = min(22, (VW - 40) / nCards / 2 - 4)
         local gap = r * 2 + 8
@@ -236,10 +247,19 @@ function RevealView:Render(nvg)
             if sc > 0 then
                 local cx, cy = x0 + (i - 1) * gap, py + 48
                 nvgSave(nvg); nvgTranslate(nvg, cx, cy); nvgScale(nvg, sc, sc)
-                if i <= #out.pool then
+                if i <= nPool then
                     local tk = out.pool[i]
                     token(nvg, tk.unit, tk.suit, 1, 0, 0, r, 1, (t - at < 0.6) and PAL.luck or nil)
                     if tk.wild then label(nvg, 0, r + 9, "万能", 10, PAL.luck, 1, NVG_ALIGN_CENTER) end
+                elseif i <= nPool + nFieldC then
+                    local fc = out.fieldCards[i - nPool]
+                    local fd = Config.FIELDS[fc.fieldType]
+                    local fcol = Config.FACES[fc.fieldType] and Config.FACES[fc.fieldType].color or PAL.luck
+                    nvgBeginPath(nvg); nvgCircle(nvg, 0, 0, r)
+                    nvgFillColor(nvg, col(fcol, 0.32)); nvgFill(nvg)
+                    nvgStrokeColor(nvg, col(fcol, 0.95)); nvgStrokeWidth(nvg, 2); nvgStroke(nvg)
+                    Art.DrawIcon(nvg, fc.fieldType, 0, 0, r * 0.78, 1)
+                    label(nvg, 0, r + 9, fd and fd.name or "地形", 9, fcol, 1, NVG_ALIGN_CENTER)
                 else
                     skullToken(nvg, 0, 0, r, 1)
                     label(nvg, 0, r + 9, "城墙-1", 10, PAL.bad, 1, NVG_ALIGN_CENTER)
@@ -448,8 +468,8 @@ function RevealView:Render(nvg)
     ---------------- ⑤ 召唤 ----------------
     local fsc = pop(t - S.summon)
     if fsc > 0 then
-        Art.Banner(nvg, VW / 2, SEC.slot[1] + 58, P.legion and 210 or 180, 40, P.finalText,
-            out.total > 0 and PAL.luck or PAL.textDim, fsc * (P.legion and 1.12 or 1), 1)
+        Art.Banner(nvg, VW / 2, SEC.slot[1] + 58, P.legion and 220 or 190, 40, P.finalText,
+            (out.total > 0 or #(out.fields or {}) > 0) and PAL.luck or PAL.textDim, fsc * (P.legion and 1.12 or 1), 1)
     end
 
     nvgRestore(nvg)

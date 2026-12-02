@@ -123,7 +123,7 @@ end
 
 local function Stat(kind, label)
     return UI.Row {
-        alignItems = "center", gap = 4, flexShrink = 0,
+        alignItems = "center", gap = 3, flexShrink = 0,
         children = { Views.Icon { kind = kind, size = 20 }, label },
     }
 end
@@ -322,7 +322,7 @@ local function OpenBagModal(mode)
                 else
                     cards = cards + 1
                     local rk = Config.RANKS[it.rank]
-                    iconKind = rk and rk.unit or "star"
+                    iconKind = rk and (rk.unit or rk.field) or "star"
                     shortName = rk and rk.name or "牌"
                     local sDef = Config.SUITS[it.suit or "S"]
                     badge = (rk and rk.label or "?") .. "·" .. (sDef and sDef.name or "")
@@ -456,8 +456,13 @@ local function itemDetail(it)
         end
         local rk = Config.RANKS[it.rank]
         local sDef = Config.SUITS[it.suit or "S"]
-        return rk and rk.unit or "star", (rk and rk.name or "牌") .. " · " .. (sDef and sDef.name or ""),
-            (it.rank == "W" and "万能牌：变成本把最多的点数。" or ("花色「" .. (sDef and sDef.name or "") .. "」：" .. (sDef and sDef.desc or "")))
+        local fDef = rk and rk.field and Config.FIELDS[rk.field]
+        local uDef = rk and rk.unit and Config.UNITS[rk.unit]
+        local detailTxt = (it.rank == "W" and "万能牌：变成本把最多的兵种牌。")
+            or (fDef and (fDef.desc .. "（附带花色属性：" .. (sDef and sDef.name or "") .. "）"))
+            or (uDef and (uDef.role .. " · " .. (uDef.desc or "") .. "｜花色：" .. (sDef and sDef.desc or "")))
+            or ("花色「" .. (sDef and sDef.name or "") .. "」：" .. (sDef and sDef.desc or ""))
+        return rk and (rk.unit or rk.field) or "star", (rk and rk.name or "牌") .. " · " .. (sDef and sDef.name or ""), detailTxt
     elseif it.kind == "die" then
         local dt = Config.DICE_TYPES[it.type or "normal"]
         if Combo.IsCurseItem(it) then
@@ -572,6 +577,332 @@ local function BuildBagModal()
     })
     refs.bagOverlay = Overlay(card, close)
     return refs.bagOverlay
+end
+
+---------------------------------------------------------------------------
+-- 2B. 英雄装备行囊（自走棋式直接佩戴，绝不进牌袋污染抽牌）& 惊喜盲盒
+---------------------------------------------------------------------------
+local OpenEquipModal, OpenMysteryBox
+local MAX_EQ_SLOTS = 12
+local MAX_HERO_SLOTS = 12
+local eqSelIdx = 1
+
+local function heroStarStr(star)
+    star = star or 1
+    if star >= 3 then return "★★★" end
+    if star == 2 then return "★★" end
+    return "★"
+end
+
+local function refreshEquipModal()
+    if not refs.equipOverlay then return end
+    local inv = Game.equipInventory or {}
+    if #inv == 0 then
+        eqSelIdx = 0
+    elseif eqSelIdx < 1 or eqSelIdx > #inv then
+        eqSelIdx = 1
+    end
+
+    local hasInv = #inv > 0
+    refs.equipEmptyBox:SetVisible(not hasInv)
+    refs.equipScroll:SetVisible(hasInv)
+    refs.equipInvTitle:SetText(string.format("1. 装备行囊（共 %d 件，不进牌袋）", #inv))
+
+    for i = 1, MAX_EQ_SLOTS do
+        local cell = refs.equipCells[i]
+        local eid = inv[i]
+        cell.panel:SetVisible(eid ~= nil)
+        if eid then
+            local eq = Config.EQUIPS[eid]
+            cell.frame.props.variant = (i == eqSelIdx) and "ui_cell_selected" or "ui_cell"
+            cell.icon.props.kind = eq.icon or eid
+            cell.name:SetText(eq.name)
+            cell.tag:SetText(eq.tag)
+            cell.tag:SetFontColor(eq.col or PAL.luck)
+        end
+    end
+    for rIdx, row in ipairs(refs.equipRows or {}) do
+        local startIdx = (rIdx - 1) * 3 + 1
+        row:SetVisible(startIdx <= #inv)
+    end
+
+    local selId = inv[eqSelIdx]
+    local selEq = selId and Config.EQUIPS[selId]
+    if selEq then
+        refs.equipDetailIcon.props.kind = selEq.icon or selId
+        refs.equipDetailName:SetText(selEq.name .. " · " .. selEq.tag)
+        refs.equipDetailName:SetFontColor(selEq.col or PAL.luck)
+        refs.equipDetailDesc:SetText(selEq.desc .. "\n→ 点选下方任意「未满槽英雄卡牌」即可直接佩戴！")
+    else
+        refs.equipDetailIcon.props.kind = "equip_bag"
+        refs.equipDetailName:SetText("暂无闲置装备牌")
+        refs.equipDetailName:SetFontColor(PAL.textDim)
+        refs.equipDetailDesc:SetText("掷出高阶骰型（≥+3抽）或通关指定波次可获赠【惊喜盲盒】，开启有 55% 概率抽出装备牌！")
+    end
+
+    local units = Game.battle.units or {}
+    refs.equipHeroTitle:SetText(string.format("2. 场上英雄卡牌（%d 名，每名最多佩戴 %d 件）", #units, Config.MAX_UNIT_EQUIPS or 2))
+    refs.equipNoHeroBox:SetVisible(#units == 0)
+    refs.heroScroll:SetVisible(#units > 0)
+    for i = 1, MAX_HERO_SLOTS do
+        local hc = refs.heroCells[i]
+        local u = units[i]
+        hc.panel:SetVisible(u ~= nil)
+        if u then
+            local uDef = Config.UNITS[u.type]
+            local _, atk = Game.battle:GetUnitStats(u)
+            local maxSlots = Config.MAX_UNIT_EQUIPS or 2
+            local cnt = #(u.equips or {})
+            local full = cnt >= maxSlots
+            hc.frame.props.variant = (hasInv and not full) and "ui_cell_selected" or "ui_cell"
+            hc.icon.props.kind = u.type
+            hc.star:SetText(heroStarStr(u.star))
+            hc.star:SetFontColor((u.star or 1) >= 3 and PAL.luck or (u.star == 2 and { 255, 214, 118, 255 } or PAL.text))
+            hc.name:SetText(uDef.name)
+            hc.atk:SetText("攻" .. tostring(math.floor(atk + 0.5)) .. (u.dead and "(倒)" or ""))
+            for sIdx = 1, 2 do
+                local eid = u.equips and u.equips[sIdx]
+                local badge = hc.badges[sIdx]
+                badge:SetVisible(eid ~= nil)
+                if eid then
+                    local eq = Config.EQUIPS[eid]
+                    badge.props.kind = (eq and eq.icon) or eid
+                end
+            end
+            hc.slotHint:SetText(full and "已满" or (cnt .. "/" .. maxSlots))
+            hc.slotHint:SetFontColor(full and PAL.bad or PAL.good)
+        end
+    end
+    for rIdx, row in ipairs(refs.heroRows or {}) do
+        local startIdx = (rIdx - 1) * 3 + 1
+        row:SetVisible(startIdx <= #units)
+    end
+    refs.equipGoBoxBtn:SetText("惊喜盲盒·" .. tostring(Game.mysteryBoxes or 0))
+end
+
+OpenEquipModal = function()
+    if not refs.equipOverlay then return end
+    refreshEquipModal()
+    refs.equipOverlay:Show()
+end
+
+local function BuildEquipModal()
+    refs.equipInvTitle = UI.Label { text = "", fontSize = 13, fontWeight = "bold", fontColor = PAL.luck, width = "100%" }
+    refs.equipHeroTitle = UI.Label { text = "", fontSize = 13, fontWeight = "bold", fontColor = PAL.luck, width = "100%" }
+
+    refs.equipCells = {}
+    local eqPanels = {}
+    for i = 1, MAX_EQ_SLOTS do
+        local frame = Views.NineSliceFrame { variant = "ui_cell", slice = SLICE_CELL, radius = 8 }
+        local icon = Views.Icon { kind = "equip_blood_blade", size = 22 }
+        local name = UI.Label { text = "", fontSize = 11, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" }
+        local tag = UI.Label { text = "", fontSize = 10, fontColor = PAL.luck, width = "100%", textAlign = "center" }
+        local panel = UI.Panel {
+            height = 72, flexDirection = "column", alignItems = "center", justifyContent = "center",
+            gap = 1, paddingHorizontal = 6, paddingVertical = 7, backgroundColor = TRANSPARENT, borderWidth = 0,
+            onClick = function() clickSfx(); eqSelIdx = i; refreshEquipModal() end,
+            children = { frame, icon, name, tag },
+        }
+        refs.equipCells[i] = { panel = panel, frame = frame, icon = icon, name = name, tag = tag }
+        eqPanels[i] = panel
+    end
+    local eqGrid, eqRows = FixedGrid(3, 6, eqPanels)
+    refs.equipRows = eqRows
+    refs.equipScroll = UI.ScrollView {
+        width = "100%", height = 148, flexShrink = 0, scrollY = true, overflow = "hidden",
+        children = { UI.Column { width = "100%", flexShrink = 0, allowOverflow = true, children = { eqGrid } } },
+    }
+    refs.equipEmptyBox = FramedBox("ui_cell", SLICE_CELL, 8, {
+        width = "100%", height = 74, flexShrink = 0, justifyContent = "center", alignItems = "center", paddingHorizontal = 12,
+    }, {
+        UI.Label { text = "装备行囊暂无闲置装备，开启【惊喜盲盒】即可抽取（装备绝不占牌袋！）",
+            fontSize = 12, fontColor = PAL.textDim, whiteSpace = "normal", textAlign = "center", width = "100%" },
+    })
+
+    refs.heroCells = {}
+    local heroPanels = {}
+    for i = 1, MAX_HERO_SLOTS do
+        local frame = Views.NineSliceFrame { variant = "ui_cell", slice = SLICE_CELL, radius = 8 }
+        local icon = Views.Icon { kind = "sword", size = 20 }
+        local star = UI.Label { text = "★", fontSize = 10, fontWeight = "bold", fontColor = PAL.luck }
+        local name = UI.Label { text = "", fontSize = 11, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" }
+        local atk = UI.Label { text = "", fontSize = 10, fontColor = PAL.textDim }
+        local b1 = Views.Icon { kind = "equip_blood_blade", size = 12 }
+        local b2 = Views.Icon { kind = "equip_titan_armor", size = 12 }
+        local slotHint = UI.Label { text = "0/2", fontSize = 10, fontColor = PAL.good }
+        local panel = UI.Panel {
+            height = 78, flexDirection = "column", alignItems = "center", justifyContent = "center",
+            gap = 2, paddingHorizontal = 6, paddingVertical = 7, backgroundColor = TRANSPARENT, borderWidth = 0,
+            onClick = function()
+                clickSfx()
+                if eqSelIdx < 1 or not (Game.equipInventory and Game.equipInventory[eqSelIdx]) then
+                    Screens.ShowToast("请先从上方或盲盒获取装备牌", false)
+                    return
+                end
+                local ok, msg = Game.EquipFromInventory(eqSelIdx, i)
+                if ok then
+                    refreshEquipModal()
+                else
+                    Screens.ShowToast(msg, false)
+                end
+            end,
+            children = {
+                frame,
+                UI.Row { width = "100%", height = 20, justifyContent = "center", alignItems = "center", gap = 3, children = { icon, star } },
+                name,
+                UI.Row { width = "100%", height = 16, justifyContent = "center", alignItems = "center", gap = 3, children = { atk, b1, b2, slotHint } },
+            },
+        }
+        refs.heroCells[i] = { panel = panel, frame = frame, icon = icon, star = star, name = name, atk = atk, badges = { b1, b2 }, slotHint = slotHint }
+        heroPanels[i] = panel
+    end
+    local heroGrid, heroRows = FixedGrid(3, 6, heroPanels)
+    refs.heroRows = heroRows
+    refs.heroScroll = UI.ScrollView {
+        width = "100%", height = 162, flexShrink = 0, scrollY = true, overflow = "hidden",
+        children = { UI.Column { width = "100%", flexShrink = 0, allowOverflow = true, children = { heroGrid } } },
+    }
+    refs.equipNoHeroBox = FramedBox("ui_cell", SLICE_CELL, 8, {
+        width = "100%", height = 74, flexShrink = 0, justifyContent = "center", alignItems = "center", paddingHorizontal = 12,
+    }, {
+        UI.Label { text = "当前战场暂无上阵英雄，先「抓一把」召唤战友再佩戴装备吧！",
+            fontSize = 12, fontColor = PAL.textDim, whiteSpace = "normal", textAlign = "center", width = "100%" },
+    })
+
+    refs.equipDetailIcon = Views.Icon { kind = "equip_bag", size = 30 }
+    refs.equipDetailName = UI.Label { text = "", fontSize = 15, fontWeight = "bold", fontColor = PAL.luck }
+    refs.equipDetailDesc = UI.Label { text = "", fontSize = 12, fontColor = PAL.text, whiteSpace = "normal", lineHeight = 1.28, width = "100%" }
+
+    local close = function() refs.equipOverlay:Hide() end
+    refs.equipGoBoxBtn = GameButton { text = "惊喜盲盒·0", variant = "primary", grow = 2, height = 44, fontSize = 14,
+        onClick = function() close(); OpenMysteryBox() end }
+
+    local card = ModalCard(628, {
+        UI.Row { width = "100%", height = 38, flexShrink = 0, alignItems = "center", gap = 8, children = {
+            Views.Icon { kind = "equip_bag", size = 26 },
+            UI.Label { text = "装备行囊 · 直接佩戴", fontSize = 19, fontWeight = "bold", fontColor = PAL.luck },
+            UI.Spacer(),
+            CloseBtn(close),
+        } },
+        refs.equipInvTitle,
+        refs.equipScroll,
+        refs.equipEmptyBox,
+        refs.equipHeroTitle,
+        refs.heroScroll,
+        refs.equipNoHeroBox,
+        DetailBox(90, 40, {
+            refs.equipDetailIcon,
+            UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, overflow = "hidden", children = { refs.equipDetailName } },
+        }, refs.equipDetailDesc),
+        UI.Row { width = "100%", height = 44, flexShrink = 0, gap = 10, children = {
+            GameButton { text = "关闭", variant = "secondary", grow = 1, height = 44, fontSize = 14, onClick = close },
+            refs.equipGoBoxBtn,
+        } },
+    })
+    refs.equipOverlay = Overlay(card, close)
+    return refs.equipOverlay
+end
+
+local function refreshBoxModal()
+    if not refs.boxOverlay then return end
+    local cnt = Game.mysteryBoxes or 0
+    local cost = Game.BoxBuyCost()
+    refs.boxSummary:SetText(string.format("待开启盲盒：%d 个   |   高阶组合(≥+3抽) / 2·4·5·6·8波必掉", cnt))
+    local prize = Game.lastBoxPrize
+    if prize then
+        refs.boxStageIcon.props.kind = prize.icon or "mystery_box_open"
+        refs.boxStageBadge.props.kind = "mystery_box_open"
+        refs.boxStageBadge:SetVisible(true)
+        refs.boxStageTag:SetText("【" .. (prize.tag or "惊喜奖励") .. "】")
+        refs.boxStageTag:SetFontColor(prize.col or PAL.luck)
+        refs.boxStageTitle:SetText(prize.title or "")
+        refs.boxStageDesc:SetText((prize.sub or "") .. "\n" .. (prize.note or ""))
+    else
+        refs.boxStageIcon.props.kind = "mystery_box"
+        refs.boxStageBadge:SetVisible(false)
+        refs.boxStageTag:SetText(cnt > 0 and "盲盒蓄势待发 · 点击开启抽惊喜！" or "盲盒已清空 · 打出高阶骰型或购买获取")
+        refs.boxStageTag:SetFontColor(cnt > 0 and PAL.luck or PAL.textDim)
+        refs.boxStageTitle:SetText("55% 装备牌 · 20% 稀有英雄 · 15% 地形 · 10% 暴富")
+        refs.boxStageDesc:SetText("装备牌自动进「装备行囊」（绝不占牌袋），可直接贴在场上英雄身上；英雄/地形牌进入卡组扩充战力！")
+    end
+    refs.boxOpenBtn:SetText(cnt > 0 and ("开启盲盒 ×1 (剩" .. cnt .. ")") or "暂无待开盲盒")
+    refs.boxOpenBtn:SetDisabled(cnt < 1)
+    refs.boxBuyBtn:SetText(Game.isTutorial and "教学禁用" or ("金币购盒 · " .. cost .. "G"))
+    refs.boxBuyBtn:SetDisabled(not Game.CanBuyMysteryBox())
+    refs.boxGoEquipBtn:SetText("装备行囊·" .. tostring(#(Game.equipInventory or {})))
+end
+
+OpenMysteryBox = function(keepLastPrize)
+    if not refs.boxOverlay then return end
+    if not keepLastPrize then Game.lastBoxPrize = nil end
+    refreshBoxModal()
+    refs.boxOverlay:Show()
+end
+
+local function BuildMysteryBoxModal()
+    refs.boxSummary = UI.Label { text = "", fontSize = 12, fontColor = PAL.text, width = "100%", textAlign = "center" }
+    refs.boxStageIcon = Views.Icon { kind = "mystery_box", size = 70 }
+    refs.boxStageBadge = Views.Icon { kind = "mystery_box_open", size = 30 }
+    refs.boxStageTag = UI.Label { text = "", fontSize = 14, fontWeight = "bold", fontColor = PAL.luck, width = "100%", textAlign = "center" }
+    refs.boxStageTitle = UI.Label { text = "", fontSize = 15, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center", whiteSpace = "normal" }
+    refs.boxStageDesc = UI.Label { text = "", fontSize = 12, fontColor = PAL.textDim, width = "100%", textAlign = "center", whiteSpace = "normal", lineHeight = 1.28 }
+
+    local close = function() refs.boxOverlay:Hide() end
+    refs.boxOpenBtn = GameButton { text = "开启盲盒 ×1", variant = "primary", grow = 2, height = 46, fontSize = 15,
+        onClick = function()
+            local ok, res = Game.OpenMysteryBox()
+            if ok then
+                Audio.Play("combo")
+                refreshBoxModal()
+            else
+                Screens.ShowToast(res, false)
+            end
+        end }
+    refs.boxBuyBtn = GameButton { text = "金币购盒 · 15G", variant = "green", grow = 1, height = 46, fontSize = 13,
+        onClick = function()
+            local ok, msg = Game.BuyMysteryBox()
+            if ok then
+                Game.lastBoxPrize = nil
+                refreshBoxModal()
+            else
+                Screens.ShowToast(msg, false)
+            end
+        end }
+    refs.boxGoEquipBtn = GameButton { text = "装备行囊·0", variant = "secondary", grow = 1, height = 44, fontSize = 14,
+        onClick = function() close(); OpenEquipModal() end }
+
+    local card = ModalCard(524, {
+        UI.Row { width = "100%", height = 38, flexShrink = 0, alignItems = "center", gap = 8, children = {
+            Views.Icon { kind = "mystery_box", size = 26 },
+            UI.Label { text = "惊喜盲盒 · 随机开宝", fontSize = 19, fontWeight = "bold", fontColor = PAL.luck },
+            UI.Spacer(),
+            CloseBtn(close),
+        } },
+        FramedBox("ui_cell", SLICE_CELL, 10, { width = "100%", height = 34, flexShrink = 0, justifyContent = "center", alignItems = "center", paddingHorizontal = 10 }, {
+            refs.boxSummary,
+        }),
+        FramedBox("ui_cell_selected", SLICE_CELL, 12, {
+            width = "100%", height = 236, flexShrink = 0,
+            flexDirection = "column", alignItems = "center", justifyContent = "center", gap = 4, paddingHorizontal = 14, paddingVertical = 10,
+        }, {
+            UI.Row { width = "100%", height = 74, justifyContent = "center", alignItems = "center", gap = 8, children = {
+                refs.boxStageBadge, refs.boxStageIcon,
+            } },
+            refs.boxStageTag,
+            refs.boxStageTitle,
+            refs.boxStageDesc,
+        }),
+        UI.Row { width = "100%", height = 46, flexShrink = 0, gap = 8, children = {
+            refs.boxOpenBtn,
+            refs.boxBuyBtn,
+        } },
+        UI.Row { width = "100%", height = 44, flexShrink = 0, gap = 10, children = {
+            GameButton { text = "关闭", variant = "secondary", grow = 1, height = 44, fontSize = 14, onClick = close },
+            refs.boxGoEquipBtn,
+        } },
+    })
+    refs.boxOverlay = Overlay(card, close)
+    return refs.boxOverlay
 end
 
 ---------------------------------------------------------------------------
@@ -1119,24 +1450,45 @@ end
 refs.openGuide = OpenGuide
 
 local function BuildGuideModal()
-    -- 页签 1：牌骰规则（图文卡片）
+    -- 页签 1：牌骰规则（图文卡片：3 初始 + 6 进阶兵种 + 4 地形/机关牌）
     local cardCells = {}
     local rankRoles = {
-        { r = "J", name = "剑卫", role = "近战均衡" },
-        { r = "Q", name = "女巫", role = "远程群法" },
-        { r = "K", name = "骑士", role = "重甲嘲讽" },
-        { r = "A", name = "神射", role = "超远高伤" },
+        { r = "J",  name = "剑卫", role = "近战横扫·初始" },
+        { r = "K",  name = "骑士", role = "重甲嘲讽·初始" },
+        { r = "A",  name = "神射", role = "远距快射·初始" },
+        { r = "Q",  name = "女巫", role = "群法减速·进货" },
+        { r = "S",  name = "刺客", role = "闪袭暴击·进货" },
+        { r = "G",  name = "炮手", role = "重炮击退·进货" },
+        { r = "N",  name = "唤灵", role = "召唤骸骨·进货" },
+        { r = "P",  name = "牧师", role = "治疗护盾·进货" },
+        { r = "B",  name = "乐手", role = "全队鼓舞·进货" },
     }
     for i, info in ipairs(rankRoles) do
         cardCells[i] = FramedBox("ui_cell", SLICE_CELL, 8, {
-            height = 98, flexDirection = "column", alignItems = "center", justifyContent = "center", gap = 2, padding = 4,
+            height = 96, flexDirection = "column", alignItems = "center", justifyContent = "center", gap = 2, padding = 4,
         }, {
-            Views.MiniCard { width = 34, height = 46, rank = info.r, suit = "S" },
+            Views.MiniCard { width = 32, height = 44, rank = info.r, suit = "S" },
             UI.Label { text = info.name, fontSize = 12, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" },
-            UI.Label { text = info.role, fontSize = 10, fontColor = PAL.luck, width = "100%", textAlign = "center" },
+            UI.Label { text = info.role, fontSize = 10, fontColor = info.role:find("初始") and PAL.good or PAL.luck, width = "100%", textAlign = "center" },
         })
     end
-    local rankGrid = FixedGrid(4, 6, cardCells)
+    local rankGrid = FixedGrid(3, 6, cardCells)
+
+    local fieldCells = {}
+    for i, rKey in ipairs(Config.FIELD_RANK_ORDER) do
+        local rk = Config.RANKS[rKey]
+        local fd = Config.FIELDS[rk.field]
+        fieldCells[i] = FramedBox("ui_cell", SLICE_CELL, 8, {
+            height = 58, flexDirection = "row", alignItems = "center", gap = 6, paddingHorizontal = 8,
+        }, {
+            Views.Icon { kind = rk.field, size = 32, flexShrink = 0 },
+            UI.Column { flexGrow = 1, flexBasis = 0, minWidth = 0, gap = 1, children = {
+                UI.Label { text = fd.name, fontSize = 12, fontWeight = "bold", fontColor = PAL.text, width = "100%" },
+                UI.Label { text = fd.category == "terrain" and "地形·当波生效" or "机关·自动攻击", fontSize = 10, fontColor = PAL.luck, width = "100%" },
+            } },
+        })
+    end
+    local fieldGrid = FixedGrid(2, 6, fieldCells)
 
     local dieCells = {
         FramedBox("ui_cell", SLICE_CELL, 8, {
@@ -1187,7 +1539,7 @@ local function BuildGuideModal()
 
     refs.guidePageRules = UI.Column { width = "100%", flexShrink = 0, allowOverflow = true, gap = 8, paddingVertical = 2, children = {
         FramedBox("ui_cell", SLICE_CELL, 10, { width = "100%", flexDirection = "column", gap = 6, padding = 10 }, {
-            UI.Label { text = "1. 牌 = 卡池 · 每张人头牌放进 1 支签", fontSize = 14, fontWeight = "bold", fontColor = PAL.luck },
+            UI.Label { text = "1. 牌 = 卡池 · 初始 3 兵种 + 3 选 1 拓展（9 种）", fontSize = 13, fontWeight = "bold", fontColor = PAL.luck },
             rankGrid,
             UI.Row { width = "100%", alignItems = "center", children = {
                 Views.MiniCard { width = 26, height = 36, rank = "W", suit = "S", marginRight = 8, flexShrink = 0 },
@@ -1197,13 +1549,17 @@ local function BuildGuideModal()
             } },
         }),
         FramedBox("ui_cell", SLICE_CELL, 10, { width = "100%", flexDirection = "column", gap = 6, padding = 10 }, {
-            UI.Label { text = "2. 骰子定抽数 · 每把保底抽 1 次", fontSize = 14, fontWeight = "bold", fontColor = PAL.luck },
+            UI.Label { text = "2. 地形与机关牌 · 抓到即刻部署本波战场", fontSize = 13, fontWeight = "bold", fontColor = PAL.luck },
+            fieldGrid,
+        }),
+        FramedBox("ui_cell", SLICE_CELL, 10, { width = "100%", flexDirection = "column", gap = 6, padding = 10 }, {
+            UI.Label { text = "3. 骰子定抽数 · 每把保底抽 1 次", fontSize = 13, fontWeight = "bold", fontColor = PAL.luck },
             dieGrid,
             UI.Label { text = "抽数 = 保底 1 + 骰子奖励；老虎机按抽数从卡池随机抽兵，每抽 1 次召唤 1 个。没抓到牌本把无法召唤，没抓到骰子只有保底 1 次。",
                 fontSize = 12, fontColor = PAL.text, whiteSpace = "normal", lineHeight = 1.3, width = "100%" },
         }),
         FramedBox("ui_cell", SLICE_CELL, 10, { width = "100%", flexDirection = "column", gap = 6, padding = 10 }, {
-            UI.Label { text = "3. 四花色被动 & 合星净化", fontSize = 14, fontWeight = "bold", fontColor = PAL.luck },
+            UI.Label { text = "4. 四花色被动 & 合星净化", fontSize = 13, fontWeight = "bold", fontColor = PAL.luck },
             suitGrid,
             UI.Row { width = "100%", minHeight = 28, alignItems = "center", children = {
                 Views.Icon { kind = "crown", size = 22, marginRight = 8, flexShrink = 0 },
@@ -1215,6 +1571,27 @@ local function BuildGuideModal()
                 Views.Icon { kind = "skull", size = 22, marginRight = 8, flexShrink = 0 },
                 UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, paddingVertical = 2, children = {
                     UI.Label { text = "4/6/8 波Boss注入骷髅/黑骰诅咒，备战进【袋子】花金币净化", fontSize = 12, fontColor = PAL.bad, whiteSpace = "normal", width = "100%" },
+                } },
+            } },
+        }),
+        FramedBox("ui_cell", SLICE_CELL, 10, { width = "100%", flexDirection = "column", gap = 6, padding = 10 }, {
+            UI.Label { text = "5. 星级跃迁 · 装备与惊喜盲盒", fontSize = 13, fontWeight = "bold", fontColor = PAL.luck },
+            UI.Row { width = "100%", minHeight = 28, alignItems = "center", children = {
+                Views.Icon { kind = "crown", size = 22, marginRight = 8, flexShrink = 0 },
+                UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, paddingVertical = 2, children = {
+                    UI.Label { text = "2★ 大于 3 个 1★（3.4×基础战力 + 15% 攻速），3★ 大于 3 个 2★（11.2×基础战力 + 35% 攻速 + 技能质变）", fontSize = 12, fontColor = PAL.text, whiteSpace = "normal", width = "100%" },
+                } },
+            } },
+            UI.Row { width = "100%", minHeight = 28, alignItems = "center", children = {
+                Views.Icon { kind = "equip_bag", size = 22, marginRight = 8, flexShrink = 0 },
+                UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, paddingVertical = 2, children = {
+                    UI.Label { text = "装备牌绝不进入牌袋，打开【装备】直接贴给场上英雄（每名最多 2 件），合星自动继承", fontSize = 12, fontColor = PAL.good, whiteSpace = "normal", width = "100%" },
+                } },
+            } },
+            UI.Row { width = "100%", minHeight = 28, alignItems = "center", children = {
+                Views.Icon { kind = "mystery_box", size = 22, marginRight = 8, flexShrink = 0 },
+                UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, paddingVertical = 2, children = {
+                    UI.Label { text = "惊喜盲盒：高阶骰型（≥+3抽）或通关 2/4/5/6/8 波必掉，点顶栏盲盒图标开启或金币购盒", fontSize = 12, fontColor = PAL.luck, whiteSpace = "normal", width = "100%" },
                 } },
             } },
         }),
@@ -1488,11 +1865,22 @@ local function BuildGamePage()
         children = { Views.Icon { kind = "gear", size = 26 }, hudDot },
     }
 
+    refs.hudBoxLabel = NumLabel(13, PAL.luck)
+    refs.hudBoxDot = Views.RedDot { position = "absolute", top = -3, right = -3, size = 10 }
+    refs.hudBoxDot:Hide()
+    refs.hudBoxBtn = UI.Panel {
+        height = 26, paddingHorizontal = 5, borderRadius = 9, flexShrink = 0,
+        flexDirection = "row", alignItems = "center", gap = 3, overflow = "visible",
+        backgroundColor = { 66, 44, 86, 240 }, borderWidth = 1, borderColor = { 216, 174, 84, 240 },
+        onClick = function() clickSfx(); OpenMysteryBox() end,
+        children = { Views.Icon { kind = "mystery_box", size = 16 }, refs.hudBoxLabel, refs.hudBoxDot },
+    }
+
     local hud = UI.Row {
         width = "100%", height = 44, flexShrink = 0, alignItems = "center",
-        paddingLeft = 8, paddingRight = 84, gap = 6, overflow = "visible",
+        paddingLeft = 6, paddingRight = 80, gap = 3, overflow = "visible",
         backgroundColor = { 34, 24, 44, 255 },
-        children = { Stat("flag", refs.wave), Stat("heart", refs.wall), Stat("coin", refs.gold), UI.Spacer(), hudSetBtn },
+        children = { Stat("flag", refs.wave), Stat("heart", refs.wall), Stat("coin", refs.gold), refs.hudBoxBtn, UI.Spacer(), hudSetBtn },
     }
 
     refs.battle = Views.BattleView { width = "100%", flexGrow = 1, flexBasis = 0 }
@@ -1503,12 +1891,12 @@ local function BuildGamePage()
         onClick = function() Game.ToggleAuto() end }
     refs.bagBtn = GameButton { text = "袋子·10", variant = "secondary", grow = 1, minHeight = 34, height = 34, padH = 4, padV = 2, fontSize = 13, minWidth = 0,
         onClick = function() OpenBagModal("prep") end }
-    refs.codexBtn = GameButton { text = "藏宝阁", variant = "secondary", grow = 1, minHeight = 34, height = 34, padH = 4, padV = 2, fontSize = 13, minWidth = 0,
-        onClick = OpenCodex }
+    refs.equipBtn = GameButton { text = "装备·0", variant = "secondary", grow = 1, minHeight = 34, height = 34, padH = 4, padV = 2, fontSize = 13, minWidth = 0,
+        onClick = function() OpenEquipModal() end }
 
     local toolStrip = UI.Row {
         width = "100%", height = 36, flexShrink = 0, gap = 4,
-        children = { refs.speedBtn, refs.autoBtn, refs.bagBtn, refs.codexBtn },
+        children = { refs.speedBtn, refs.autoBtn, refs.bagBtn, refs.equipBtn },
     }
 
     refs.tray = Views.TrayView { width = "100%", height = 196, flexShrink = 0,
@@ -1683,6 +2071,8 @@ function Screens.Build()
             BuildCombos(),
             BuildOver(),
             BuildBagModal(),
+            BuildEquipModal(),
+            BuildMysteryBoxModal(),
             BuildCodex(),
             BuildSettings(),
             BuildGuideModal(),
@@ -1693,6 +2083,8 @@ function Screens.Build()
     }
     refs.rewardOverlay:Hide()
     refs.bagOverlay:Hide()
+    refs.equipOverlay:Hide()
+    refs.boxOverlay:Hide()
     refs.comboOverlay:Hide()
     refs.codexOverlay:Hide()
     refs.settingsOverlay:Hide()
@@ -1710,7 +2102,8 @@ function Screens.Build()
     Game.listeners.combo = function() Audio.Play("combo"); Audio.Vibrate(22) end
     Game.listeners.summon = function() Audio.Play("summon") end
     Game.listeners.merge = function() Audio.Play("merge"); Audio.Vibrate(24) end
-    Game.listeners.hit = function() Audio.Play("hit") end
+    Game.listeners.hit = function() Audio.Play("hit", 0.32) end
+    Game.listeners.vfx = function(key, gain) Audio.PlayVfx(key, gain) end
     Game.listeners.wall_hit = function() Audio.Play("wall_hit"); Audio.Vibrate(20) end
     Game.listeners.curse = function() Audio.Play("curse"); Audio.Vibrate(26) end
     Game.listeners.purify = function() Audio.Play("purify"); Audio.Vibrate(18) end
@@ -1749,6 +2142,8 @@ function Screens.OnState()
     if isTitle then
         refs.rewardOverlay:Hide()
         refs.overOverlay:Hide()
+        if refs.equipOverlay then refs.equipOverlay:Hide() end
+        if refs.boxOverlay then refs.boxOverlay:Hide() end
         local hasRun = Game.HasActiveRun()
         refs.titleStartBtn:SetText(hasRun and ("继续征战 · 第" .. Game.wave .. "波") or "开始冒险")
         refs.titleNewRunBtn:SetVisible(hasRun)
@@ -1767,6 +2162,8 @@ function Screens.OnState()
         refs.overBest:SetText("最佳" .. (Game.meta.best or Game.best or 1))
         refs.overMedals:SetText("+" .. (Game.lastRunMedals or 0))
         refs.rewardOverlay:Hide()
+        if refs.equipOverlay then refs.equipOverlay:Hide() end
+        if refs.boxOverlay then refs.boxOverlay:Hide() end
         refs.overOverlay:Show()
     else
         refs.rewardOverlay:Hide()
@@ -1879,7 +2276,7 @@ function Screens.Refresh(dt)
     if mode == "prep" and n <= 0 then mode = "start" end
     if shown.throwMode ~= mode or shown.throwN ~= n then
         shown.throwMode, shown.throwN = mode, n
-        if mode == "prep" then setText("throw", refs.throwBtn, "抓一把×" .. n)
+        if mode == "prep" then setText("throw", refs.throwBtn, n > 1 and ("抓一把×" .. n) or "抓一把")
         elseif mode == "start" then setText("throw", refs.throwBtn, "开战")
         else setText("throw", refs.throwBtn, "战斗中") end
     end
@@ -1895,6 +2292,14 @@ function Screens.Refresh(dt)
     local curses = Game.CountCurses()
     local bagLabel = curses > 0 and ("袋子·" .. #Game.bag .. "!") or ("袋子·" .. #Game.bag)
     setText("bag", refs.bagBtn, bagLabel)
+    local eqCnt = #(Game.equipInventory or {})
+    setText("equip", refs.equipBtn, "装备·" .. eqCnt)
+    local boxCnt = Game.mysteryBoxes or 0
+    if shown.boxCnt ~= boxCnt then
+        shown.boxCnt = boxCnt
+        setText("hudBox", refs.hudBoxLabel, tostring(boxCnt))
+        if refs.hudBoxDot then refs.hudBoxDot:SetVisible(boxCnt > 0) end
+    end
 
     if Game.state == "title" then
         local hasRun = Game.HasActiveRun()
@@ -1912,6 +2317,8 @@ end
 -- 供 QA / 自动化截屏受控切页用
 Screens.Refs = refs
 Screens.OpenBagModal = OpenBagModal
+Screens.OpenEquipModal = OpenEquipModal
+Screens.OpenMysteryBox = OpenMysteryBox
 Screens.OpenCombos = OpenCombos
 Screens.OpenCodex = OpenCodex
 Screens.OpenSettings = OpenSettings

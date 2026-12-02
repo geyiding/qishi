@@ -42,36 +42,139 @@ Config.PAL = {
 -- 兵种（我方「棋子」）
 ---------------------------------------------------------------------------
 Config.FACES = {
-    sword  = { name = "剑", color = { 214, 70, 60, 255 } },
-    bow    = { name = "弓", color = { 64, 160, 80, 255 } },
-    shield = { name = "盾", color = { 62, 112, 206, 255 } },
-    mage   = { name = "法", color = { 32, 162, 176, 255 } },
-    gold   = { name = "金", color = { 230, 168, 30, 255 } },
-    star   = { name = "星", color = { 232, 84, 160, 255 } },
+    sword       = { name = "剑", color = { 214, 70, 60, 255 } },
+    bow         = { name = "弓", color = { 64, 160, 80, 255 } },
+    shield      = { name = "盾", color = { 62, 112, 206, 255 } },
+    mage        = { name = "法", color = { 32, 162, 176, 255 } },
+    assassin    = { name = "影", color = { 138, 76, 208, 255 } },
+    cannon      = { name = "炮", color = { 224, 128, 44, 255 } },
+    necro       = { name = "灵", color = { 150, 74, 198, 255 } },
+    priest      = { name = "牧", color = { 242, 206, 86, 255 } },
+    bard        = { name = "乐", color = { 218, 62, 92, 255 } },
+    minion      = { name = "骨", color = { 166, 152, 182, 255 } },
+    frost_field = { name = "冰", color = { 76, 174, 240, 255 } },
+    war_forge   = { name = "焰", color = { 244, 118, 42, 255 } },
+    spike_trap  = { name = "刺", color = { 168, 176, 190, 255 } },
+    arrow_tower = { name = "弩", color = { 212, 168, 72, 255 } },
+    gold        = { name = "金", color = { 230, 168, 30, 255 } },
+    star        = { name = "星", color = { 232, 84, 160, 255 } },
 }
 
+-- 9 大我方兵种（开局默认 3 种：剑卫 / 骑士 / 神射手；其余 6 种通过战后 3 选 1 构筑）+ 召唤物骸骨小卫
 Config.UNITS = {
-    sword  = { name = "剑卫",   row = "front", hp = 72,  atk = 13, cd = 0.80, range = 40,  kind = "melee" },
-    shield = { name = "骑士",   row = "front", hp = 175, atk = 6,  cd = 1.00, range = 36,  kind = "melee", taunt = true },
-    mage   = { name = "女巫",   row = "back",  hp = 32,  atk = 16, cd = 1.40, range = 200, kind = "orb", splash = 42 },
-    bow    = { name = "神射手", row = "back",  hp = 36,  atk = 11, cd = 0.60, range = 230, kind = "arrow" },
+    sword    = { name = "剑卫",     role = "近战", starter = true,  row = "front", hp = 78,  atk = 14, cd = 0.82, range = 46,  aggroRange = 340, moveSpd = 76, cleaveR = 44, maxTargets = 3, kind = "melee_cleave", desc = "前排横扫剑士，主动迎敌最多顺劈 3 名敌人" },
+    shield   = { name = "圣盾骑士", role = "坦克", starter = true,  row = "front", hp = 195, atk = 8,  cd = 1.05, range = 42,  aggroRange = 340, moveSpd = 66, taunt = true, knockback = 14, thorns = 0.25, kind = "tank_bash", desc = "重甲嘲讽坦克，盾击击退并反弹 25% 伤害" },
+    bow      = { name = "神射手",   role = "远程", starter = true,  row = "back",  hp = 38,  atk = 12, cd = 0.58, range = 290, kind = "arrow", desc = "高攻速远距弓手，优先点射最靠近防线的敌军" },
+    mage     = { name = "秘法女巫", role = "远程", starter = false, row = "back",  hp = 34,  atk = 17, cd = 1.35, range = 250, kind = "orb", splash = 46, slowT = 1.2, slowMul = 0.75, desc = "奥术爆裂范围法术，附带短暂减速" },
+    assassin = { name = "暗影刺客", role = "近战", starter = false, row = "front", hp = 56,  atk = 20, cd = 0.72, range = 44,  aggroRange = 360, moveSpd = 104, leapRange = 280, leapCd = 2.8, critMul = 1.7, kind = "assassin_leap", desc = "闪袭突进高威胁或后排敌军，首击必暴击" },
+    cannon   = { name = "矮人炮手", role = "远程", starter = false, row = "back",  hp = 46,  atk = 24, cd = 1.75, range = 265, kind = "cannon", splash = 52, knockback = 20, desc = "重型轰炸爆破大片敌军并击退冲击" },
+    necro    = { name = "唤灵术士", role = "召唤", starter = false, row = "back",  hp = 42,  atk = 9,  cd = 1.25, range = 240, kind = "summon", summonCd = 3.2, maxMinions = 2, desc = "持续召唤骸骨小卫前线参战，并射出暗影箭" },
+    priest   = { name = "圣光牧师", role = "辅助", starter = false, row = "back",  hp = 44,  atk = 10, cd = 1.15, range = 260, kind = "heal", healAmt = 22, desc = "治疗重伤友军（溢出转护盾），其余时间释放圣光弹" },
+    bard     = { name = "战旗乐手", role = "辅助", starter = false, row = "back",  hp = 46,  atk = 10, cd = 1.20, range = 260, kind = "buff", buffCd = 2.6, buffDur = 3.2, buffAtk = 0.28, buffSpd = 0.25, buffR = 160, desc = "号角振奋周围友军攻击与攻速，并投射音符冲击" },
+    minion   = { name = "骸骨小卫", role = "召唤物", starter = false, row = "front", hp = 38, atk = 8,  cd = 0.90, range = 38,  aggroRange = 360, moveSpd = 84, cleaveR = 24, maxTargets = 1, kind = "melee_cleave", isMinion = true, desc = "唤灵术士召唤出的前线骷髅士兵" },
 }
 
-Config.STAR_MUL = { 1.0, 2.2, 4.6 }
+-- 职业特效预设（定义见 data/VfxCatalog.lua 的 PRESETS，共 32 套）：
+-- 新增兵种 / 敌人时只要写 fxPreset = "<预设名>"，弹道精灵、命中特效、技能特效与配套音效即可整套复用。
+Config.UNITS.sword.fxPreset    = "warrior"
+Config.UNITS.shield.fxPreset   = "paladin"
+Config.UNITS.bow.fxPreset      = "archer"
+Config.UNITS.mage.fxPreset     = "arcane_mage"
+Config.UNITS.assassin.fxPreset = "assassin"
+Config.UNITS.cannon.fxPreset   = "cannoneer"
+Config.UNITS.necro.fxPreset    = "necromancer"
+Config.UNITS.priest.fxPreset   = "priest"
+Config.UNITS.bard.fxPreset     = "bard"
+Config.UNITS.minion.fxPreset   = "beast"
+
+-- 地形牌 / 机关牌（抓到后在本波战场立即生效，不占卡池名额，多张同种可叠加等级）
+Config.FIELDS = {
+    frost_field = { name = "寒冰沼泽", category = "terrain", rank = "TF", label = "冰", icon = "field_frost", slowMul = 0.58, dps = 4, desc = "地形牌：敌军进入冰原移速 -42% 并持续受到霜冻伤害" },
+    war_forge   = { name = "烈焰战阵", category = "terrain", rank = "TW", label = "焰", icon = "field_forge", atkBonus = 0.28, burnDps = 5, desc = "地形牌：本波我方攻击 +28%，攻击附带持续灼烧" },
+    spike_trap  = { name = "穿刺地刺", category = "trap",    rank = "TS", label = "刺", icon = "field_spike", cd = 1.8, dmg = 24, knockback = 8, desc = "机关牌：前线周期弹出尖刺，重创并震退地面敌军" },
+    arrow_tower = { name = "齿轮连弩", category = "trap",    rank = "TT", label = "弩", icon = "field_tower", cd = 0.68, dmg = 13, range = 270, desc = "机关牌：部署自动机械连弩，持续点射地面与飞行敌军" },
+}
+
+Config.UNIT_RANK_ORDER = { "J", "K", "A", "Q", "S", "G", "N", "P", "B" }
+Config.FIELD_RANK_ORDER = { "TF", "TW", "TS", "TT" }
+
+Config.STAR_MUL = { 1.0, 3.4, 11.2 }
+Config.STAR_SPD_MUL = { 1.0, 1.15, 1.35 }
 Config.MERGE_COUNT = 3
 Config.ROW_SLOTS = 6
 Config.FIELD_X = { 35, 93, 151, 209, 267, 325 }
 
+-- 装备牌（自走棋式直接佩戴在场上角色牌上，不进入牌袋避免污染抽牌）
+Config.MAX_UNIT_EQUIPS = 2
+Config.FIELD_ORDER = { "frost_field", "war_forge", "spike_trap", "arrow_tower" }
+Config.EQUIP_ORDER = {
+    "blood_blade", "swift_feather", "titan_armor",
+    "crit_dagger", "arcane_tome", "thorns_crown",
+}
+Config.EQUIPS = {
+    blood_blade = {
+        id = "blood_blade", name = "嗜血战刃", tag = "吸血",
+        icon = "equip_blood_blade", col = { 218, 68, 78, 255 },
+        atkPct = 0.30, lifesteal = 0.25,
+        desc = "ATK+30%，每次命中吸取 25% 伤害回复自身生命",
+    },
+    swift_feather = {
+        id = "swift_feather", name = "疾风羽翼", tag = "连击",
+        icon = "equip_swift_feather", col = { 96, 204, 244, 255 },
+        spdPct = 0.30, doubleEvery = 4,
+        desc = "攻速与施法+30%，每第 4 次出手额外连击 1 次",
+    },
+    titan_armor = {
+        id = "titan_armor", name = "泰坦重甲", tag = "铁壁",
+        icon = "equip_titan_armor", col = { 112, 198, 134, 255 },
+        hpPct = 0.55, dmgRed = 0.25,
+        desc = "HP+55%，受到的一切伤害降低 25%",
+    },
+    crit_dagger = {
+        id = "crit_dagger", name = "破甲暴刃", tag = "暴击",
+        icon = "equip_crit_dagger", col = { 232, 162, 68, 255 },
+        atkPct = 0.15, critChance = 0.35, critMul = 2.0,
+        desc = "ATK+15%，拥有 35% 概率打出 2.0× 暴击",
+    },
+    arcane_tome = {
+        id = "arcane_tome", name = "奥术法典", tag = "法强",
+        icon = "equip_arcane_tome", col = { 164, 122, 246, 255 },
+        skillPct = 0.45, spdPct = 0.12,
+        desc = "技能/召唤/治疗/鼓舞倍率+45%，攻速+12%",
+    },
+    thorns_crown = {
+        id = "thorns_crown", name = "荆棘王冠", tag = "反伤",
+        icon = "equip_thorns_crown", col = { 238, 196, 86, 255 },
+        hpPct = 0.25, thorns = 0.35, deathBlastPct = 0.40,
+        desc = "HP+25%，受击反弹 35% 伤害；阵亡爆裂造成 40% 最大生命真伤",
+    },
+}
+
+-- 惊喜盲盒触发与抽奖配置
+Config.BOX_COMBO_MIN_BONUS = 3
+Config.BOX_MILESTONE_WAVES = { [2] = 1, [4] = 1, [5] = 1, [6] = 1, [8] = 1 }
+Config.BOX_BUY_COST = 15
+Config.BOX_BUY_STEP = 5
+
 ---------------------------------------------------------------------------
--- 人头牌与诅咒牌
+-- 人头牌、地形/机关牌与诅咒牌
 ---------------------------------------------------------------------------
 Config.RANKS = {
-    J = { unit = "sword",  label = "J", name = "剑卫牌" },
-    Q = { unit = "mage",   label = "Q", name = "女巫牌" },
-    K = { unit = "shield", label = "K", name = "骑士牌" },
-    A = { unit = "bow",    label = "A", name = "神射手牌" },
-    W = { unit = nil,      label = "王", name = "大王" },
-    X = { unit = nil,      label = "☠", name = "骷髅诅咒", curse = true },
+    J  = { unit = "sword",    label = "J",  name = "剑卫牌" },
+    K  = { unit = "shield",   label = "K",  name = "骑士牌" },
+    A  = { unit = "bow",      label = "A",  name = "神射手牌" },
+    Q  = { unit = "mage",     label = "Q",  name = "女巫牌" },
+    S  = { unit = "assassin", label = "S",  name = "刺客牌" },
+    G  = { unit = "cannon",   label = "G",  name = "炮手牌" },
+    N  = { unit = "necro",    label = "N",  name = "唤灵牌" },
+    P  = { unit = "priest",   label = "P",  name = "牧师牌" },
+    B  = { unit = "bard",     label = "B",  name = "乐手牌" },
+    TF = { field = "frost_field", label = "冰", name = "寒冰沼泽" },
+    TW = { field = "war_forge",   label = "焰", name = "烈焰战阵" },
+    TS = { field = "spike_trap",  label = "刺", name = "穿刺地刺" },
+    TT = { field = "arrow_tower", label = "弩", name = "齿轮连弩" },
+    W  = { unit = nil,        label = "王", name = "大王" },
+    X  = { unit = nil,        label = "☠", name = "骷髅诅咒", curse = true },
 }
 
 Config.SUITS = {
@@ -138,12 +241,13 @@ Config.SKINS = {
 ---------------------------------------------------------------------------
 -- 袋子 / 净化 / 节奏
 ---------------------------------------------------------------------------
+-- 开局默认 3 个基础兵种（剑卫 J / 圣盾骑士 K / 神射手 A），其余 6 种与地形机关通过三选一构筑
 Config.START_BAG = {
     { kind = "card", rank = "J", suit = "S" },
     { kind = "card", rank = "J", suit = "H" },
-    { kind = "card", rank = "Q", suit = "C" },
     { kind = "card", rank = "K", suit = "D" },
     { kind = "card", rank = "A", suit = "S" },
+    { kind = "card", rank = "A", suit = "C" },
     { kind = "die", type = "normal" },
     { kind = "die", type = "normal" },
     { kind = "die", type = "normal" },
@@ -152,7 +256,8 @@ Config.START_BAG = {
 }
 Config.HAND_SIZE = 5
 Config.MAX_HAND = 7
-Config.THROWS_PER_WAVE = 3
+Config.THROWS_PER_WAVE = 1                -- 正式关卡每波只抓一把（2026-12-02 由 3 把改为 1 把；单把的抽数等规则不变）
+Config.TUTORIAL_THROWS = 3                -- 教学关沿用原来的三把固定脚本
 Config.RAISE_COST = 6
 Config.RAISE_STEP = 4
 Config.PURIFY_COST = 12
@@ -184,13 +289,19 @@ Config.COMBO_ORDER = { "loose", "pair", "straight", "leopard", "run4", "four", "
 -- 敌人（厄运军）
 ---------------------------------------------------------------------------
 Config.ENEMIES = {
-    slime    = { name = "厄运史莱姆", hp = 32,  spd = 34, atk = 7,  cd = 1.0, radius = 13, wallDmg = 1, gold = 1 },
-    skeleton = { name = "骷髅兵",     hp = 68,  spd = 28, atk = 10, cd = 1.1, radius = 13, wallDmg = 2, gold = 2 },
-    bat      = { name = "噩梦蝠",     hp = 24,  spd = 54, atk = 5,  cd = 0.8, radius = 11, wallDmg = 1, gold = 1, flying = true },
-    boss     = { name = "厄运骰魔",   hp = 1080, spd = 12, atk = 30, cd = 1.4, radius = 30, wallDmg = 8, gold = 30, boss = true },
+    slime    = { name = "厄运史莱姆", hp = 36,  spd = 36, atk = 8,  cd = 1.0, radius = 13, wallDmg = 1, gold = 1 },
+    skeleton = { name = "骷髅兵",     hp = 78,  spd = 30, atk = 12, cd = 1.05, radius = 13, wallDmg = 2, gold = 2 },
+    bat      = { name = "噩梦蝠",     hp = 28,  spd = 56, atk = 6,  cd = 0.8, radius = 11, wallDmg = 1, gold = 1, flying = true },
+    imp      = { name = "厄运火魔",   hp = 48,  spd = 32, atk = 11, cd = 1.35, range = 135, ranged = true, radius = 13, wallDmg = 2, gold = 2 },
+    boss     = { name = "厄运骰魔",   hp = 1320, spd = 13, atk = 34, cd = 1.35, radius = 30, wallDmg = 8, gold = 30, boss = true },
 }
-Config.WAVE_HP_GROWTH = 1.36    -- v3 抽签规则下重新调平（随机自动玩约 40% 通关）
-Config.WAVE_ATK_GROWTH = 1.20
+Config.ENEMIES.imp.fxPreset      = "fire_mage"     -- 火魔远程：火球弹道 + 小型爆炸
+Config.ENEMIES.skeleton.fxPreset = "warrior"
+Config.ENEMIES.slime.fxPreset    = "plaguebearer"
+Config.ENEMIES.bat.fxPreset      = "beast"
+Config.ENEMIES.boss.fxPreset     = "guardian"      -- 骰魔重锤：震地冲击
+Config.WAVE_HP_GROWTH = 1.67    -- v5 2★/3★跃迁与装备加持下调平后期曲线（目标随机自动玩 30%-55% 通关）
+Config.WAVE_ATK_GROWTH = 1.36
 Config.BOSS_EVERY = 5
 Config.RUN_WAVES = 10
 Config.WALL_HP = 20
@@ -203,6 +314,7 @@ function Config.WaveList(n)
         local kind = "slime"
         if n >= 2 and r < 3 then kind = "skeleton" end
         if n >= 3 and r >= 8 then kind = "bat" end
+        if n >= 3 and r == 5 then kind = "imp" end
         list[#list + 1] = kind
     end
     if n % Config.BOSS_EVERY == 0 then list[#list + 1] = "boss" end
@@ -217,23 +329,35 @@ end
 -- 波次间「进货」三选一
 ---------------------------------------------------------------------------
 Config.REWARDS = {
-    { id = "cardJ",       name = "剑卫牌",   tag = "J",     icon = "sword",  desc = "袋子 +1 张 J：召唤近战剑卫", item = { kind = "card", rank = "J" } },
-    { id = "cardQ",       name = "女巫牌",   tag = "Q",     icon = "mage",   desc = "袋子 +1 张 Q：召唤范围法术女巫", item = { kind = "card", rank = "Q" } },
-    { id = "cardK",       name = "骑士牌",   tag = "K",     icon = "shield", desc = "袋子 +1 张 K：召唤重甲骑士（嘲讽）", item = { kind = "card", rank = "K" } },
-    { id = "cardA",       name = "神射手牌", tag = "A",     icon = "bow",    desc = "袋子 +1 张 A：召唤远程神射手", item = { kind = "card", rank = "A" } },
-    { id = "joker",       name = "大王",     tag = "万能",  icon = "star",   desc = "袋子 +1 张大王：自动变成本把最多的牌", item = { kind = "card", rank = "W", suit = "S" } },
-    { id = "dieN",        name = "骰子",     tag = "+1骰",  icon = "die",    desc = "袋子 +1 颗骰子：更常抓到骰子、更容易凑组合多抽", item = { kind = "die", type = "normal" } },
-    { id = "dieLead",     name = "灌铅骰",   tag = "4~6",   icon = "die",    desc = "袋子 +1 颗灌铅骰：只出 4、5、6，更容易凑对子和豹子", item = { kind = "die", type = "lead" } },
-    { id = "dieGold",     name = "黄金骰",   tag = "生金",  icon = "die",    desc = "袋子 +1 颗黄金骰：掷出点数同步变成金币", item = { kind = "die", type = "gold" } },
-    { id = "coinGam",     name = "命运币",   tag = "×2",    icon = "coin_gambler", desc = "正面召唤数 ×2，反面召唤数 ×0.5", item = { kind = "coin", type = "gambler" } },
-    { id = "coinCopy",    name = "复制币",   tag = "复制",  icon = "coin_copy",    desc = "正面：本把召唤最多的兵种再来一份", item = { kind = "coin", type = "copy" } },
-    { id = "coinEag",     name = "双头鹰",   tag = "+5",    icon = "coin_eagle",   desc = "两面都是正面：每把 +5 金", item = { kind = "coin", type = "eagle" } },
-    { id = "coinBerserk", name = "狂战币",   tag = "攻速↑", icon = "coin_berserk", desc = "正面本波攻速 +30%，反面城墙 -1", item = { kind = "coin", type = "berserk" } },
-    { id = "coinHoly",    name = "圣盾币",   tag = "护盾",  icon = "coin_holy",    unlockCoin = "holy",    desc = "正面城墙+2且赐护盾，反面城墙+1", item = { kind = "coin", type = "holy" } },
-    { id = "coinThunder", name = "雷鸣币",   tag = "天雷",  icon = "coin_thunder", unlockCoin = "thunder", desc = "正面开战降天雷，反面攻速+15%", item = { kind = "coin", type = "thunder" } },
-    { id = "coinCrown",   name = "皇冠币",   tag = "升星",  icon = "coin_crown",   unlockCoin = "crown",   desc = "正面最多兵种 1 个 +1★，反面 +4 金", item = { kind = "coin", type = "crown" } },
-    { id = "hand",        name = "大手",     tag = "抓+1",  icon = "bolt",   desc = "每把多抓 1 件（上限 7）" },
-    { id = "wall",        name = "加固城墙", tag = "+6",    icon = "heart",  desc = "城墙上限 +6 并回满" },
+    -- 9 大兵种卡牌
+    { id = "cardJ",       name = "剑卫牌",     tag = "近战·J",  slot = "unit",  icon = "sword",       desc = "袋子 +1 张 J：主动迎敌横扫最多 3 名敌人", item = { kind = "card", rank = "J" } },
+    { id = "cardK",       name = "骑士牌",     tag = "坦克·K",  slot = "unit",  icon = "shield",      desc = "袋子 +1 张 K：重甲嘲讽盾击击退并反伤", item = { kind = "card", rank = "K" } },
+    { id = "cardA",       name = "神射手牌",   tag = "远程·A",  slot = "unit",  icon = "bow",         desc = "袋子 +1 张 A：高攻速远距狙击射手", item = { kind = "card", rank = "A" } },
+    { id = "cardQ",       name = "女巫牌",     tag = "远程·Q",  slot = "unit",  icon = "mage",        desc = "袋子 +1 张 Q：范围奥术爆裂并减速敌人", item = { kind = "card", rank = "Q" } },
+    { id = "cardS",       name = "刺客牌",     tag = "近战·S",  slot = "unit",  icon = "assassin",    desc = "袋子 +1 张 S：闪袭切入高威胁目标并暴击", item = { kind = "card", rank = "S" } },
+    { id = "cardG",       name = "炮手牌",     tag = "远程·G",  slot = "unit",  icon = "cannon",      desc = "袋子 +1 张 G：重型榴弹范围轰炸并击退", item = { kind = "card", rank = "G" } },
+    { id = "cardN",       name = "唤灵牌",     tag = "召唤·N",  slot = "unit",  icon = "necro",       desc = "袋子 +1 张 N：持续召唤骸骨小卫参战", item = { kind = "card", rank = "N" } },
+    { id = "cardP",       name = "牧师牌",     tag = "辅助·P",  slot = "unit",  icon = "priest",      desc = "袋子 +1 张 P：治疗友军并将溢出治疗转为护盾", item = { kind = "card", rank = "P" } },
+    { id = "cardB",       name = "乐手牌",     tag = "辅助·B",  slot = "unit",  icon = "bard",        desc = "袋子 +1 张 B：战旗号角提升周围友军攻速与攻击", item = { kind = "card", rank = "B" } },
+    { id = "joker",       name = "大王",       tag = "万能",    slot = "unit",  icon = "star",        desc = "袋子 +1 张大王：自动变成本把最多的兵种牌", item = { kind = "card", rank = "W", suit = "S" } },
+    -- 4 张地形 / 机关牌
+    { id = "fieldFrost",  name = "寒冰沼泽",   tag = "地形·冰", slot = "field", icon = "field_frost", desc = "袋子 +1 张地形牌：部署冰原使敌军移速 -42% 并持续霜伤", item = { kind = "card", rank = "TF", suit = "C" } },
+    { id = "fieldForge",  name = "烈焰战阵",   tag = "地形·焰", slot = "field", icon = "field_forge", desc = "袋子 +1 张地形牌：部署战阵使我方攻击 +28% 且附带灼烧", item = { kind = "card", rank = "TW", suit = "S" } },
+    { id = "fieldSpike",  name = "穿刺地刺",   tag = "机关·刺", slot = "field", icon = "field_spike", desc = "袋子 +1 张机关牌：前线周期弹出尖刺重创并震退敌军", item = { kind = "card", rank = "TS", suit = "D" } },
+    { id = "fieldTower",  name = "齿轮连弩",   tag = "机关·弩", slot = "field", icon = "field_tower", desc = "袋子 +1 张机关牌：架设自动连弩塔持续点射地面与空中敌军", item = { kind = "card", rank = "TT", suit = "H" } },
+    -- 骰子 / 硬币 / 强化
+    { id = "dieN",        name = "骰子",       tag = "+1骰",    slot = "util",  icon = "die",         desc = "袋子 +1 颗骰子：更常抓到骰子、更容易凑组合多抽", item = { kind = "die", type = "normal" } },
+    { id = "dieLead",     name = "灌铅骰",     tag = "4~6",     slot = "util",  icon = "die",         desc = "袋子 +1 颗灌铅骰：只出 4、5、6，更容易凑对子和豹子", item = { kind = "die", type = "lead" } },
+    { id = "dieGold",     name = "黄金骰",     tag = "生金",    slot = "util",  icon = "die",         desc = "袋子 +1 颗黄金骰：掷出点数同步变成金币", item = { kind = "die", type = "gold" } },
+    { id = "coinGam",     name = "命运币",     tag = "×2",      slot = "util",  icon = "coin_gambler", desc = "正面召唤数 ×2，反面召唤数 ×0.5", item = { kind = "coin", type = "gambler" } },
+    { id = "coinCopy",    name = "复制币",     tag = "复制",    slot = "util",  icon = "coin_copy",    desc = "正面：本把召唤最多的兵种再来一份", item = { kind = "coin", type = "copy" } },
+    { id = "coinEag",     name = "双头鹰",     tag = "+5",      slot = "util",  icon = "coin_eagle",   desc = "两面都是正面：每把 +5 金", item = { kind = "coin", type = "eagle" } },
+    { id = "coinBerserk", name = "狂战币",     tag = "攻速↑",   slot = "util",  icon = "coin_berserk", desc = "正面本波攻速 +30%，反面城墙 -1", item = { kind = "coin", type = "berserk" } },
+    { id = "coinHoly",    name = "圣盾币",     tag = "护盾",    slot = "util",  icon = "coin_holy",    unlockCoin = "holy",    desc = "正面城墙+2且赐护盾，反面城墙+1", item = { kind = "coin", type = "holy" } },
+    { id = "coinThunder", name = "雷鸣币",     tag = "天雷",    slot = "util",  icon = "coin_thunder", unlockCoin = "thunder", desc = "正面开战降天雷，反面攻速+15%", item = { kind = "coin", type = "thunder" } },
+    { id = "coinCrown",   name = "皇冠币",     tag = "升星",    slot = "util",  icon = "coin_crown",   unlockCoin = "crown",   desc = "正面最多兵种 1 个 +1★，反面 +4 金", item = { kind = "coin", type = "crown" } },
+    { id = "hand",        name = "大手",       tag = "抓+1",    slot = "util",  icon = "bolt",        desc = "每把多抓 1 件（上限 7）" },
+    { id = "wall",        name = "加固城墙",   tag = "+6",      slot = "util",  icon = "heart",       desc = "城墙上限 +6 并回满" },
 }
 
 return Config

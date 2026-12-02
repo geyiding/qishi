@@ -17,7 +17,7 @@ local Config = require("game/Config")
 local Combo = {}
 
 local max, min, floor, ceil = math.max, math.min, math.floor, math.ceil
-local RANK_ORDER = { "J", "Q", "K", "A" }
+local RANK_ORDER = Config.UNIT_RANK_ORDER
 
 function Combo.IsCurseItem(it)
     if not it then return false end
@@ -85,6 +85,8 @@ end
 function Combo.Resolve(items, count)
     local out = {
         pool = {},          -- 卡池签：{ idx, rank, unit, suit, wild }
+        fields = {},        -- 本把抓到的地形/机关部署：{ fieldType, rank, level, suit, idxList }
+        fieldCards = {},    -- 桌面上每张地形/机关牌：{ idx, rank, fieldType, suit }
         curseIdx = {},      -- 诅咒牌桌面下标
         dice = {},          -- { idx, value, type, curse }
         lines = {},         -- 骰子奖励明细
@@ -100,29 +102,45 @@ function Combo.Resolve(items, count)
         extraThrow = 0, total = 0,
     }
 
-    -- ① 卡池
-    local rankCount = { J = 0, Q = 0, K = 0, A = 0 }
+    -- ① 卡池 + 地形/机关牌
+    local rankCount = {}
+    for _, r in ipairs(RANK_ORDER) do rankCount[r] = 0 end
+    local fieldByType = {}
     for i = 1, count do
         local o = items[i]
         if o.kind == "card" then
+            local rk = Config.RANKS[o.src.rank]
             if o.src.rank == "X" or o.src.curse then
                 out.curseCards = out.curseCards + 1
                 out.wallDelta = out.wallDelta - 1
                 out.curseIdx[#out.curseIdx + 1] = i
+            elseif rk and rk.field then
+                local ft = rk.field
+                out.fieldCards[#out.fieldCards + 1] = { idx = i, rank = o.src.rank, fieldType = ft, suit = o.src.suit or "S" }
+                local rec = fieldByType[ft]
+                if not rec then
+                    rec = { fieldType = ft, rank = o.src.rank, level = 1, suit = o.src.suit or "S", idxList = { i } }
+                    fieldByType[ft] = rec
+                    out.fields[#out.fields + 1] = rec
+                else
+                    rec.level = rec.level + 1
+                    rec.idxList[#rec.idxList + 1] = i
+                end
             else
                 out.pool[#out.pool + 1] = { idx = i, rank = o.src.rank, suit = o.src.suit or "S", wild = o.src.rank == "W" }
-                if rankCount[o.src.rank] then rankCount[o.src.rank] = rankCount[o.src.rank] + 1 end
+                if rankCount[o.src.rank] ~= nil then rankCount[o.src.rank] = rankCount[o.src.rank] + 1 end
             end
         end
     end
-    -- 大王 = 池里最多的点数（并列按 J/Q/K/A；全是大王当 J）
+    -- 大王 = 池里最多的点数（并列按 UNIT_RANK_ORDER；全是大王当 J）
     local wildRank, wildN = "J", 0
     for _, r in ipairs(RANK_ORDER) do
-        if rankCount[r] > wildN then wildRank, wildN = r, rankCount[r] end
+        if (rankCount[r] or 0) > wildN then wildRank, wildN = r, rankCount[r] end
     end
     for _, t in ipairs(out.pool) do
         if t.wild then t.rank = wildRank end
-        t.unit = Config.RANKS[t.rank].unit
+        local rk = Config.RANKS[t.rank]
+        t.unit = (rk and rk.unit) or "sword"
     end
 
     -- ② 骰子
