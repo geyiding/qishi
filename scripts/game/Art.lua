@@ -212,11 +212,11 @@ end
 --   · 卡牌底边中点 = 棋子的落点坐标；出手前冲、受击抖动、倒下翻面都作用在整张卡上
 ---------------------------------------------------------------------------
 Art.CARD_W, Art.CARD_H = 52, 72                          -- 我方卡牌尺寸（战场逻辑像素，Battle.CARD_H 与之一致）
-local ALLY_WIN = { 0.127, 0.093, 0.873, 0.893 }          -- 我方封面镂空在卡牌内的比例：左、上、右、下
-local ENEMY_WIN = { 0.143, 0.129, 0.857, 0.864 }         -- 敌方封面镂空
-local ALLY_SEAL = { 0.113, 0.924 }                       -- 我方封面左下角圆章的圆心（卡牌内比例）：花色徽记嵌在这里
+local ALLY_WIN = { 0.1286, 0.1799, 0.8714, 0.856 }         -- 我方封面镂空在卡牌内的比例：左、上、右、下
+local ENEMY_WIN = { 0.1536, 0.176, 0.8464, 0.8093 }        -- 敌方封面镂空
+local ALLY_SEAL = { 0.17, 0.15 }                           -- 我方封面左上角花色徽章圆心（留出底边放星星）
 local ENEMY_CARD_W = { slime = 44, skeleton = 46, bat = 40, imp = 44, boss = 100 }    -- 敌人卡牌宽度（高度 = 宽度 × 1.38）
-local ENEMY_FIT = { slime = 0.8, skeleton = 1.0, bat = 0.78, imp = 0.9, boss = 0.84 }  -- 形象高度占镂空高度的比例
+local ENEMY_FIT = { slime = 0.96, skeleton = 1.0, bat = 0.96, imp = 1.0, boss = 1.0 }   -- 半身像填满镂空窗口的比例
 local FRAME_DARK_BOTTOM = { 26, 14, 40, 255 }
 local bone = { 236, 228, 214, 255 }
 
@@ -240,7 +240,7 @@ local function drawCardPlate(nvg, w, h, c)
     nvgStrokeColor(nvg, col(PAL.ink)); nvgStrokeWidth(nvg, max(1, w * 0.026)); nvgStroke(nvg)
 end
 
---- 镂空里的形象：衬底渐变 + 贴图 + 受击闪白（裁剪在镂空内）
+--- 镂空里的形象：柔和职业辐射光 + 半身像贴图贴底放大 + 受击闪白（裁剪在镂空内）
 local function drawCardPortrait(nvg, key, w, h, win, fit, cTop, cBottom, fl, drawFallback)
     local wx, wy, ww, wh = cardWindow(w, h, win)
     nvgSave(nvg)
@@ -248,8 +248,12 @@ local function drawCardPortrait(nvg, key, w, h, win, fit, cTop, cBottom, fl, dra
     nvgBeginPath(nvg); nvgRect(nvg, wx, wy, ww, wh)
     nvgFillPaint(nvg, nvgLinearGradient(nvg, 0, wy, 0, wy + wh, cTop, cBottom))
     nvgFill(nvg)
-    local sz = wh * (fit or 1)
-    if not Assets.Draw(nvg, key, -sz / 2, wy + wh - sz, sz, sz, 1) then
+    local cx, cy = wx + ww * 0.5, wy + wh * 0.48
+    nvgBeginPath(nvg); nvgRect(nvg, wx, wy, ww, wh)
+    nvgFillPaint(nvg, nvgRadialGradient(nvg, cx, cy, ww * 0.1, max(ww, wh) * 0.72, nvgRGBA(255, 248, 228, 95), nvgRGBA(0, 0, 0, 0)))
+    nvgFill(nvg)
+    local sz = max(ww * 1.04, wh * (fit or 0.98))
+    if not Assets.Draw(nvg, key, -sz / 2, wy + wh - sz + sz * 0.02, sz, sz, 1) then
         drawFallback(wx, wy, ww, wh)
     end
     if fl > 0 then
@@ -257,6 +261,26 @@ local function drawCardPortrait(nvg, key, w, h, win, fit, cTop, cBottom, fl, dra
         nvgFillColor(nvg, nvgRGBA(255, 255, 255, floor(170 * fl))); nvgFill(nvg)
     end
     nvgRestore(nvg)
+end
+
+--- 卡牌底边金色星标：亮金五角星 + 暖光晕 + 深墨勾边，3★ 中星略大上拱
+function Art.DrawStars(nvg, count, cx, cy, r, a, boss)
+    a = a or 1
+    if not count or count <= 0 then return end
+    local step = r * 1.82
+    local glowCol = boss and nvgRGBA(198, 126, 255, floor(160 * a)) or nvgRGBA(255, 212, 72, floor(150 * a))
+    nvgBeginPath(nvg); nvgEllipse(nvg, cx, cy, (count * 0.85 + 0.6) * r, r * 1.15)
+    nvgFillPaint(nvg, nvgRadialGradient(nvg, cx, cy, r * 0.2, (count * 0.9 + 0.8) * r, glowCol, nvgRGBA(0, 0, 0, 0)))
+    nvgFill(nvg)
+    for i = 1, count do
+        local px = cx + (i - (count + 1) / 2) * step
+        local midBoost = (count >= 3 and i == 2) and 1.16 or 1.0
+        local py = cy - ((count >= 3 and i == 2) and r * 0.18 or 0)
+        starPath(nvg, px, py, r * midBoost, 0.46)
+        nvgFillColor(nvg, boss and nvgRGBA(255, 198, 118, floor(255 * a)) or col(PAL.luck, a))
+        nvgFill(nvg)
+        nvgStrokeColor(nvg, col(PAL.ink, a)); nvgStrokeWidth(nvg, max(0.8, r * 0.22)); nvgStroke(nvg)
+    end
 end
 
 --- 程序化封面（无贴图时兜底）：金属边带 + 镂空内沿 + 四角圆章
@@ -373,27 +397,21 @@ function Art.DrawUnit(nvg, u, x, y, s, t, rally, skinId)
         if not Assets.Draw(nvg, "card_frame_ally", -w / 2, -h, w, h, 1) then
             drawCardFrameFallback(nvg, w, h, ALLY_WIN, false)
         end
-        -- 花色徽记嵌在封面左下角的圆章上
-        local ex, ey = -w / 2 + w * ALLY_SEAL[1], -h + h * ALLY_SEAL[2]
-        fillCircle(nvg, ex, ey, w * 0.095, col(PAL.ivory))
-        nvgBeginPath(nvg); nvgCircle(nvg, ex, ey, w * 0.095)
-        nvgStrokeColor(nvg, col(PAL.brassDark)); nvgStrokeWidth(nvg, max(1, w * 0.016)); nvgStroke(nvg)
-        Art.Suit(nvg, u.suit, ex, ey, w * 0.066, 1)
-        -- 星级压在封面顶边中央；3★ 用皇冠，2★/3★ 加镶金亮边
+        -- 花色徽记嵌在封面左上角，避免遮挡半身像脸部与底边星星
+        local sx, sy = -w / 2 + w * ALLY_SEAL[1], -h + h * ALLY_SEAL[2]
+        fillCircle(nvg, sx, sy, w * 0.105, col(PAL.ivory))
+        nvgBeginPath(nvg); nvgCircle(nvg, sx, sy, w * 0.105)
+        nvgStrokeColor(nvg, col(PAL.brassDark)); nvgStrokeWidth(nvg, max(1, w * 0.018)); nvgStroke(nvg)
+        Art.Suit(nvg, u.suit, sx, sy, w * 0.072, 1)
+        -- 2★/3★ 加镶金亮边，所有星级金星统一嵌在卡牌底边正中
         if (u.star or 1) >= 2 then
-            local ga = u.star >= 3 and 0.72 or 0.45
+            local ga = u.star >= 3 and 0.78 or 0.48
             nvgBeginPath(nvg); nvgRoundedRect(nvg, -w / 2 + 1, -h + 1, w - 2, h - 2, w * 0.09)
             nvgStrokeColor(nvg, col(PAL.luck, ga)); nvgStrokeWidth(nvg, (u.star >= 3 and 2.2 or 1.4)); nvgStroke(nvg)
         end
-        local ty = -h + h * 0.076
-        if u.star >= 3 then
-            Art.DrawIcon(nvg, "crown", 0, ty, h * 0.1)
-        else
-            for i = 1, u.star do
-                starPath(nvg, (i - (u.star + 1) / 2) * w * 0.15, ty, w * 0.062, 0.45)
-                nvgFillColor(nvg, col(PAL.luck)); nvgFill(nvg)
-                nvgStrokeColor(nvg, col(PAL.ink)); nvgStrokeWidth(nvg, 1); nvgStroke(nvg)
-            end
+        if not isMinion then
+            local sr = w * ((u.star or 1) >= 3 and 0.115 or ((u.star or 1) == 2 and 0.106 or 0.098))
+            Art.DrawStars(nvg, u.star or 1, 0, -h * 0.055, sr, 1, false)
         end
         -- 贴在英雄牌右侧边缘的装备徽章（最多 2 个）
         if u.equips and #u.equips > 0 then
@@ -413,7 +431,7 @@ function Art.DrawUnit(nvg, u, x, y, s, t, rally, skinId)
     nvgRestore(nvg)
 
     if not u.dead and u.hp < u.maxHp then
-        Art.HpBar(nvg, x, y + h * 0.07, w * 0.82, 3.5 * s, u.hp / u.maxHp, PAL.good)
+        Art.HpBar(nvg, x, y + h * 0.125, w * 0.82, 3.5 * s, u.hp / u.maxHp, PAL.good)
     end
 end
 
@@ -505,10 +523,13 @@ function Art.DrawEnemy(nvg, e, x, y, s, t)
     if not Assets.Draw(nvg, "card_frame_enemy", -w / 2, -h, w, h, 1) then
         drawCardFrameFallback(nvg, w, h, ENEMY_WIN, true)
     end
+    if e.isBoss then
+        Art.DrawStars(nvg, 3, 0, -h * 0.055, w * 0.095, 1, true)
+    end
     nvgRestore(nvg)
 
     if not e.isBoss and e.hp < e.maxHp then
-        Art.HpBar(nvg, x, by + h * 0.07, w * 0.72, 3 * s, e.hp / e.maxHp, PAL.bad)
+        Art.HpBar(nvg, x, by + h * 0.09, w * 0.72, 3 * s, e.hp / e.maxHp, PAL.bad)
     end
 end
 
@@ -685,11 +706,22 @@ function Art.MiniCard(nvg, cx, cy, w, rank, suit, tilt)
         nvgFillColor(nvg, col(fc, 1, 0.35)); nvgFill(nvg)
         nvgStrokeColor(nvg, col(fc)); nvgStrokeWidth(nvg, 1.4); nvgStroke(nvg)
         Art.DrawIcon(nvg, rk.field, 0, h * 0.08, w * 0.34, 1)
+    elseif rk and rk.unit then
+        local uc = Config.FACES[rk.unit] and Config.FACES[rk.unit].color or PAL.brass
+        nvgBeginPath(nvg); nvgRoundedRect(nvg, -w / 2, -h / 2, w, h, w * 0.14)
+        nvgFillColor(nvg, col(PAL.ivory)); nvgFill(nvg)
+        nvgBeginPath(nvg); nvgRoundedRect(nvg, -w / 2 + 1.5, -h / 2 + 1.5, w - 3, h - 3, w * 0.1)
+        nvgFillPaint(nvg, nvgRadialGradient(nvg, 0, h * 0.08, w * 0.1, h * 0.55, col(uc, 0.32), col(uc, 0.06)))
+        nvgFill(nvg)
+        nvgStrokeColor(nvg, nvgRGBA(186, 146, 84, 255)); nvgStrokeWidth(nvg, 1.1); nvgStroke(nvg)
+        local bw = w * 0.90
+        if not Assets.Draw(nvg, "unit_" .. rk.unit, -bw / 2 + w * 0.04, h / 2 - bw - 1.5, bw, bw, 1) then
+            Art.DrawIcon(nvg, rk.unit, 0, h * 0.14, w * 0.42, 1)
+        end
     elseif not Assets.Draw(nvg, "card_" .. (rank or "J"), -w / 2, -h / 2, w, h, 1, w * 0.12) then
         nvgBeginPath(nvg); nvgRoundedRect(nvg, -w / 2, -h / 2, w, h, w * 0.14)
         nvgFillColor(nvg, col(PAL.ivory)); nvgFill(nvg)
         nvgStrokeColor(nvg, nvgRGBA(120, 96, 70, 255)); nvgStrokeWidth(nvg, 1); nvgStroke(nvg)
-        if rk and rk.unit then Art.DrawIcon(nvg, rk.unit, 0, h * 0.14, w * 0.42, 1) end
     end
     local red = Config.SUITS[suit] and Config.SUITS[suit].red
     nvgFontFace(nvg, Art.FONT_BOLD); nvgFontSize(nvg, w * 0.42)

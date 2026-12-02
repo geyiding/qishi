@@ -75,6 +75,7 @@
 | `summon_portal` | 召唤魔阵 | 14 | 110 | `vfx_summon_fx` | 否 |
 | `level_up` | 升星荣光 | 14 | 120 | `vfx_level_up` | 否 |
 | `teleport_flash` | 瞬影闪现 | 20 | 90 | `vfx_teleport` | 否 |
+| `summon_card` | 卡牌召唤 | 16 | 120 | `vfx_spawn` | 否 |
 
 ## 状态/减益
 

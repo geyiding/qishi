@@ -1022,13 +1022,16 @@ local function stepSim(dt)
     if Game.tray.justSettled then beginResolve() end
     stepResolve(dt)
 
-    if Game.summonIdx <= #Game.summonQ then
+    -- 召唤要等结算弹窗完全淡出后才开始逐张落地，玩家能看清每张卡的召唤特效
+    local revealGone = Game.resolveT < 0 or not Game.reveal or Game.resolveT >= Game.reveal.close
+    if Game.summonIdx <= #Game.summonQ and revealGone then
         Game.summonT = Game.summonT - dt
+        local gap = math.min(0.16, 1.8 / math.max(1, #Game.summonQ))
         while Game.summonT <= 0 and Game.summonIdx <= #Game.summonQ do
             local sq = Game.summonQ[Game.summonIdx]
             Game.summonIdx = Game.summonIdx + 1
             Game.battle:Summon(sq.unit, sq.star, sq.suit, sq.divine)
-            Game.summonT = Game.summonT + 0.07
+            Game.summonT = Game.summonT + gap
         end
         if Game.summonIdx > #Game.summonQ then
             for i = #Game.summonQ, 1, -1 do Game.summonQ[i] = nil end

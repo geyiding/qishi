@@ -58,6 +58,7 @@ M.EFFECTS = {
     summon_portal    = { name = "召唤魔阵", cat = "support", fps = 14, size = 110, blend = "add", sfx = "summon_fx", loop = false },
     level_up         = { name = "升星荣光", cat = "support", fps = 14, size = 120, blend = "add", sfx = "level_up", loop = false },
     teleport_flash   = { name = "瞬影闪现", cat = "support", fps = 20, size = 90, blend = "add", sfx = "teleport", loop = false },
+    summon_card      = { name = "卡牌召唤", cat = "support", fps = 16, size = 120, blend = "add", sfx = "spawn", loop = false },
     stun_stars       = { name = "眩晕星环", cat = "status", fps = 12, size = 56, blend = "add", sfx = "stun", loop = true },
     curse_mark       = { name = "厄运诅咒", cat = "status", fps = 12, size = 70, blend = "add", sfx = "curse_fx", loop = false },
     burn_dot         = { name = "灼烧", cat = "status", fps = 14, size = 56, blend = "add", sfx = "burn", loop = true },
@@ -79,8 +80,9 @@ M.EFFECT_ORDER = {
     "water_wave", "shadow_vortex", "void_blackhole", "holy_pillar", "holy_judgement", "blood_burst",
     "rune_circle", "energy_beam", "crit_burst", "shockwave_ring", "heal_burst", "heal_circle",
     "shield_bubble", "buff_attack", "buff_speed", "buff_defense", "revive_phoenix", "summon_portal",
-    "level_up", "teleport_flash", "stun_stars", "curse_mark", "burn_dot", "poison_dot",
-    "slow_frost", "armor_break", "gold_burst", "death_puff", "spawn_smoke", "boss_aura",
+    "level_up", "teleport_flash", "summon_card", "stun_stars", "curse_mark", "burn_dot",
+    "poison_dot", "slow_frost", "armor_break", "gold_burst", "death_puff", "spawn_smoke",
+    "boss_aura",
 }
 
 -- 飞行道具（统一朝右绘制，引擎按飞行方向旋转；图片 192×96）

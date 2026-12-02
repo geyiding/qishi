@@ -581,5 +581,59 @@ do
     Game.listeners.vfx = prevListener
 end
 
+-- 12. 交战纵深：近战不冲出屏幕、远程敌人必须走进近战够得着的区域才开火、近战能反杀远程
+do
+    local Battle = require("game/Battle")
+    Game.Init()
+    Game.Reset({ skipTutorial = true })
+    local b = Game.battle
+    b.wave = 3
+    b:Summon("sword", 1, "S")
+    b:Summon("shield", 1, "H")
+    b.active = true
+    b.queue = { "imp" }; b.queueIdx = 2
+    b:SpawnEnemy("imp")
+    local imp = b.enemies[1]
+    imp.x = b.units[1].x
+    local minMeleeY, firedAbove, killedAt = 1e9, false, nil
+    for i = 1, 30 * 30 do
+        b:Update(1 / 30)
+        for _, u in ipairs(b.units) do minMeleeY = math.min(minMeleeY, u.y) end
+        for _, p in ipairs(b.projectiles) do
+            if p.active and p.fromEnemy and p.src == imp and imp.y < Battle.ENGAGE_Y - 1 then firedAbove = true end
+        end
+        if imp.dead and not killedAt then killedAt = i / 30 end
+    end
+    check("melee cards never advance above MELEE_MIN_Y (fight stays on screen)", minMeleeY >= Battle.MELEE_MIN_Y - 0.5,
+        string.format("minY=%.1f", minMeleeY))
+    check("ranged imp never opens fire above ENGAGE_Y", not firedAbove)
+    check("melee cards can reach and kill the ranged imp (no free kiting)", killedAt ~= nil,
+        "killedAt=" .. tostring(killedAt))
+end
+
+-- 13. 召唤在结算弹窗淡出后才逐张落地
+do
+    Game.Init()
+    Game.Reset({ skipTutorial = true })
+    local orig = Combo.Grab
+    Combo.Grab = function() return {
+        { kind = "card", rank = "J", suit = "S" }, { kind = "card", rank = "A", suit = "H" },
+        { kind = "die", type = "normal" }, { kind = "die", type = "normal" },
+    } end
+    Game.throwsLeft = 1
+    Game.Throw()
+    Combo.Grab = orig
+    local summonedDuringReveal = false
+    local everSummoned = false
+    for _ = 1, 60 * 20 do
+        Game.Update(1 / 60)
+        local revealVisible = Game.resolveT >= 0 and Game.reveal and Game.resolveT < Game.reveal.close
+        if revealVisible and #Game.battle.units > 0 then summonedDuringReveal = true end
+        if #Game.battle.units > 0 then everSummoned = true end
+        if Game.resolveT < 0 and everSummoned then break end
+    end
+    check("units are summoned only after the result overlay fades", everSummoned and not summonedDuringReveal)
+end
+
 realPrint(string.format("test_logic: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end

@@ -10,10 +10,15 @@ Battle.__index = Battle
 Battle.W = 360
 Battle.H = 420
 Battle.CARD_H = 72            -- 我方卡牌高度（与 Art.CARD_H 一致）：决定前排站位和敌人卡牌的停位
-Battle.FRONT_Y = 290          -- 前排卡牌底边；与后排（372）之间留一张卡的高度再加 6 像素，两排卡牌不互相遮挡，血条也有位置
+Battle.FRONT_Y = 286          -- 前排卡牌底边；与后排（372）之间留 86 像素，高星卡牌血条与底星绝不互挡
 Battle.BACK_Y = 372
 Battle.WALL_Y = 400
 Battle.SLOT_X = Config.FIELD_X
+-- 交战纵深（逻辑坐标，战场高 420）：保证所有交锋都发生在玩家看得见的屏幕中部
+Battle.VISIBLE_Y = 30         -- 敌人进入此线以下才会被我方远程锁定（屏幕外不开火）
+Battle.AGGRO_Y = 104          -- 敌人越过此线，我方近战才会出击追击
+Battle.ENGAGE_Y = 128         -- 敌方远程单位必须走到此线以下才会停下射击（我方近战一定够得着）
+Battle.MELEE_MIN_Y = 206      -- 我方近战卡牌底边最多推进到这里（卡面上沿约 134，战场正中），不再冲到屏幕顶端
 local SLOT_ORDER = { 3, 4, 2, 5, 1, 6 }
 
 local PROJ_POOL, PART_POOL, FLOAT_POOL, VFX_POOL = 96, 260, 56, 72
@@ -359,6 +364,9 @@ function Battle:Summon(type, star, suit, divine)
         end
         local removed = table.remove(self.units, removeIdx)
         self:Burst(removed.x, removed.y - 16, 10, Config.FACES[type].color, 90, 2.5)
+        -- 新召唤的这张卡先在场上闪现，再与同名卡合星
+        self:Vfx("summon_card", removed.x, removed.y - Battle.CARD_H * 0.42, { scale = 0.9, silent = true })
+        self:Vfx("teleport_flash", removed.x, removed.y - Battle.CARD_H * 0.5, { scale = 0.8, delay = 0.1 })
         absorbEquips(self, keep, removed)
         keep.star = star + 1
         refreshUnit(self, keep)
@@ -384,7 +392,8 @@ function Battle:Summon(type, star, suit, divine)
         self.units[#self.units + 1] = u
         self:Particle("pillar", u.x, u.y, 0, 0, 0.7, 30, Config.FACES[type].color)
         self:Burst(u.x, u.y - 14, 12, Config.FACES[type].color, 100, 2.5)
-        self:Vfx("spawn_smoke", u.x, u.y - Battle.CARD_H * 0.5, { scale = 0.85, silent = #self.units > 1 and math.random() < 0.5 })
+        self:Vfx("summon_card", u.x, u.y - Battle.CARD_H * 0.42, { scale = 1.0 + (star - 1) * 0.2 })
+        self:Vfx("spawn_smoke", u.x, u.y - Battle.CARD_H * 0.5, { scale = 0.7, delay = 0.12, silent = true })
         if self.game and self.game.Emit then self.game.Emit("summon") end
         if star >= 2 then self:StarUpFx(u) end
         if star < 3 and self:CountUnits(type, star) >= Config.MERGE_COUNT then
@@ -394,6 +403,7 @@ function Battle:Summon(type, star, suit, divine)
     end
 
     self.game.AddGold(5, Battle.W / 2, Battle.FRONT_Y - 40)
+    self:Vfx("gold_burst", Battle.W / 2, Battle.FRONT_Y - 40, { scale = 0.9 })
     self:Float(Battle.W / 2, Battle.FRONT_Y - 60, "满员 +5", Config.PAL.luck, 15)
     return "gold"
 end
@@ -662,10 +672,11 @@ local function pickRangedAllyTarget(self, e)
     return best
 end
 
-local function nearestEnemy(self, u, range, preferLow)
+local function nearestEnemy(self, u, range, preferLow, minY)
     local best, bestV = nil, nil
+    minY = minY or Battle.VISIBLE_Y
     for _, e in ipairs(self.enemies) do
-        if not e.dead then
+        if not e.dead and e.y >= minY then
             local dx, dy = e.x - u.x, e.y - (u.y - Battle.CARD_H * 0.62)
             local d = math.sqrt(dx * dx + dy * dy) - e.radius
             if d <= range then
@@ -680,7 +691,7 @@ end
 local function pickAssassinTarget(self, u, range)
     local best, bestScore = nil, -1e9
     for _, e in ipairs(self.enemies) do
-        if not e.dead then
+        if not e.dead and e.y >= Battle.AGGRO_Y then
             local dx, dy = e.x - u.x, e.y - (u.y - Battle.CARD_H * 0.62)
             local d = math.sqrt(dx * dx + dy * dy) - e.radius
             if d <= range then
@@ -811,7 +822,7 @@ local function updateAllyUnit(self, u, dt)
             if leapTarget then
                 local sx, sy = u.x, u.y
                 u.x = math.max(24, math.min(Battle.W - 24, leapTarget.x))
-                u.y = math.max(92, math.min(Battle.BACK_Y, leapTarget.y + Battle.CARD_H * 0.52 + leapTarget.radius * 0.5))
+                u.y = math.max(Battle.MELEE_MIN_Y - 42, math.min(Battle.BACK_Y, leapTarget.y + Battle.CARD_H * 0.52 + leapTarget.radius * 0.5))
                 u.leapCdT = def.leapCd or 2.8
                 u.cdT = def.cd
                 u.atkAnim = 0.22
@@ -828,13 +839,14 @@ local function updateAllyUnit(self, u, dt)
             end
         end
 
-        local chaseTarget = nearestEnemy(self, u, def.aggroRange or 165, false)
+        local chaseTarget = nearestEnemy(self, u, def.aggroRange or 165, false, Battle.AGGRO_Y)
         if chaseTarget then
             local dyCheck = math.abs(chaseTarget.y - (u.y - Battle.CARD_H * 0.62)) - chaseTarget.radius
             local dxCheck = math.abs(chaseTarget.x - u.x)
             if dxCheck > 20 or dyCheck > def.range then
                 local tx = math.max(24, math.min(Battle.W - 24, chaseTarget.x))
-                local ty = math.max(90, math.min(Battle.BACK_Y, chaseTarget.y + Battle.CARD_H * 0.68 + chaseTarget.radius * 0.5))
+                -- 推进上限：近战卡牌最多走到 MELEE_MIN_Y，交锋留在屏幕中部，敌人必须自己走下来
+                local ty = math.max(Battle.MELEE_MIN_Y, math.min(Battle.BACK_Y, chaseTarget.y + Battle.CARD_H * 0.68 + chaseTarget.radius * 0.5))
                 moveTowards(u, tx, ty, (def.moveSpd or 64) * spd, dt)
             end
         elseif u.homeX and u.homeY then
@@ -1066,7 +1078,7 @@ function Battle:Update(dt)
                 self:DamageEnemy(e, frostDps * dt, nil, true)
             end
             local curSpd = e.spd * ((frost and e.y >= 75 and e.y <= 265) and frostMul or 1) * (e.slowMul or 1)
-            local rangedTarget = e.ranged and pickRangedAllyTarget(self, e) or nil
+            local rangedTarget = e.ranged and e.y >= Battle.ENGAGE_Y and pickRangedAllyTarget(self, e) or nil
             local blocker = (not e.flying) and (not e.ranged) and e.y > Battle.FRONT_Y - 125 and pickBlocker(self, e) or nil
             if rangedTarget then
                 e.cdT = e.cdT - dt

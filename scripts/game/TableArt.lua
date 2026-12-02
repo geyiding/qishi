@@ -225,12 +225,22 @@ local function drawCardFront(nvg, o, a, b, light)
     local fc = (fieldId and Config.FACES[fieldId] and Config.FACES[fieldId].color) or (rk and rk.unit and Config.FACES[rk.unit] and Config.FACES[rk.unit].color)
     nvgBeginPath(nvg); nvgRoundedRect(nvg, -a, -b, a * 2, b * 2, a * 0.22)
     nvgFillColor(nvg, col(bg, 1, light)); nvgFill(nvg)
-    nvgStrokeColor(nvg, rank == "X" and col(PAL.doom) or (fieldId and col(fc) or nvgRGBA(120, 96, 70, 255)))
-    nvgStrokeWidth(nvg, fieldId and 1.4 or 0.9); nvgStroke(nvg)
-    nvgBeginPath(nvg); nvgRoundedRect(nvg, -a * 0.82, -b * 0.86, a * 1.64, b * 1.72, a * 0.14)
-    nvgStrokeColor(nvg, col(rank == "X" and PAL.doom or (fieldId and fc or PAL.brass), 0.85)); nvgStrokeWidth(nvg, 0.8); nvgStroke(nvg)
+    nvgStrokeColor(nvg, rank == "X" and col(PAL.doom) or (fieldId and col(fc) or nvgRGBA(186, 146, 84, 255)))
+    nvgStrokeWidth(nvg, fieldId and 1.4 or 1.2); nvgStroke(nvg)
+    nvgBeginPath(nvg); nvgRoundedRect(nvg, -a * 0.84, -b * 0.86, a * 1.68, b * 1.72, a * 0.14)
+    nvgStrokeColor(nvg, col(rank == "X" and PAL.doom or (fieldId and fc or PAL.brass), 0.85)); nvgStrokeWidth(nvg, 0.9); nvgStroke(nvg)
     local iconKind = (rk and (rk.unit or rk.field))
-    if iconKind then
+    if rk and rk.unit then
+        if fc then
+            nvgBeginPath(nvg); nvgRoundedRect(nvg, -a * 0.84, -b * 0.86, a * 1.68, b * 1.72, a * 0.14)
+            nvgFillPaint(nvg, nvgRadialGradient(nvg, 0, b * 0.04, a * 0.12, b * 0.9, col(fc, 0.34), col(fc, 0.04)))
+            nvgFill(nvg)
+        end
+        local bw = a * 1.68
+        if not Assets.Draw(nvg, "unit_" .. rk.unit, -bw / 2 + a * 0.05, b * 0.92 - bw, bw, bw, 1) then
+            Art.DrawIcon(nvg, rk.unit, 0, b * 0.08, a * 0.54, 1)
+        end
+    elseif iconKind then
         nvgBeginPath(nvg); nvgCircle(nvg, 0, b * 0.08, a * 0.64)
         nvgFillColor(nvg, col(fc or PAL.brass, 0.18)); nvgFill(nvg)
         Art.DrawIcon(nvg, iconKind, 0, b * 0.08, a * 0.54, 1)
@@ -243,14 +253,14 @@ local function drawCardFront(nvg, o, a, b, light)
     end
     if rank ~= "X" then
         nvgFontFace(nvg, Art.FONT_BOLD)
-        nvgFontSize(nvg, a * (fieldId and 0.62 or 0.78))
+        nvgFontSize(nvg, a * (fieldId and 0.62 or 0.72))
         nvgTextAlign(nvg, NVG_ALIGN_CENTER + NVG_ALIGN_MIDDLE)
         nvgFillColor(nvg, fieldId and col(fc or PAL.luck) or (red and col(PAL.suitRed) or col(PAL.suitBlack)))
-        nvgText(nvg, -a * 0.58, -b * 0.66, RANK_TEXT[rank] or "?")
-        Art.Suit(nvg, suit, -a * 0.58, -b * 0.33, a * 0.2, 1)
+        nvgText(nvg, -a * 0.62, -b * 0.68, RANK_TEXT[rank] or "?")
+        drawCornerSuit(nvg, suit, -a * 0.62, -b * 0.36, a * 0.22)
         nvgSave(nvg); nvgRotate(nvg, pi)
-        nvgText(nvg, -a * 0.58, -b * 0.66, RANK_TEXT[rank] or "?")
-        Art.Suit(nvg, suit, -a * 0.58, -b * 0.33, a * 0.2, 1)
+        nvgText(nvg, -a * 0.62, -b * 0.68, RANK_TEXT[rank] or "?")
+        drawCornerSuit(nvg, suit, -a * 0.62, -b * 0.36, a * 0.22)
         nvgRestore(nvg)
     end
 end
