@@ -44,6 +44,7 @@ local function renderAll()
             local mt = getmetatable(w)
             local name = mt.__name
             if name == "Icon" or name == "ComboGlyph" or name == "RedDot" or name == "NineSliceFrame"
+                or name == "FantasyToggle" or name == "ImageBackdrop"
                 or name == "MiniCard" or name == "MiniDie" or name == "SuitIcon" or name == "TutorialSpotlight" or name == "RevealView" then
                 local full = name == "TutorialSpotlight" or name == "RevealView"
                 w.layout = full and { x = 0, y = 0, w = 390, h = 844 } or { x = 10, y = 10, w = 80, h = 64 }

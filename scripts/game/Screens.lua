@@ -26,16 +26,42 @@ local shown = {}
 
 local OVERLAY_BG = { 16, 10, 24, 120 }
 local TRANSPARENT = { 0, 0, 0, 0 }
-local SLICE_PANEL = { 30, 30, 30, 30 }
-local SLICE_CELL  = { 18, 18, 18, 18 }
-local SLICE_PILL  = { 12, 18, 12, 18 }
-local SLICE_BTN   = { 12, 20, 12, 20 }
+local CAPTION_BG = { 22, 12, 8, 212 }
+local BADGE_BG   = { 24, 14, 10, 224 }
+local SLICE_PANEL     = { 64, 64, 64, 64 }
+local SLICE_PANEL_DST = { 20, 20, 20, 20 }
+local SLICE_CELL      = { 46, 46, 46, 46 }
+local SLICE_CELL_DST  = { 8, 8, 8, 8 }
+local SLICE_PILL      = { 24, 54, 24, 54 }
+local SLICE_PILL_DST  = { 8, 18, 8, 18 }
+local SLICE_PARCH     = { 28, 44, 28, 44 }
+local SLICE_PARCH_DST = { 7, 12, 7, 12 }
+local SLICE_BTN       = { 26, 66, 26, 66 }
+local SLICE_BTN_DST   = { 8, 16, 8, 16 }
+local SLICE_HUD       = { 26, 68, 26, 68 }
+local SLICE_HUD_DST   = { 10, 24, 10, 24 }
+
+local DST_BY_SRC = {
+    [SLICE_PANEL] = SLICE_PANEL_DST,
+    [SLICE_CELL]  = SLICE_CELL_DST,
+    [SLICE_PILL]  = SLICE_PILL_DST,
+    [SLICE_PARCH] = SLICE_PARCH_DST,
+    [SLICE_BTN]   = SLICE_BTN_DST,
+    [SLICE_HUD]   = SLICE_HUD_DST,
+}
+
+local PARCH_INK  = { 82, 42, 18, 255 }
+local PARCH_DIM  = { 132, 90, 52, 255 }
+local PARCH_GOOD = { 32, 134, 56, 255 }
+local PARCH_BAD  = { 196, 46, 42, 255 }
+local PARCH_WARN = { 176, 102, 14, 255 }
 
 local BTN_COLORS = {
-    primary   = { bg = { 236, 172, 44, 255 }, hover = { 246, 188, 64, 255 }, press = { 206, 146, 28, 255 }, fg = PAL.ink,  tex = "ui_btn_primary" },
-    secondary = { bg = { 92, 62, 46, 255 },   hover = { 108, 74, 56, 255 },  press = { 72, 48, 36, 255 },   fg = PAL.text, tex = "ui_btn_secondary" },
-    green     = { bg = { 58, 166, 85, 255 },  hover = { 72, 186, 98, 255 },  press = { 44, 134, 68, 255 },  fg = PAL.text, tex = "ui_btn_green" },
-    danger    = { bg = { 200, 66, 58, 255 },  hover = { 218, 82, 74, 255 },  press = { 168, 52, 46, 255 },  fg = PAL.text, tex = "ui_btn_danger" },
+    primary   = { bg = { 236, 172, 44, 255 }, hover = { 246, 188, 64, 255 }, press = { 206, 146, 28, 255 }, fg = { 62, 26, 8, 255 },   tex = "ui_btn_primary" },
+    secondary = { bg = { 92, 62, 46, 255 },   hover = { 108, 74, 56, 255 },  press = { 72, 48, 36, 255 },   fg = { 255, 244, 220, 255 }, tex = "ui_btn_secondary" },
+    green     = { bg = { 58, 166, 85, 255 },  hover = { 72, 186, 98, 255 },  press = { 44, 134, 68, 255 },  fg = { 255, 250, 232, 255 }, tex = "ui_btn_green" },
+    danger    = { bg = { 200, 66, 58, 255 },  hover = { 218, 82, 74, 255 },  press = { 168, 52, 46, 255 },  fg = { 255, 244, 236, 255 }, tex = "ui_btn_danger" },
+    hero_cta  = { bg = { 186, 36, 34, 255 },  hover = { 208, 52, 46, 255 },  press = { 148, 26, 24, 255 },  fg = { 255, 234, 146, 255 }, tex = "ui_btn_hero_cta" },
 }
 
 local function clickSfx()
@@ -47,6 +73,11 @@ end
 local function applyBtnVariant(btn, variant)
     if not btn then return end
     local c = BTN_COLORS[variant] or BTN_COLORS.secondary
+    if btn._nsFrame and btn._lbl then
+        btn._nsFrame.props.variant = c.tex
+        btn._lbl:SetFontColor(c.fg)
+        return
+    end
     local texPath = Assets.Path(c.tex)
     local bg = texPath and TRANSPARENT or c.bg
     local hv = texPath and TRANSPARENT or c.hover
@@ -73,13 +104,19 @@ end
 local function GameButton(opts)
     local variant = opts.variant or "secondary"
     local c = BTN_COLORS[variant] or BTN_COLORS.secondary
-    local texPath = Assets.Path(c.tex)
-    local bg = texPath and TRANSPARENT or c.bg
-    local hv = texPath and TRANSPARENT or c.hover
-    local pr = texPath and TRANSPARENT or c.press
-    local props = {
-        text = opts.text,
-        variant = variant == "green" and "success" or (variant == "danger" and "danger" or variant),
+    local frame = Views.NineSliceFrame { variant = c.tex, slice = SLICE_BTN, dstSlice = SLICE_BTN_DST, radius = 12 }
+    local lbl = UI.Label {
+        text = opts.text or "", fontSize = opts.fontSize or 16, fontWeight = "bold",
+        fontColor = c.fg, textAlign = "center",
+    }
+    local ch = { frame }
+    if opts.icon then
+        ch[#ch + 1] = Views.Icon { kind = opts.icon, size = opts.iconSize or 16 }
+    end
+    ch[#ch + 1] = lbl
+    for _, ec in ipairs(opts.children or {}) do ch[#ch + 1] = ec end
+    local disabled = false
+    local p = {
         fontSize = opts.fontSize or 16,
         minHeight = opts.minHeight or 44,
         height = opts.height,
@@ -89,36 +126,36 @@ local function GameButton(opts)
         width = opts.width,
         minWidth = opts.minWidth ~= nil and opts.minWidth or (opts.grow and 0 or nil),
         alignSelf = opts.alignSelf,
-        paddingHorizontal = opts.padH or 16,
-        paddingVertical = opts.padV or 6,
+        paddingHorizontal = opts.padH or 14,
+        paddingVertical = opts.padV or 4,
+        flexDirection = "row",
+        justifyContent = "center",
+        alignItems = "center",
+        gap = opts.gap or 4,
         borderRadius = 12,
         borderWidth = 0,
-        backgroundColor = bg,
-        hoverBackgroundColor = hv,
-        pressedBackgroundColor = pr,
-        disabledBackgroundColor = texPath and TRANSPARENT or { 60, 48, 44, 200 },
-        backgroundImage = texPath,
-        hoverBackgroundImage = texPath,
-        pressedBackgroundImage = texPath,
-        disabledBackgroundImage = texPath,
-        backgroundFit = texPath and "sliced" or nil,
-        backgroundSlice = texPath and SLICE_BTN or nil,
-        disabledBackgroundImageOpacity = 0.65,
-        boxShadow = false,
-        textColor = c.fg,
-        disabledTextColor = { 255, 240, 200, 230 },
+        backgroundColor = TRANSPARENT,
         overflow = opts.overflow or "hidden",
         transition = "scale 0.1s easeOut",
-        onPointerDown = function(e, w) w:SetStyle({ scale = 0.94 }) end,
+        onPointerDown = function(e, w) if not disabled then w:SetStyle({ scale = 0.94 }) end end,
         onPointerUp = function(e, w) w:SetStyle({ scale = 1.0 }) end,
         onPointerLeave = function(e, w) w:SetStyle({ scale = 1.0 }) end,
         onClick = function(w, e)
+            if disabled then return end
             clickSfx()
             if opts.onClick then opts.onClick(w, e) end
         end,
+        children = ch,
     }
-    if opts.children then props.children = opts.children end
-    return UI.Button(props)
+    local btn = UI.Panel(p)
+    btn._nsFrame = frame
+    btn._lbl = lbl
+    function btn:SetText(s) lbl:SetText(tostring(s or "")) end
+    function btn:SetDisabled(b)
+        disabled = b and true or false
+        btn:SetStyle({ opacity = disabled and 0.65 or 1.0 })
+    end
+    return btn
 end
 
 local function Stat(kind, label)
@@ -133,7 +170,7 @@ local function NumLabel(size, color)
 end
 
 local function FramedBox(variant, slice, radius, style, children)
-    local list = { Views.NineSliceFrame { variant = variant, slice = slice, radius = radius or 12 } }
+    local list = { Views.NineSliceFrame { variant = variant, slice = slice, dstSlice = DST_BY_SRC[slice], radius = radius or 12 } }
     for _, ch in ipairs(children or {}) do list[#list + 1] = ch end
     local props = {
         borderWidth = 0,
@@ -142,6 +179,86 @@ local function FramedBox(variant, slice, radius, style, children)
     }
     for k, v in pairs(style or {}) do props[k] = v end
     return UI.Panel(props)
+end
+
+local function CellFrame(radius)
+    return Views.NineSliceFrame { variant = "ui_cell", slice = SLICE_CELL, dstSlice = SLICE_CELL_DST, radius = radius or 10 }
+end
+
+--- 带奇幻左图标或整图底纹的按钮面板（零动态分配，兼容 SetText / SetDisabled）
+local function IconActionBtn(opts)
+    local variant = opts.variant or "secondary"
+    local c = BTN_COLORS[variant] or BTN_COLORS.secondary
+    local bgNode = opts.fullImage
+        and Views.ImageBackdrop { key = c.tex, fit = "fill", fallbackColor = c.bg }
+        or Views.NineSliceFrame { variant = c.tex, slice = SLICE_BTN, dstSlice = SLICE_BTN_DST, radius = 12 }
+    local lbl = UI.Label {
+        text = opts.text or "", fontSize = opts.fontSize or 15, fontWeight = "bold",
+        fontColor = opts.textColor or c.fg, textAlign = "center",
+        textStroke = opts.textStroke or (variant == "hero_cta" and { width = 2, color = "#4A1208" } or nil),
+    }
+    local ch = { bgNode }
+    if opts.icon then
+        ch[#ch + 1] = Views.Icon { kind = opts.icon, size = opts.iconSize or 18 }
+    end
+    ch[#ch + 1] = lbl
+    if opts.extra then ch[#ch + 1] = opts.extra end
+    local disabled = false
+    local p = {
+        width = opts.width, height = opts.height or 44, minHeight = opts.minHeight,
+        flexGrow = opts.grow, flexShrink = opts.grow and 1 or 0,
+        alignSelf = opts.alignSelf, paddingHorizontal = opts.padH or 10, paddingVertical = opts.padV or 4,
+        flexDirection = "row", justifyContent = "center", alignItems = "center", gap = opts.gap or 5,
+        borderWidth = 0, backgroundColor = TRANSPARENT, overflow = opts.overflow or "hidden",
+        transition = "scale 0.1s easeOut",
+        onPointerDown = function(e, w) if not disabled then w:SetStyle({ scale = 0.94 }) end end,
+        onPointerUp = function(e, w) w:SetStyle({ scale = 1.0 }) end,
+        onPointerLeave = function(e, w) w:SetStyle({ scale = 1.0 }) end,
+        onClick = function(w, e)
+            if disabled then return end
+            clickSfx()
+            if opts.onClick then opts.onClick(w, e) end
+        end,
+        children = ch,
+    }
+    local btn = UI.Panel(p)
+    function btn:SetText(s) lbl:SetText(tostring(s or "")) end
+    function btn:SetDisabled(b)
+        disabled = b and true or false
+        btn:SetStyle({ opacity = disabled and 0.65 or 1.0 })
+    end
+    return btn
+end
+
+--- 圆形木雕金边图标按钮（标题页右上角音乐 / 音效 / 设置）
+local function RoundIconBtn(opts)
+    local size = opts.size or 40
+    local mutedLine = UI.Panel {
+        position = "absolute", width = size * 0.68, height = 2.5, borderRadius = 2,
+        backgroundColor = { 236, 74, 62, 235 },
+    }
+    mutedLine:SetVisible(false)
+    local ch = {
+        Views.ImageBackdrop { key = "ui_round_btn", fit = "fill", radius = size / 2, fallbackColor = { 76, 44, 24, 245 } },
+        Views.Icon { kind = opts.icon, size = opts.iconSize or math.floor(size * 0.56) },
+        mutedLine,
+    }
+    if opts.extra then ch[#ch + 1] = opts.extra end
+    local btn = UI.Panel {
+        width = size, height = size, flexShrink = 0, borderWidth = 0, backgroundColor = TRANSPARENT,
+        justifyContent = "center", alignItems = "center", overflow = opts.overflow or "visible",
+        transition = "scale 0.1s easeOut",
+        onPointerDown = function(e, w) w:SetStyle({ scale = 0.92 }) end,
+        onPointerUp = function(e, w) w:SetStyle({ scale = 1.0 }) end,
+        onPointerLeave = function(e, w) w:SetStyle({ scale = 1.0 }) end,
+        onClick = function(w, e) clickSfx(); if opts.onClick then opts.onClick(w, e) end end,
+        children = ch,
+    }
+    function btn:SetMuted(m)
+        mutedLine:SetVisible(m and true or false)
+        btn:SetStyle({ opacity = m and 0.68 or 1.0 })
+    end
+    return btn
 end
 
 local function FixedGrid(columns, gap, cells)
@@ -162,23 +279,38 @@ local function FixedGrid(columns, gap, cells)
                 }
             end
         end
-        rows[#rows + 1] = UI.Row { width = "100%", justifyContent = "space-between", flexShrink = 0, children = rowChildren }
+        local marginTop = (#rows > 0) and gap or 0
+        rows[#rows + 1] = UI.Row { width = "100%", marginTop = marginTop, justifyContent = "space-between", flexShrink = 0, children = rowChildren }
         i = i + columns
     end
-    return UI.Column { width = "100%", gap = gap, flexShrink = 0, children = rows }, rows
+    return UI.Column { width = "100%", flexShrink = 0, children = rows }, rows
 end
 
-local function DetailBox(height, scrollHeight, headerChildren, descWidget)
-    return FramedBox("ui_cell", SLICE_CELL, 10, {
+local function DetailBox(height, iconWidget, headerChildren, descWidget)
+    local iconSize = height - 18
+    local colHeight = height - 16
+    local headerH = 28
+    local scrollH = math.max(36, colHeight - headerH - 3)
+    local scroll = UI.ScrollView {
+        width = "100%", height = scrollH, flexShrink = 0, scrollY = true, overflow = "hidden",
+        children = { descWidget },
+    }
+    local box = FramedBox("ui_cell", SLICE_CELL, 10, {
         width = "100%", height = height, flexShrink = 0,
-        flexDirection = "column", gap = 4, paddingHorizontal = 12, paddingVertical = 8, overflow = "hidden",
+        flexDirection = "row", alignItems = "center", gap = 10, paddingHorizontal = 10, paddingVertical = 8, overflow = "hidden",
     }, {
-        UI.Row { width = "100%", height = 34, flexShrink = 0, alignItems = "center", gap = 8, children = headerChildren },
-        UI.ScrollView {
-            width = "100%", height = scrollHeight, flexShrink = 0, scrollY = true, overflow = "hidden",
-            children = { descWidget },
+        FramedBox("ui_cell_selected", SLICE_CELL, 8, {
+            width = iconSize, height = iconSize, flexShrink = 0, justifyContent = "center", alignItems = "center", padding = 4,
+        }, { iconWidget }),
+        UI.Column {
+            flexGrow = 1, flexBasis = 0, minWidth = 0, height = colHeight, gap = 3, overflow = "hidden",
+            children = {
+                UI.Row { width = "100%", height = headerH, flexShrink = 0, alignItems = "center", gap = 6, children = headerChildren },
+                scroll,
+            },
         },
     })
+    return box, scroll
 end
 
 local function Overlay(card, onClickOutside)
@@ -236,31 +368,31 @@ local function syncSettingsViews()
     if refs.toggleMusic then refs.toggleMusic:SetValue(Save.prefs.music) end
     if refs.toggleSfx then refs.toggleSfx:SetValue(Save.prefs.sfx) end
     if refs.toggleVib then refs.toggleVib:SetValue(Save.prefs.vibrate) end
-    if refs.titleMusicBtn then refs.titleMusicBtn:SetText(Save.prefs.music and "音乐:开" or "音乐:关") end
-    if refs.titleSfxBtn then refs.titleSfxBtn:SetText(Save.prefs.sfx and "音效:开" or "音效:关") end
+    if refs.titleMusicBtn and refs.titleMusicBtn.SetMuted then refs.titleMusicBtn:SetMuted(not Save.prefs.music) end
+    if refs.titleSfxBtn and refs.titleSfxBtn.SetMuted then refs.titleSfxBtn:SetMuted(not Save.prefs.sfx) end
 
     if refs.saveLocalStatus then
         if Save.localFail then
             refs.saveLocalStatus:SetText("保存失败")
-            refs.saveLocalStatus:SetFontColor(PAL.bad)
+            refs.saveLocalStatus:SetFontColor(PARCH_BAD)
         else
             refs.saveLocalStatus:SetText(Save.FormatTime(Save.localTime))
-            refs.saveLocalStatus:SetFontColor(PAL.good)
+            refs.saveLocalStatus:SetFontColor(PARCH_GOOD)
         end
     end
     if refs.saveCloudStatus then
         if Save.cloudState == "off" then
             refs.saveCloudStatus:SetText("未登录云端")
-            refs.saveCloudStatus:SetFontColor(PAL.textDim)
+            refs.saveCloudStatus:SetFontColor(PARCH_DIM)
         elseif Save.cloudFail then
             refs.saveCloudStatus:SetText("保存失败")
-            refs.saveCloudStatus:SetFontColor(PAL.bad)
+            refs.saveCloudStatus:SetFontColor(PARCH_BAD)
         elseif Save.cloudState == "checking" then
             refs.saveCloudStatus:SetText("同步中…")
-            refs.saveCloudStatus:SetFontColor(PAL.luck)
+            refs.saveCloudStatus:SetFontColor(PARCH_WARN)
         else
             refs.saveCloudStatus:SetText(Save.FormatTime(Save.cloudTime))
-            refs.saveCloudStatus:SetFontColor(PAL.good)
+            refs.saveCloudStatus:SetFontColor(PARCH_GOOD)
         end
     end
     refreshUnreadDots()
@@ -357,8 +489,8 @@ local function OpenBagModal(mode)
         end
     end
     for r, row in ipairs(refs.bagRows or {}) do
-        local base = (r - 1) * 4
-        local hasAny = (Game.bag[base + 1] or Game.bag[base + 2] or Game.bag[base + 3] or Game.bag[base + 4]) ~= nil
+        local base = (r - 1) * 3
+        local hasAny = (Game.bag[base + 1] or Game.bag[base + 2] or Game.bag[base + 3]) ~= nil
         row:SetVisible(hasAny)
     end
     refs.bagSummary:SetText(string.format("共 %d 件 · 牌%d 骰%d 币%d · 诅咒 %d", #Game.bag, cards, dice, coins, curses))
@@ -370,30 +502,46 @@ local function BuildReward()
     refs.rewardCells = {}
     local cells = {}
     for i = 1, 3 do
-        local icon = Views.Icon { kind = "die", medal = true, width = 58, height = 58 }
-        local name = UI.Label { text = "", fontSize = 14, fontWeight = "bold", fontColor = PAL.text,
+        local icon = Views.Icon { kind = "die", fill = true, position = "absolute", top = 12, left = 4, right = 4, bottom = 28 }
+        local name = UI.Label { text = "", fontSize = 12, fontWeight = "bold", fontColor = PAL.text,
             width = "100%", textAlign = "center" }
-        local tag = UI.Label { text = "", fontSize = 12, fontWeight = "bold", fontColor = PAL.luck,
-            width = "100%", textAlign = "center" }
-        local frame = Views.NineSliceFrame { variant = "ui_cell", slice = SLICE_CELL, radius = 12 }
+        local tag = UI.Label { text = "", fontSize = 10, fontWeight = "bold", fontColor = PAL.luck,
+            textAlign = "center" }
+        local frame = CellFrame(12)
         local panel = UI.Panel {
-            height = 138, flexDirection = "column", alignItems = "center", justifyContent = "center",
-            gap = 2, padding = 8, backgroundColor = TRANSPARENT, borderWidth = 0,
+            height = 148, backgroundColor = TRANSPARENT, borderWidth = 0, overflow = "hidden",
             onClick = function() clickSfx(); SelectReward(i) end,
-            children = { frame, icon, name, tag },
+            children = {
+                frame,
+                icon,
+                UI.Panel {
+                    position = "absolute", top = 5, right = 5,
+                    backgroundColor = BADGE_BG, borderRadius = 5, borderWidth = 0,
+                    paddingHorizontal = 5, paddingVertical = 2,
+                    justifyContent = "center", alignItems = "center",
+                    children = { tag },
+                },
+                UI.Panel {
+                    position = "absolute", left = 4, right = 4, bottom = 5, height = 24,
+                    backgroundColor = CAPTION_BG, borderRadius = 5, borderWidth = 0,
+                    paddingHorizontal = 4, justifyContent = "center", alignItems = "center",
+                    children = { name },
+                },
+            },
         }
         refs.rewardCells[i] = { panel = panel, frame = frame, icon = icon, name = name, tag = tag }
         cells[i] = panel
     end
-    refs.rewardDetailIcon = Views.Icon { kind = "die", size = 32 }
-    refs.rewardDetailName = UI.Label { text = "", fontSize = 16, fontWeight = "bold", fontColor = PAL.luck }
-    refs.rewardDetailTag = UI.Label { text = "", fontSize = 13, fontWeight = "bold", fontColor = PAL.good, flexShrink = 0 }
-    refs.rewardDetailDesc = UI.Label { text = "", fontSize = 14, fontColor = PAL.text, whiteSpace = "normal",
+    refs.rewardDetailIcon = Views.Icon { kind = "die", fill = true, width = "100%", height = "100%" }
+    refs.rewardDetailName = UI.Label { text = "", fontSize = 15, fontWeight = "bold", fontColor = PAL.luck }
+    refs.rewardDetailTag = UI.Label { text = "", fontSize = 12, fontWeight = "bold", fontColor = PAL.good, flexShrink = 0 }
+    refs.rewardDetailDesc = UI.Label { text = "", fontSize = 13, fontColor = PAL.text, whiteSpace = "normal",
         lineHeight = 1.32, width = "100%" }
-    refs.rewardDetailScroll = UI.ScrollView {
-        width = "100%", height = 48, flexShrink = 0, scrollY = true, overflow = "hidden",
-        children = { refs.rewardDetailDesc },
-    }
+    local detailBox, detailScroll = DetailBox(102, refs.rewardDetailIcon, {
+        UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, overflow = "hidden", children = { refs.rewardDetailName } },
+        refs.rewardDetailTag,
+    }, refs.rewardDetailDesc)
+    refs.rewardDetailScroll = detailScroll
     refs.rewardTitle = UI.Label { text = "幸运奖励", fontSize = 20, fontWeight = "bold", fontColor = PAL.luck }
 
     refs.rewardDelBtn = GameButton { text = "精简袋子", variant = "secondary", grow = 1, height = 46, fontSize = 15,
@@ -405,21 +553,11 @@ local function BuildReward()
         end }
 
     local grid = FixedGrid(3, 8, cells)
-    local card = ModalCard(430, {
+    local card = ModalCard(448, {
         UI.Row { width = "100%", height = 40, flexShrink = 0, alignItems = "center", justifyContent = "center", gap = 8,
             children = { Views.Icon { kind = "clover", size = 26 }, refs.rewardTitle } },
         grid,
-        FramedBox("ui_cell", SLICE_CELL, 10, {
-            width = "100%", height = 106, flexShrink = 0,
-            flexDirection = "column", gap = 4, paddingHorizontal = 12, paddingVertical = 8, overflow = "hidden",
-        }, {
-            UI.Row { width = "100%", height = 34, flexShrink = 0, alignItems = "center", gap = 8, children = {
-                refs.rewardDetailIcon,
-                UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, overflow = "hidden", children = { refs.rewardDetailName } },
-                refs.rewardDetailTag,
-            } },
-            refs.rewardDetailScroll,
-        }),
+        detailBox,
         UI.Row { width = "100%", height = 46, flexShrink = 0, gap = 10, children = { refs.rewardDelBtn, refs.rewardBtn } },
     })
     refs.rewardOverlay = Overlay(card, nil)
@@ -512,15 +650,30 @@ local function BuildBagModal()
     refs.selectBagSlot = selectSlot
 
     for i = 1, MAX_BAG_SLOTS do
-        local icon = Views.Icon { kind = "die", size = 28 }
-        local name = UI.Label { text = "", fontSize = 12, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" }
-        local tag = UI.Label { text = "", fontSize = 11, fontWeight = "bold", fontColor = PAL.luck, width = "100%", textAlign = "center" }
-        local frame = Views.NineSliceFrame { variant = "ui_cell", slice = SLICE_CELL, radius = 10 }
+        local icon = Views.Icon { kind = "die", fill = true, position = "absolute", top = 5, left = 5, right = 5, bottom = 22 }
+        local name = UI.Label { text = "", fontSize = 11, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" }
+        local tag = UI.Label { text = "", fontSize = 10, fontWeight = "bold", fontColor = PAL.luck, textAlign = "center" }
+        local frame = CellFrame(10)
         local panel = UI.Panel {
-            height = 84, flexDirection = "column", alignItems = "center", justifyContent = "center",
-            gap = 1, paddingVertical = 7, paddingHorizontal = 4, backgroundColor = TRANSPARENT, borderWidth = 0,
+            height = 104, backgroundColor = TRANSPARENT, borderWidth = 0, overflow = "hidden",
             onClick = function() clickSfx(); selectSlot(i) end,
-            children = { frame, icon, name, tag },
+            children = {
+                frame,
+                icon,
+                UI.Panel {
+                    position = "absolute", top = 5, right = 5,
+                    backgroundColor = BADGE_BG, borderRadius = 5, borderWidth = 0,
+                    paddingHorizontal = 5, paddingVertical = 2,
+                    justifyContent = "center", alignItems = "center",
+                    children = { tag },
+                },
+                UI.Panel {
+                    position = "absolute", left = 4, right = 4, bottom = 4, height = 22,
+                    backgroundColor = CAPTION_BG, borderRadius = 5, borderWidth = 0,
+                    paddingHorizontal = 4, justifyContent = "center", alignItems = "center",
+                    children = { name },
+                },
+            },
         }
         refs.bagSlots[i] = { panel = panel, frame = frame, icon = icon, name = name, tag = tag }
         cells[i] = panel
@@ -528,9 +681,9 @@ local function BuildBagModal()
 
     refs.bagTitle = UI.Label { text = "我的骰袋", fontSize = 20, fontWeight = "bold", fontColor = PAL.luck }
     refs.bagSummary = UI.Label { text = "", fontSize = 13, fontColor = PAL.text, width = "100%", textAlign = "center" }
-    refs.bagDetailIcon = Views.Icon { kind = "bag", size = 32 }
-    refs.bagDetailName = UI.Label { text = "", fontSize = 16, fontWeight = "bold", fontColor = PAL.luck }
-    refs.bagDetailDesc = UI.Label { text = "", fontSize = 13, fontColor = PAL.text, whiteSpace = "normal", lineHeight = 1.32, width = "100%" }
+    refs.bagDetailIcon = Views.Icon { kind = "bag", fill = true, width = "100%", height = "100%" }
+    refs.bagDetailName = UI.Label { text = "", fontSize = 15, fontWeight = "bold", fontColor = PAL.luck }
+    refs.bagDetailDesc = UI.Label { text = "", fontSize = 12, fontColor = PAL.text, whiteSpace = "normal", lineHeight = 1.32, width = "100%" }
 
     local close = function() refs.bagOverlay:Hide() end
     refs.bagActionBtn = GameButton { text = "净化", variant = "primary", grow = 2, height = 46, fontSize = 15,
@@ -552,8 +705,12 @@ local function BuildBagModal()
             end
         end }
 
-    local bagGrid, bagRows = FixedGrid(4, 6, cells)
+    local bagGrid, bagRows = FixedGrid(3, 8, cells)
     refs.bagRows = bagRows
+
+    local bagDetailBox = DetailBox(100, refs.bagDetailIcon, {
+        UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, overflow = "hidden", children = { refs.bagDetailName } },
+    }, refs.bagDetailDesc)
 
     local card = ModalCard(600, {
         UI.Row { width = "100%", height = 40, flexShrink = 0, alignItems = "center", children = {
@@ -564,12 +721,9 @@ local function BuildBagModal()
         }),
         UI.ScrollView {
             width = "100%", height = 268, flexShrink = 0, scrollY = true, overflow = "hidden",
-            children = { bagGrid },
+            children = { UI.Column { width = "100%", flexShrink = 0, allowOverflow = true, children = { bagGrid } } },
         },
-        DetailBox(108, 50, {
-            refs.bagDetailIcon,
-            UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, overflow = "hidden", children = { refs.bagDetailName } },
-        }, refs.bagDetailDesc),
+        bagDetailBox,
         UI.Row { width = "100%", height = 46, flexShrink = 0, gap = 10, children = {
             GameButton { text = "关闭", variant = "secondary", grow = 1, height = 46, fontSize = 15, onClick = close },
             refs.bagActionBtn,
@@ -632,7 +786,7 @@ local function refreshEquipModal()
         refs.equipDetailIcon.props.kind = selEq.icon or selId
         refs.equipDetailName:SetText(selEq.name .. " · " .. selEq.tag)
         refs.equipDetailName:SetFontColor(selEq.col or PAL.luck)
-        refs.equipDetailDesc:SetText(selEq.desc .. "\n→ 点选下方任意「未满槽英雄卡牌」即可直接佩戴！")
+        refs.equipDetailDesc:SetText(selEq.desc .. "\n→ 点选下方未满槽英雄即可佩戴")
     else
         refs.equipDetailIcon.props.kind = "equip_bag"
         refs.equipDetailName:SetText("暂无闲置装备牌")
@@ -650,7 +804,6 @@ local function refreshEquipModal()
         hc.panel:SetVisible(u ~= nil)
         if u then
             local uDef = Config.UNITS[u.type]
-            local _, atk = Game.battle:GetUnitStats(u)
             local maxSlots = Config.MAX_UNIT_EQUIPS or 2
             local cnt = #(u.equips or {})
             local full = cnt >= maxSlots
@@ -658,8 +811,7 @@ local function refreshEquipModal()
             hc.icon.props.kind = u.type
             hc.star:SetText(heroStarStr(u.star))
             hc.star:SetFontColor((u.star or 1) >= 3 and PAL.luck or (u.star == 2 and { 255, 214, 118, 255 } or PAL.text))
-            hc.name:SetText(uDef.name)
-            hc.atk:SetText("攻" .. tostring(math.floor(atk + 0.5)) .. (u.dead and "(倒)" or ""))
+            hc.name:SetText(uDef.name .. (u.dead and "(倒)" or ""))
             for sIdx = 1, 2 do
                 local eid = u.equips and u.equips[sIdx]
                 local badge = hc.badges[sIdx]
@@ -693,15 +845,30 @@ local function BuildEquipModal()
     refs.equipCells = {}
     local eqPanels = {}
     for i = 1, MAX_EQ_SLOTS do
-        local frame = Views.NineSliceFrame { variant = "ui_cell", slice = SLICE_CELL, radius = 8 }
-        local icon = Views.Icon { kind = "equip_blood_blade", size = 22 }
+        local frame = CellFrame(10)
+        local icon = Views.Icon { kind = "equip_blood_blade", fill = true, position = "absolute", top = 5, left = 5, right = 5, bottom = 22 }
         local name = UI.Label { text = "", fontSize = 11, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" }
-        local tag = UI.Label { text = "", fontSize = 10, fontColor = PAL.luck, width = "100%", textAlign = "center" }
+        local tag = UI.Label { text = "", fontSize = 10, fontWeight = "bold", fontColor = PAL.luck, textAlign = "center" }
         local panel = UI.Panel {
-            height = 72, flexDirection = "column", alignItems = "center", justifyContent = "center",
-            gap = 1, paddingHorizontal = 6, paddingVertical = 7, backgroundColor = TRANSPARENT, borderWidth = 0,
+            height = 104, backgroundColor = TRANSPARENT, borderWidth = 0, overflow = "hidden",
             onClick = function() clickSfx(); eqSelIdx = i; refreshEquipModal() end,
-            children = { frame, icon, name, tag },
+            children = {
+                frame,
+                icon,
+                UI.Panel {
+                    position = "absolute", top = 5, right = 5,
+                    backgroundColor = BADGE_BG, borderRadius = 5, borderWidth = 0,
+                    paddingHorizontal = 5, paddingVertical = 2,
+                    justifyContent = "center", alignItems = "center",
+                    children = { tag },
+                },
+                UI.Panel {
+                    position = "absolute", left = 4, right = 4, bottom = 4, height = 22,
+                    backgroundColor = CAPTION_BG, borderRadius = 5, borderWidth = 0,
+                    paddingHorizontal = 4, justifyContent = "center", alignItems = "center",
+                    children = { name },
+                },
+            },
         }
         refs.equipCells[i] = { panel = panel, frame = frame, icon = icon, name = name, tag = tag }
         eqPanels[i] = panel
@@ -709,11 +876,11 @@ local function BuildEquipModal()
     local eqGrid, eqRows = FixedGrid(3, 6, eqPanels)
     refs.equipRows = eqRows
     refs.equipScroll = UI.ScrollView {
-        width = "100%", height = 148, flexShrink = 0, scrollY = true, overflow = "hidden",
+        width = "100%", height = 110, flexShrink = 0, scrollY = true, overflow = "hidden",
         children = { UI.Column { width = "100%", flexShrink = 0, allowOverflow = true, children = { eqGrid } } },
     }
     refs.equipEmptyBox = FramedBox("ui_cell", SLICE_CELL, 8, {
-        width = "100%", height = 74, flexShrink = 0, justifyContent = "center", alignItems = "center", paddingHorizontal = 12,
+        width = "100%", height = 110, flexShrink = 0, justifyContent = "center", alignItems = "center", paddingHorizontal = 12,
     }, {
         UI.Label { text = "装备行囊暂无闲置装备，开启【惊喜盲盒】即可抽取（装备绝不占牌袋！）",
             fontSize = 12, fontColor = PAL.textDim, whiteSpace = "normal", textAlign = "center", width = "100%" },
@@ -722,17 +889,15 @@ local function BuildEquipModal()
     refs.heroCells = {}
     local heroPanels = {}
     for i = 1, MAX_HERO_SLOTS do
-        local frame = Views.NineSliceFrame { variant = "ui_cell", slice = SLICE_CELL, radius = 8 }
-        local icon = Views.Icon { kind = "sword", size = 20 }
+        local frame = CellFrame(10)
+        local icon = Views.Icon { kind = "sword", fill = true, position = "absolute", top = 4, left = 4, right = 4, bottom = 22 }
         local star = UI.Label { text = "★", fontSize = 10, fontWeight = "bold", fontColor = PAL.luck }
-        local name = UI.Label { text = "", fontSize = 11, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" }
-        local atk = UI.Label { text = "", fontSize = 10, fontColor = PAL.textDim }
-        local b1 = Views.Icon { kind = "equip_blood_blade", size = 12 }
-        local b2 = Views.Icon { kind = "equip_titan_armor", size = 12 }
-        local slotHint = UI.Label { text = "0/2", fontSize = 10, fontColor = PAL.good }
+        local name = UI.Label { text = "", fontSize = 11, fontWeight = "bold", fontColor = PAL.text }
+        local b1 = Views.Icon { kind = "equip_blood_blade", size = 18 }
+        local b2 = Views.Icon { kind = "equip_titan_armor", size = 18 }
+        local slotHint = UI.Label { text = "0/2", fontSize = 10, fontWeight = "bold", fontColor = PAL.good, flexShrink = 0 }
         local panel = UI.Panel {
-            height = 78, flexDirection = "column", alignItems = "center", justifyContent = "center",
-            gap = 2, paddingHorizontal = 6, paddingVertical = 7, backgroundColor = TRANSPARENT, borderWidth = 0,
+            height = 112, backgroundColor = TRANSPARENT, borderWidth = 0, overflow = "hidden",
             onClick = function()
                 clickSfx()
                 if eqSelIdx < 1 or not (Game.equipInventory and Game.equipInventory[eqSelIdx]) then
@@ -748,28 +913,46 @@ local function BuildEquipModal()
             end,
             children = {
                 frame,
-                UI.Row { width = "100%", height = 20, justifyContent = "center", alignItems = "center", gap = 3, children = { icon, star } },
-                name,
-                UI.Row { width = "100%", height = 16, justifyContent = "center", alignItems = "center", gap = 3, children = { atk, b1, b2, slotHint } },
+                icon,
+                UI.Panel {
+                    position = "absolute", top = 5, left = 5,
+                    backgroundColor = BADGE_BG, borderRadius = 5, borderWidth = 0,
+                    paddingHorizontal = 4, paddingVertical = 2,
+                    justifyContent = "center", alignItems = "center",
+                    children = { star },
+                },
+                UI.Row {
+                    position = "absolute", top = 5, right = 5, gap = 2, alignItems = "center",
+                    children = { b1, b2 },
+                },
+                UI.Panel {
+                    position = "absolute", left = 4, right = 4, bottom = 4, height = 22,
+                    backgroundColor = CAPTION_BG, borderRadius = 5, borderWidth = 0,
+                    flexDirection = "row", justifyContent = "space-between", alignItems = "center", paddingHorizontal = 5,
+                    children = {
+                        UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, overflow = "hidden", children = { name } },
+                        slotHint,
+                    },
+                },
             },
         }
-        refs.heroCells[i] = { panel = panel, frame = frame, icon = icon, star = star, name = name, atk = atk, badges = { b1, b2 }, slotHint = slotHint }
+        refs.heroCells[i] = { panel = panel, frame = frame, icon = icon, star = star, name = name, badges = { b1, b2 }, slotHint = slotHint }
         heroPanels[i] = panel
     end
     local heroGrid, heroRows = FixedGrid(3, 6, heroPanels)
     refs.heroRows = heroRows
     refs.heroScroll = UI.ScrollView {
-        width = "100%", height = 162, flexShrink = 0, scrollY = true, overflow = "hidden",
+        width = "100%", height = 118, flexShrink = 0, scrollY = true, overflow = "hidden",
         children = { UI.Column { width = "100%", flexShrink = 0, allowOverflow = true, children = { heroGrid } } },
     }
     refs.equipNoHeroBox = FramedBox("ui_cell", SLICE_CELL, 8, {
-        width = "100%", height = 74, flexShrink = 0, justifyContent = "center", alignItems = "center", paddingHorizontal = 12,
+        width = "100%", height = 118, flexShrink = 0, justifyContent = "center", alignItems = "center", paddingHorizontal = 12,
     }, {
         UI.Label { text = "当前战场暂无上阵英雄，先「抓一把」召唤战友再佩戴装备吧！",
             fontSize = 12, fontColor = PAL.textDim, whiteSpace = "normal", textAlign = "center", width = "100%" },
     })
 
-    refs.equipDetailIcon = Views.Icon { kind = "equip_bag", size = 30 }
+    refs.equipDetailIcon = Views.Icon { kind = "equip_bag", fill = true, width = "100%", height = "100%" }
     refs.equipDetailName = UI.Label { text = "", fontSize = 15, fontWeight = "bold", fontColor = PAL.luck }
     refs.equipDetailDesc = UI.Label { text = "", fontSize = 12, fontColor = PAL.text, whiteSpace = "normal", lineHeight = 1.28, width = "100%" }
 
@@ -777,7 +960,11 @@ local function BuildEquipModal()
     refs.equipGoBoxBtn = GameButton { text = "惊喜盲盒·0", variant = "primary", grow = 2, height = 44, fontSize = 14,
         onClick = function() close(); OpenMysteryBox() end }
 
-    local card = ModalCard(628, {
+    local equipDetailBox = DetailBox(106, refs.equipDetailIcon, {
+        UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, overflow = "hidden", children = { refs.equipDetailName } },
+    }, refs.equipDetailDesc)
+
+    local card = ModalCard(590, {
         UI.Row { width = "100%", height = 38, flexShrink = 0, alignItems = "center", gap = 8, children = {
             Views.Icon { kind = "equip_bag", size = 26 },
             UI.Label { text = "装备行囊 · 直接佩戴", fontSize = 19, fontWeight = "bold", fontColor = PAL.luck },
@@ -790,10 +977,7 @@ local function BuildEquipModal()
         refs.equipHeroTitle,
         refs.heroScroll,
         refs.equipNoHeroBox,
-        DetailBox(90, 40, {
-            refs.equipDetailIcon,
-            UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, overflow = "hidden", children = { refs.equipDetailName } },
-        }, refs.equipDetailDesc),
+        equipDetailBox,
         UI.Row { width = "100%", height = 44, flexShrink = 0, gap = 10, children = {
             GameButton { text = "关闭", variant = "secondary", grow = 1, height = 44, fontSize = 14, onClick = close },
             refs.equipGoBoxBtn,
@@ -841,8 +1025,8 @@ end
 
 local function BuildMysteryBoxModal()
     refs.boxSummary = UI.Label { text = "", fontSize = 12, fontColor = PAL.text, width = "100%", textAlign = "center" }
-    refs.boxStageIcon = Views.Icon { kind = "mystery_box", size = 70 }
-    refs.boxStageBadge = Views.Icon { kind = "mystery_box_open", size = 30 }
+    refs.boxStageIcon = Views.Icon { kind = "mystery_box", fill = true, size = 118 }
+    refs.boxStageBadge = Views.Icon { kind = "mystery_box_open", size = 30, position = "absolute", top = 2, right = 6 }
     refs.boxStageTag = UI.Label { text = "", fontSize = 14, fontWeight = "bold", fontColor = PAL.luck, width = "100%", textAlign = "center" }
     refs.boxStageTitle = UI.Label { text = "", fontSize = 15, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center", whiteSpace = "normal" }
     refs.boxStageDesc = UI.Label { text = "", fontSize = 12, fontColor = PAL.textDim, width = "100%", textAlign = "center", whiteSpace = "normal", lineHeight = 1.28 }
@@ -871,7 +1055,7 @@ local function BuildMysteryBoxModal()
     refs.boxGoEquipBtn = GameButton { text = "装备行囊·0", variant = "secondary", grow = 1, height = 44, fontSize = 14,
         onClick = function() close(); OpenEquipModal() end }
 
-    local card = ModalCard(524, {
+    local card = ModalCard(578, {
         UI.Row { width = "100%", height = 38, flexShrink = 0, alignItems = "center", gap = 8, children = {
             Views.Icon { kind = "mystery_box", size = 26 },
             UI.Label { text = "惊喜盲盒 · 随机开宝", fontSize = 19, fontWeight = "bold", fontColor = PAL.luck },
@@ -882,15 +1066,27 @@ local function BuildMysteryBoxModal()
             refs.boxSummary,
         }),
         FramedBox("ui_cell_selected", SLICE_CELL, 12, {
-            width = "100%", height = 236, flexShrink = 0,
-            flexDirection = "column", alignItems = "center", justifyContent = "center", gap = 4, paddingHorizontal = 14, paddingVertical = 10,
+            width = "100%", height = 290, flexShrink = 0,
+            flexDirection = "column", alignItems = "center", justifyContent = "space-between", gap = 6, paddingHorizontal = 10, paddingVertical = 10,
         }, {
-            UI.Row { width = "100%", height = 74, justifyContent = "center", alignItems = "center", gap = 8, children = {
-                refs.boxStageBadge, refs.boxStageIcon,
-            } },
-            refs.boxStageTag,
-            refs.boxStageTitle,
-            refs.boxStageDesc,
+            UI.Panel {
+                width = "100%", height = 122, flexShrink = 0,
+                justifyContent = "center", alignItems = "center", backgroundColor = TRANSPARENT, borderWidth = 0,
+                children = { refs.boxStageIcon, refs.boxStageBadge },
+            },
+            UI.Column {
+                width = "100%", height = 140, flexShrink = 0,
+                backgroundColor = CAPTION_BG, borderRadius = 8, paddingHorizontal = 10, paddingVertical = 8,
+                justifyContent = "flex-start", alignItems = "center", gap = 3, overflow = "hidden",
+                children = {
+                    refs.boxStageTag,
+                    refs.boxStageTitle,
+                    UI.ScrollView {
+                        width = "100%", height = 72, flexShrink = 0, scrollY = true, overflow = "hidden",
+                        children = { refs.boxStageDesc },
+                    },
+                },
+            },
         }),
         UI.Row { width = "100%", height = 46, flexShrink = 0, gap = 8, children = {
             refs.boxOpenBtn,
@@ -924,25 +1120,35 @@ local function BuildCombos()
     local cells = {}
     for i, key in ipairs(Config.COMBO_ORDER) do
         local info = Config.COMBOS[key]
-        local frame = Views.NineSliceFrame { variant = "ui_cell", slice = SLICE_CELL, radius = 10 }
+        local frame = CellFrame(10)
         local panel = UI.Panel {
-            height = 102, flexDirection = "column", alignItems = "center", justifyContent = "center",
-            gap = 1, padding = 6, backgroundColor = TRANSPARENT, borderWidth = 0,
+            height = 104, backgroundColor = TRANSPARENT, borderWidth = 0, overflow = "hidden",
             onClick = function() clickSfx(); SelectCombo(i) end,
             children = {
                 frame,
-                Views.ComboGlyph { combo = key, width = "100%", height = 42 },
-                UI.Label { text = info.name, fontSize = 13, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" },
-                UI.Label { text = info.short, fontSize = 11, fontColor = PAL.luck, width = "100%", textAlign = "center" },
+                Views.ComboGlyph { combo = key, position = "absolute", top = 16, left = 6, right = 6, bottom = 24 },
+                UI.Panel {
+                    position = "absolute", top = 5, right = 5,
+                    backgroundColor = BADGE_BG, borderRadius = 5, borderWidth = 0,
+                    paddingHorizontal = 5, paddingVertical = 2,
+                    justifyContent = "center", alignItems = "center",
+                    children = { UI.Label { text = info.short, fontSize = 10, fontWeight = "bold", fontColor = PAL.luck, textAlign = "center" } },
+                },
+                UI.Panel {
+                    position = "absolute", left = 4, right = 4, bottom = 4, height = 22,
+                    backgroundColor = CAPTION_BG, borderRadius = 5, borderWidth = 0,
+                    paddingHorizontal = 4, justifyContent = "center", alignItems = "center",
+                    children = { UI.Label { text = info.name, fontSize = 11, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" } },
+                },
             },
         }
         refs.comboCells[i] = { panel = panel, frame = frame }
         cells[i] = panel
     end
-    refs.comboDetailGlyph = Views.ComboGlyph { combo = "pair", width = 46, height = 32 }
-    refs.comboDetailName = UI.Label { text = "", fontSize = 16, fontWeight = "bold", fontColor = PAL.luck }
-    refs.comboDetailTag = UI.Label { text = "", fontSize = 13, fontWeight = "bold", fontColor = PAL.good, flexShrink = 0 }
-    refs.comboDetailDesc = UI.Label { text = "", fontSize = 13, fontColor = PAL.text, whiteSpace = "normal", lineHeight = 1.32, width = "100%" }
+    refs.comboDetailGlyph = Views.ComboGlyph { combo = "pair", width = "100%", height = "100%" }
+    refs.comboDetailName = UI.Label { text = "", fontSize = 15, fontWeight = "bold", fontColor = PAL.luck }
+    refs.comboDetailTag = UI.Label { text = "", fontSize = 12, fontWeight = "bold", fontColor = PAL.good, flexShrink = 0 }
+    refs.comboDetailDesc = UI.Label { text = "", fontSize = 12, fontColor = PAL.text, whiteSpace = "normal", lineHeight = 1.32, width = "100%" }
 
     local close = function()
         refs.comboOverlay:Hide()
@@ -950,18 +1156,18 @@ local function BuildCombos()
         Game.dirty = true
     end
     local comboGrid = FixedGrid(3, 8, cells)
-    local card = ModalCard(550, {
+    local comboDetailBox = DetailBox(100, refs.comboDetailGlyph, {
+        UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, overflow = "hidden", children = { refs.comboDetailName } },
+        refs.comboDetailTag,
+    }, refs.comboDetailDesc)
+    local card = ModalCard(564, {
         UI.Row { width = "100%", height = 40, flexShrink = 0, alignItems = "center", children = {
             UI.Label { text = "组合图鉴", fontSize = 20, fontWeight = "bold", fontColor = PAL.luck },
             UI.Spacer(),
             CloseBtn(close),
         } },
         comboGrid,
-        DetailBox(106, 48, {
-            refs.comboDetailGlyph,
-            UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, overflow = "hidden", children = { refs.comboDetailName } },
-            refs.comboDetailTag,
-        }, refs.comboDetailDesc),
+        comboDetailBox,
     })
     refs.comboOverlay = Overlay(card, close)
     return refs.comboOverlay
@@ -1052,15 +1258,30 @@ local function BuildCodex()
     local cCells = {}
     for i, key in ipairs(Config.COIN_ORDER) do
         local def = Config.COINS[key]
-        local frame = Views.NineSliceFrame { variant = "ui_cell", slice = SLICE_CELL, radius = 10 }
-        local icon = Views.Icon { kind = "coin_" .. key, size = 38 }
-        local name = UI.Label { text = def.name, fontSize = 13, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" }
-        local status = UI.Label { text = "", fontSize = 11, fontColor = PAL.good, width = "100%", textAlign = "center" }
+        local frame = CellFrame(10)
+        local icon = Views.Icon { kind = "coin_" .. key, fill = true, position = "absolute", top = 5, left = 5, right = 5, bottom = 22 }
+        local name = UI.Label { text = def.name, fontSize = 11, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" }
+        local status = UI.Label { text = "", fontSize = 10, fontWeight = "bold", fontColor = PAL.good, textAlign = "center" }
         local panel = UI.Panel {
-            height = 102, flexDirection = "column", alignItems = "center", justifyContent = "center",
-            gap = 1, padding = 8, backgroundColor = TRANSPARENT, borderWidth = 0,
+            height = 102, backgroundColor = TRANSPARENT, borderWidth = 0, overflow = "hidden",
             onClick = function() clickSfx(); coinSelIdx = i; refreshCodex() end,
-            children = { frame, icon, name, status },
+            children = {
+                frame,
+                icon,
+                UI.Panel {
+                    position = "absolute", top = 5, right = 5,
+                    backgroundColor = BADGE_BG, borderRadius = 5, borderWidth = 0,
+                    paddingHorizontal = 5, paddingVertical = 2,
+                    justifyContent = "center", alignItems = "center",
+                    children = { status },
+                },
+                UI.Panel {
+                    position = "absolute", left = 4, right = 4, bottom = 4, height = 22,
+                    backgroundColor = CAPTION_BG, borderRadius = 5, borderWidth = 0,
+                    paddingHorizontal = 4, justifyContent = "center", alignItems = "center",
+                    children = { name },
+                },
+            },
         }
         refs.coinCells[i] = { panel = panel, frame = frame, icon = icon, status = status }
         cCells[i] = panel
@@ -1071,22 +1292,37 @@ local function BuildCodex()
     local sCells = {}
     local previewIcons = { "sword", "unit_sword_awaken", "unit_mage_awaken" }
     for i, sk in ipairs(Config.SKINS) do
-        local frame = Views.NineSliceFrame { variant = "ui_cell", slice = SLICE_CELL, radius = 12 }
-        local icon = Views.Icon { kind = previewIcons[i], size = 82 }
-        local name = UI.Label { text = sk.name, fontSize = 14, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" }
-        local status = UI.Label { text = "", fontSize = 12, fontColor = PAL.luck, width = "100%", textAlign = "center" }
+        local frame = CellFrame(12)
+        local icon = Views.Icon { kind = previewIcons[i], fill = true, position = "absolute", top = 12, left = 4, right = 4, bottom = 28 }
+        local name = UI.Label { text = sk.name, fontSize = 12, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" }
+        local status = UI.Label { text = "", fontSize = 10, fontWeight = "bold", fontColor = PAL.luck, textAlign = "center" }
         local panel = UI.Panel {
-            height = 166, flexDirection = "column", alignItems = "center", justifyContent = "center",
-            gap = 3, padding = 6, backgroundColor = TRANSPARENT, borderWidth = 0,
+            height = 174, backgroundColor = TRANSPARENT, borderWidth = 0, overflow = "hidden",
             onClick = function() clickSfx(); skinSelIdx = i; refreshCodex() end,
-            children = { frame, icon, name, status },
+            children = {
+                frame,
+                icon,
+                UI.Panel {
+                    position = "absolute", top = 5, right = 5,
+                    backgroundColor = BADGE_BG, borderRadius = 5, borderWidth = 0,
+                    paddingHorizontal = 5, paddingVertical = 2,
+                    justifyContent = "center", alignItems = "center",
+                    children = { status },
+                },
+                UI.Panel {
+                    position = "absolute", left = 4, right = 4, bottom = 5, height = 24,
+                    backgroundColor = CAPTION_BG, borderRadius = 5, borderWidth = 0,
+                    paddingHorizontal = 4, justifyContent = "center", alignItems = "center",
+                    children = { name },
+                },
+            },
         }
         refs.skinCells[i] = { panel = panel, frame = frame, status = status }
         sCells[i] = panel
     end
     local skinsGrid = FixedGrid(3, 8, sCells)
     refs.codexSkinsGrid = UI.Panel {
-        width = "100%", height = 326, justifyContent = "center", alignItems = "center",
+        width = "100%", height = 322, justifyContent = "center", alignItems = "center",
         children = { skinsGrid },
     }
     refs.codexSkinsGrid:Hide()
@@ -1097,10 +1333,10 @@ local function BuildCodex()
     refs.codexTabSkins = GameButton { text = "棋子外观", variant = "secondary", width = "48.8%", minHeight = 40, height = 42, fontSize = 15,
         onClick = function() codexTab = "skins"; refreshCodex() end }
 
-    refs.codexDetailIcon = Views.Icon { kind = "coin_copper", size = 32 }
-    refs.codexDetailName = UI.Label { text = "", fontSize = 16, fontWeight = "bold", fontColor = PAL.luck }
-    refs.codexDetailTag = UI.Label { text = "", fontSize = 13, fontWeight = "bold", fontColor = PAL.good, flexShrink = 0 }
-    refs.codexDetailDesc = UI.Label { text = "", fontSize = 13, fontColor = PAL.text, whiteSpace = "normal", lineHeight = 1.32, width = "100%" }
+    refs.codexDetailIcon = Views.Icon { kind = "coin_copper", fill = true, width = "100%", height = "100%" }
+    refs.codexDetailName = UI.Label { text = "", fontSize = 15, fontWeight = "bold", fontColor = PAL.luck }
+    refs.codexDetailTag = UI.Label { text = "", fontSize = 12, fontWeight = "bold", fontColor = PAL.good, flexShrink = 0 }
+    refs.codexDetailDesc = UI.Label { text = "", fontSize = 12, fontColor = PAL.text, whiteSpace = "normal", lineHeight = 1.32, width = "100%" }
 
     refs.codexActionBtn = GameButton { text = "解锁", variant = "primary", grow = 2, height = 46, fontSize = 15,
         onClick = function()
@@ -1115,7 +1351,11 @@ local function BuildCodex()
         end }
 
     local close = function() refs.codexOverlay:Hide() end
-    local card = ModalCard(662, {
+    local codexDetailBox = DetailBox(100, refs.codexDetailIcon, {
+        UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, overflow = "hidden", children = { refs.codexDetailName } },
+        refs.codexDetailTag,
+    }, refs.codexDetailDesc)
+    local card = ModalCard(644, {
         UI.Row { width = "100%", height = 40, flexShrink = 0, alignItems = "center", children = {
             UI.Label { text = "藏宝阁", fontSize = 20, fontWeight = "bold", fontColor = PAL.luck },
             UI.Spacer(),
@@ -1125,12 +1365,8 @@ local function BuildCodex()
             CloseBtn(close),
         } },
         UI.Row { width = "100%", height = 44, flexShrink = 0, justifyContent = "space-between", alignItems = "center", children = { refs.codexTabCoins, refs.codexTabSkins } },
-        UI.Panel { width = "100%", height = 326, flexShrink = 0, children = { refs.codexCoinsGrid, refs.codexSkinsGrid } },
-        DetailBox(106, 48, {
-            refs.codexDetailIcon,
-            UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, overflow = "hidden", children = { refs.codexDetailName } },
-            refs.codexDetailTag,
-        }, refs.codexDetailDesc),
+        UI.Panel { width = "100%", height = 322, flexShrink = 0, children = { refs.codexCoinsGrid, refs.codexSkinsGrid } },
+        codexDetailBox,
         UI.Row { width = "100%", height = 46, flexShrink = 0, gap = 10, children = {
             GameButton { text = "返回", variant = "secondary", grow = 1, height = 46, fontSize = 15, onClick = close },
             refs.codexActionBtn,
@@ -1222,43 +1458,47 @@ local function OpenUpdateNotes()
 end
 
 ---------------------------------------------------------------------------
--- 6. 总设置弹窗（音乐音效 + 双端存档 + 兑换码 + 更新公告 + 返回标题）
+-- 6. 总设置弹窗（木雕羊皮纸弹窗 + 手绘黄铜绿宝石开关 + 双端存档 + 礼包兑换）
 ---------------------------------------------------------------------------
 local function BuildSettings()
-    refs.toggleMusic = UI.Toggle {
-        label = "背景音乐", value = Save.prefs.music, labelTextColor = PAL.text, labelFontSize = 15,
+    refs.toggleMusic = Views.FantasyToggle {
+        value = Save.prefs.music,
         onChange = function(_, val)
+            clickSfx()
             Save.prefs.music = val
             Save.SavePrefs()
             Audio.ApplySettings(Save.prefs)
             syncSettingsViews()
         end,
     }
-    refs.toggleSfx = UI.Toggle {
-        label = "游戏音效", value = Save.prefs.sfx, labelTextColor = PAL.text, labelFontSize = 15,
+    refs.toggleSfx = Views.FantasyToggle {
+        value = Save.prefs.sfx,
         onChange = function(_, val)
+            clickSfx()
             Save.prefs.sfx = val
             Save.SavePrefs()
             Audio.ApplySettings(Save.prefs)
             syncSettingsViews()
         end,
     }
-    refs.toggleVib = UI.Toggle {
-        label = "触感反馈", value = Save.prefs.vibrate, labelTextColor = PAL.text, labelFontSize = 15,
+    refs.toggleVib = Views.FantasyToggle {
+        value = Save.prefs.vibrate,
         onChange = function(_, val)
+            clickSfx()
             Save.prefs.vibrate = val
             Save.SavePrefs()
             syncSettingsViews()
         end,
     }
 
-    refs.saveLocalStatus = UI.Label { text = "尚未保存", fontSize = 13, fontColor = PAL.good }
-    refs.saveCloudStatus = UI.Label { text = "尚未保存", fontSize = 13, fontColor = PAL.good }
-    refs.saveNowBtn = GameButton { text = "保存游戏", variant = "primary", width = "48.8%", minHeight = 38, height = 38, fontSize = 14,
+    refs.saveLocalStatus = UI.Label { text = "尚未保存", fontSize = 11, fontWeight = "bold", fontColor = PARCH_GOOD }
+    refs.saveCloudStatus = UI.Label { text = "尚未保存", fontSize = 11, fontWeight = "bold", fontColor = PARCH_GOOD }
+    refs.saveNowBtn = GameButton { text = "保存游戏", variant = "secondary",
+        width = "100%", height = 30, minHeight = 30, fontSize = 12, padH = 8,
         onClick = function(w)
             w:SetDisabled(true)
             refs.saveCloudStatus:SetText("正在保存…")
-            refs.saveCloudStatus:SetFontColor(PAL.luck)
+            refs.saveCloudStatus:SetFontColor(PARCH_WARN)
             triggerSave(true, function(okL, okC)
                 w:SetDisabled(false)
                 if okL then
@@ -1268,7 +1508,8 @@ local function BuildSettings()
                 end
             end)
         end }
-    refs.loadCloudBtn = GameButton { text = "读取云档", variant = "secondary", width = "48.8%", minHeight = 38, height = 38, fontSize = 14,
+    refs.loadCloudBtn = GameButton { text = "读取云档", variant = "secondary",
+        width = "100%", height = 30, minHeight = 30, fontSize = 12, padH = 8,
         onClick = function(w)
             w:SetDisabled(true)
             Save.FetchCloud(function(ok, env)
@@ -1298,25 +1539,25 @@ local function BuildSettings()
         end }
 
     refs.redeemInput = UI.TextField {
-        placeholder = "输入兑换码",
-        placeholderColor = PAL.textDim,
-        textColor = PAL.text,
-        fontSize = 14,
-        height = 38,
-        width = "73%",
+        placeholder = "DICE2026 / LUCKY666",
+        placeholderColor = PARCH_DIM,
+        textColor = PARCH_INK,
+        fontSize = 12,
+        height = 30,
+        width = "100%",
         flexShrink = 0,
-        backgroundColor = { 28, 20, 32, 255 },
-        borderColor = PAL.brass,
+        backgroundColor = { 252, 245, 226, 255 },
+        borderColor = { 192, 146, 86, 255 },
         borderWidth = 1,
-        borderRadius = 8,
+        borderRadius = 7,
     }
-    refs.redeemFeedback = UI.Label { text = "示例：DICE2026 / LUCKY666", fontSize = 12, fontColor = PAL.textDim, whiteSpace = "normal", width = "100%" }
-    local redeemBtn = GameButton { text = "兑换", variant = "green", minHeight = 38, height = 38, width = "24%", padH = 10, fontSize = 14,
+    refs.redeemFeedback = UI.Label { text = "填写口令领幸运礼物", fontSize = 10, fontColor = PARCH_DIM, whiteSpace = "normal", width = "100%" }
+    local redeemBtn = GameButton { text = "兑换", variant = "green", width = 72, minHeight = 36, height = 36, padH = 8, fontSize = 13,
         onClick = function()
             local code = refs.redeemInput.GetText and refs.redeemInput:GetText() or (refs.redeemInput.props.text or "")
             local ok, msg = RedeemCodes.Redeem(Game.meta, code)
             refs.redeemFeedback:SetText(msg)
-            refs.redeemFeedback:SetFontColor(ok and PAL.good or PAL.bad)
+            refs.redeemFeedback:SetFontColor(ok and PARCH_GOOD or PARCH_BAD)
             if ok then
                 if refs.redeemInput.SetText then refs.redeemInput:SetText("") end
                 Audio.Play("coin")
@@ -1324,17 +1565,18 @@ local function BuildSettings()
             end
         end }
 
-    local notesDot = Views.RedDot { position = "absolute", top = -4, right = -4, size = 14 }
+    local notesDot = Views.RedDot { position = "absolute", top = 1, right = 5, size = 12 }
     refs.unreadDots = refs.unreadDots or {}
     refs.unreadDots[#refs.unreadDots + 1] = notesDot
-    local notesBtn = GameButton {
-        text = "更新公告", variant = "secondary", width = "48.8%", minHeight = 42, height = 44, fontSize = 14, overflow = "visible",
+    local notesBtn = IconActionBtn {
+        icon = "notice_scroll", iconSize = 17, text = "更新公告", variant = "secondary",
+        width = "48.8%", height = 40, fontSize = 13, padH = 8, overflow = "visible", extra = notesDot,
         onClick = OpenUpdateNotes,
-        children = { notesDot },
     }
     refs.notesBtn = notesBtn
-    refs.backTitleBtn = GameButton {
-        text = "保存回标题", variant = "secondary", width = "48.8%", minHeight = 42, height = 44, fontSize = 14,
+    refs.backTitleBtn = IconActionBtn {
+        icon = "home_house", iconSize = 17, text = "保存回标题", variant = "secondary",
+        width = "48.8%", height = 40, fontSize = 13, padH = 8,
         onClick = function()
             triggerSave(true)
             refs.settingsOverlay:Hide()
@@ -1351,56 +1593,107 @@ local function BuildSettings()
         end
     end
 
-    local sections = UI.Column { width = "100%", flexShrink = 0, allowOverflow = true, gap = 6, children = {
-        FramedBox("ui_cell", SLICE_CELL, 10, { width = "100%", flexDirection = "column", gap = 4, padding = 8 }, {
-            UI.Label { text = "新手与图文指南", fontSize = 14, fontWeight = "bold", fontColor = PAL.luck },
-            UI.Row { width = "100%", height = 38, flexShrink = 0, justifyContent = "space-between", children = {
-                GameButton { text = "图文教程", variant = "primary", width = "48.8%", minHeight = 38, height = 38, fontSize = 14,
-                    onClick = function() if refs.openGuide then refs.openGuide("rules") end end },
-                GameButton { text = "重温教学关", variant = "secondary", width = "48.8%", minHeight = 38, height = 38, fontSize = 14,
-                    onClick = function()
-                        refs.settingsOverlay:Hide()
-                        Game.StartTutorial()
-                    end },
-            } },
-        }),
-        FramedBox("ui_cell", SLICE_CELL, 10, { width = "100%", flexDirection = "column", gap = 2, padding = 8 }, {
-            UI.Label { text = "声音与偏好", fontSize = 14, fontWeight = "bold", fontColor = PAL.luck },
-            refs.toggleMusic, refs.toggleSfx, refs.toggleVib,
-        }),
-        FramedBox("ui_cell", SLICE_CELL, 10, { width = "100%", flexDirection = "column", gap = 3, padding = 8 }, {
-            UI.Row { width = "100%", alignItems = "center", children = {
-                UI.Label { text = "双端存档", fontSize = 14, fontWeight = "bold", fontColor = PAL.luck },
+    local function ParchStrip(iconKind, titleText, onTap)
+        return FramedBox("ui_parch_row", SLICE_PARCH, 8, {
+            width = "100%", height = 38, flexShrink = 0,
+            flexDirection = "row", alignItems = "center", paddingHorizontal = 10, gap = 8,
+            onClick = function() clickSfx(); onTap() end,
+        }, {
+            Views.Icon { kind = iconKind, size = 24 },
+            UI.Label { text = titleText, fontSize = 14, fontWeight = "bold", fontColor = PARCH_INK },
+            UI.Spacer(),
+            UI.Label { text = "›", fontSize = 18, fontWeight = "bold", fontColor = PARCH_DIM },
+        })
+    end
+
+    local function ToggleRow(iconKind, labelText, toggleWidget)
+        return UI.Row {
+            width = "100%", height = 30, flexShrink = 0, alignItems = "center", paddingHorizontal = 4, gap = 8,
+            children = {
+                Views.Icon { kind = iconKind, size = 24 },
+                UI.Label { text = labelText, fontSize = 14, fontWeight = "bold", fontColor = PARCH_INK },
                 UI.Spacer(),
-                UI.Label { text = "本地30s · 云120s", fontSize = 12, fontColor = PAL.textDim },
+                toggleWidget,
+            },
+        }
+    end
+
+    local function ParchDivider()
+        return UI.Panel { width = "96%", height = 1, alignSelf = "center", flexShrink = 0, backgroundColor = { 196, 152, 92, 165 }, borderWidth = 0 }
+    end
+
+    local sections = UI.Column { width = "100%", flexShrink = 0, allowOverflow = true, gap = 6, children = {
+        ParchStrip("guide_book", "图文教程", function() if refs.openGuide then refs.openGuide("rules") end end),
+        ParchStrip("tutorial_clap", "重温教学关", function() refs.settingsOverlay:Hide(); Game.StartTutorial() end),
+        ParchDivider(),
+        ToggleRow("music_note", "背景音乐", refs.toggleMusic),
+        ToggleRow("sfx_horn", "游戏音效", refs.toggleSfx),
+        ToggleRow("haptic_tap", "触感反馈", refs.toggleVib),
+        ParchDivider(),
+        UI.Row {
+            width = "100%", flexShrink = 0, alignItems = "center", paddingHorizontal = 4, gap = 8,
+            children = {
+                Views.Icon { kind = "cloud_sync", size = 34 },
+                UI.Column {
+                    flexGrow = 1, flexBasis = 0, flexShrink = 1, gap = 1,
+                    children = {
+                        UI.Label { text = "本地30s · 云120s", fontSize = 12, fontWeight = "bold", fontColor = PARCH_INK },
+                        UI.Row { width = "100%", alignItems = "center", gap = 4, children = {
+                            UI.Label { text = "本地:", fontSize = 11, fontColor = PARCH_DIM }, refs.saveLocalStatus,
+                        } },
+                        UI.Row { width = "100%", alignItems = "center", gap = 4, children = {
+                            UI.Label { text = "云端:", fontSize = 11, fontColor = PARCH_DIM }, refs.saveCloudStatus,
+                        } },
+                    },
+                },
+                UI.Column { width = 98, flexShrink = 0, gap = 4, children = { refs.loadCloudBtn, refs.saveNowBtn } },
+            },
+        },
+        FramedBox("ui_parch_row", SLICE_PARCH, 8, {
+            width = "100%", flexShrink = 0, flexDirection = "row", alignItems = "center", paddingHorizontal = 8, paddingVertical = 6, gap = 6,
+        }, {
+            Views.Icon { kind = "gift_box", size = 34 },
+            UI.Column { flexGrow = 1, flexBasis = 0, flexShrink = 1, gap = 2, children = {
+                UI.Label { text = "输入兑换码", fontSize = 12, fontWeight = "bold", fontColor = PARCH_INK },
+                refs.redeemInput,
+                refs.redeemFeedback,
             } },
-            UI.Row { width = "100%", alignItems = "center", children = {
-                UI.Label { text = "本地存档", fontSize = 13, fontColor = PAL.text }, UI.Spacer(), refs.saveLocalStatus,
-            } },
-            UI.Row { width = "100%", alignItems = "center", children = {
-                UI.Label { text = "云端存档", fontSize = 13, fontColor = PAL.text }, UI.Spacer(), refs.saveCloudStatus,
-            } },
-            UI.Row { width = "100%", height = 38, flexShrink = 0, justifyContent = "space-between", children = { refs.loadCloudBtn, refs.saveNowBtn } },
+            redeemBtn,
         }),
-        FramedBox("ui_cell", SLICE_CELL, 10, { width = "100%", flexDirection = "column", gap = 3, padding = 8 }, {
-            UI.Label { text = "礼包兑换", fontSize = 14, fontWeight = "bold", fontColor = PAL.luck },
-            UI.Row { width = "100%", height = 38, flexShrink = 0, justifyContent = "space-between", alignItems = "center", children = { refs.redeemInput, redeemBtn } },
-            refs.redeemFeedback,
-        }),
+        UI.Row { width = "100%", height = 40, flexShrink = 0, justifyContent = "space-between", overflow = "visible", children = { notesBtn, refs.backTitleBtn } },
     } }
 
-    local card = ModalCard(670, {
-        UI.Row { width = "100%", height = 40, flexShrink = 0, alignItems = "center", children = {
-            UI.Label { text = "系统设置", fontSize = 20, fontWeight = "bold", fontColor = PAL.luck },
-            UI.Spacer(),
-            CloseBtn(close),
-        } },
-        UI.ScrollView {
-            width = "100%", height = 504, flexShrink = 0, scrollY = true, overflow = "hidden",
-            children = { sections },
+    local closeBtn = CloseBtn(close)
+    closeBtn:SetStyle({ position = "absolute", top = 16, right = 10 })
+
+    local card = UI.Panel {
+        width = "92%", maxWidth = 368, height = 556,
+        borderWidth = 0, backgroundColor = TRANSPARENT,
+        position = "relative", overflow = "visible",
+        onClick = function() end,
+        children = {
+            Views.ImageBackdrop { key = "ui_panel_parchment", fit = "fill", radius = 14, fallbackColor = { 244, 224, 182, 255 } },
+            UI.Panel {
+                position = "absolute", top = 30, left = 0, width = "100%", height = 42,
+                borderWidth = 0, backgroundColor = TRANSPARENT,
+                justifyContent = "center", alignItems = "center",
+                children = {
+                    UI.Label {
+                        text = "系统设置", fontSize = 19, fontWeight = "bold",
+                        fontColor = { 255, 226, 120, 255 }, textStroke = { width = 2.5, color = "#2C1206" },
+                    },
+                },
+            },
+            closeBtn,
+            UI.Panel {
+                position = "absolute", top = 84, bottom = 26, left = 30, right = 30,
+                borderWidth = 0, backgroundColor = TRANSPARENT, overflow = "hidden",
+                children = {
+                    UI.ScrollView { width = "100%", height = "100%", scrollY = true, overflow = "hidden", children = { sections } },
+                },
+            },
         },
-        UI.Row { width = "100%", height = 44, flexShrink = 0, justifyContent = "space-between", overflow = "visible", children = { notesBtn, refs.backTitleBtn } },
-    })
+    }
     refs.settingsOverlay = Overlay(card, close)
     return refs.settingsOverlay
 end
@@ -1629,7 +1922,11 @@ local function BuildGuideModal()
         coinCards[i] = FramedBox("ui_cell", SLICE_CELL, 10, {
             width = "100%", flexDirection = "row", alignItems = "center", gap = 10, padding = 8,
         }, {
-            Views.Icon { kind = "coin_" .. key, size = 46, flexShrink = 0 },
+            FramedBox("ui_cell_selected", SLICE_CELL, 8, {
+                width = 66, height = 66, flexShrink = 0, justifyContent = "center", alignItems = "center", padding = 4,
+            }, {
+                Views.Icon { kind = "coin_" .. key, fill = true, width = "100%", height = "100%" },
+            }),
             UI.Column { flexGrow = 1, flexBasis = 0, minWidth = 0, gap = 3, paddingVertical = 2, children = {
                 UI.Row { width = "100%", height = 30, flexShrink = 0, alignItems = "center", justifyContent = "space-between", children = {
                     UI.Label { text = def.name, fontSize = 14, fontWeight = "bold", fontColor = PAL.luck },
@@ -1747,17 +2044,17 @@ local function BuildOver()
 end
 
 ---------------------------------------------------------------------------
--- 9. 标题页 & 主游戏页
+-- 9. 标题页 & 主游戏页（严格复刻概念图构图：阳光庭院 + 浮雕金字 + 红金主战钮）
 ---------------------------------------------------------------------------
 local function BuildTitlePage()
-    refs.titleMusicBtn = GameButton { text = "音乐:开", variant = "secondary", minHeight = 38, padH = 18, fontSize = 13,
+    refs.titleMusicBtn = RoundIconBtn { icon = "music_note", size = 38, iconSize = 22,
         onClick = function()
             Save.prefs.music = not Save.prefs.music
             Save.SavePrefs()
             Audio.ApplySettings(Save.prefs)
             syncSettingsViews()
         end }
-    refs.titleSfxBtn = GameButton { text = "音效:开", variant = "secondary", minHeight = 38, padH = 18, fontSize = 13,
+    refs.titleSfxBtn = RoundIconBtn { icon = "sfx_horn", size = 38, iconSize = 22,
         onClick = function()
             Save.prefs.sfx = not Save.prefs.sfx
             Save.SavePrefs()
@@ -1765,37 +2062,34 @@ local function BuildTitlePage()
             syncSettingsViews()
         end }
 
-    local dot = Views.RedDot { position = "absolute", top = -4, right = -4, size = 14 }
+    local dot = Views.RedDot { position = "absolute", top = -2, right = -2, size = 12 }
     refs.unreadDots = refs.unreadDots or {}
     refs.unreadDots[#refs.unreadDots + 1] = dot
-    local setBtn = GameButton {
-        text = "设置", variant = "secondary", minHeight = 38, padH = 20, fontSize = 13, overflow = "visible",
+    local setBtn = RoundIconBtn {
+        icon = "gear", size = 38, iconSize = 22, overflow = "visible", extra = dot,
         onClick = OpenSettings,
-        children = { dot },
     }
 
     local titleBanner = UI.Panel {
-        width = "92%", maxWidth = 390, height = 104, alignSelf = "center",
-        justifyContent = "center", alignItems = "center",
-        paddingTop = 10,
+        width = "94%", maxWidth = 360, height = 126, alignSelf = "center",
+        borderWidth = 0, backgroundColor = TRANSPARENT,
         children = {
-            Views.ImageBackdrop { key = "ui_ribbon", fit = "fill", radius = 14, fallbackColor = { 188, 128, 34, 235 } },
-            UI.Label { text = "骰子骑士", fontSize = 30, fontWeight = "bold", fontColor = { 255, 232, 140, 255 },
-                textStroke = { width = 3, color = "#241218" }, textAlign = "center" },
+            Views.ImageBackdrop { key = "title_logo", fit = "fill", fallbackColor = { 188, 128, 34, 235 } },
         },
     }
 
-    local taglinePill = FramedBox("ui_pill", SLICE_PILL, 10, {
-        height = 30, paddingHorizontal = 20, alignSelf = "center",
-        justifyContent = "center", alignItems = "center",
+    refs.titleStatLabel = UI.Label { text = "最高第 1 波 · 幸运徽章 0", fontSize = 13, fontWeight = "bold", fontColor = { 255, 232, 148, 255 }, textAlign = "center" }
+    local recordPill = FramedBox("ui_pill", SLICE_PILL, 12, {
+        height = 30, paddingHorizontal = 22, alignSelf = "center",
+        flexDirection = "row", justifyContent = "center", alignItems = "center", gap = 6,
     }, {
-        UI.Label { text = "抓一把往桌上丢 · 牌定谁 骰定多 币定花样", fontSize = 12, fontColor = PAL.text,
-            textAlign = "center", textStroke = { width = 1.5, color = "#1A1024" } },
+        Views.Icon { kind = "star", size = 15 },
+        refs.titleStatLabel,
     })
 
-    refs.titleStatLabel = UI.Label { text = "最高第 1 波 · 徽章 0", fontSize = 13, fontWeight = "bold", fontColor = PAL.luck, width = "100%", textAlign = "center" }
-    refs.titleStartBtn = GameButton {
-        text = "开始冒险", variant = "primary", width = "100%", minHeight = 50, fontSize = 19,
+    refs.titleStartBtn = IconActionBtn {
+        text = "开始冒险", variant = "hero_cta", fullImage = true,
+        width = "84%", height = 56, minHeight = 56, fontSize = 19, alignSelf = "center",
         onClick = function()
             if Save.overwriteBlocked then
                 refs.cloudFailOverlay:Show()
@@ -1804,8 +2098,9 @@ local function BuildTitlePage()
             Game.ContinueOrStartRun()
         end,
     }
-    refs.titleNewRunBtn = GameButton {
-        text = "新开一局", variant = "secondary", width = "31.8%", minHeight = 42, height = 44, fontSize = 14,
+    refs.titleNewRunBtn = IconActionBtn {
+        icon = "title_swords", iconSize = 16, text = "新开一局", variant = "secondary",
+        width = "31.8%", height = 42, fontSize = 13, padH = 6, gap = 4,
         onClick = function()
             if Save.overwriteBlocked then
                 refs.cloudFailOverlay:Show()
@@ -1814,46 +2109,48 @@ local function BuildTitlePage()
             Game.StartNewRun()
         end,
     }
-    refs.titleCodexBtn = GameButton { text = "藏宝阁", variant = "secondary", width = "31.8%", minHeight = 42, height = 44, fontSize = 14, onClick = OpenCodex }
-    refs.titleComboBtn = GameButton { text = "组合表", variant = "secondary", width = "31.8%", minHeight = 42, height = 44, fontSize = 14, onClick = OpenCombos }
+    refs.titleCodexBtn = IconActionBtn {
+        icon = "mystery_box", iconSize = 16, text = "藏宝阁", variant = "secondary",
+        width = "31.8%", height = 42, fontSize = 13, padH = 6, gap = 4, onClick = OpenCodex,
+    }
+    refs.titleComboBtn = IconActionBtn {
+        icon = "title_cards", iconSize = 16, text = "组合表", variant = "secondary",
+        width = "31.8%", height = 42, fontSize = 13, padH = 6, gap = 4, onClick = OpenCombos,
+    }
 
-    local bottomPanel = FramedBox("ui_panel", SLICE_PANEL, 16, {
-        width = "92%", alignSelf = "center", flexDirection = "column", gap = 10, paddingHorizontal = 16, paddingVertical = 14,
-    }, {
-        FramedBox("ui_pill", SLICE_PILL, 10, { width = "100%", height = 34, paddingHorizontal = 18, justifyContent = "center", alignItems = "center" }, {
-            refs.titleStatLabel,
-        }),
-        refs.titleStartBtn,
-        UI.Row { width = "100%", height = 44, flexShrink = 0, justifyContent = "space-between", children = {
-            refs.titleNewRunBtn,
-            refs.titleCodexBtn,
-            refs.titleComboBtn,
-        } },
-    })
+    local bottomCta = UI.Column {
+        width = "100%", flexShrink = 0, alignItems = "center", gap = 8,
+        children = {
+            refs.titleStartBtn,
+            UI.Row { width = "100%", height = 44, flexShrink = 0, justifyContent = "space-between", children = {
+                refs.titleNewRunBtn,
+                refs.titleCodexBtn,
+                refs.titleComboBtn,
+            } },
+        },
+    }
 
     refs.titlePage = UI.Panel {
         position = "absolute", top = 0, left = 0, width = "100%", height = "100%",
-        flexDirection = "column", paddingTop = 10, paddingBottom = 18, paddingHorizontal = 12,
+        flexDirection = "column", paddingTop = 8, paddingBottom = 14, paddingHorizontal = 10,
         backgroundColor = PAL.bgDeep,
         children = {
             Views.ImageBackdrop { key = "title_bg", fit = "cover", fallbackColor = PAL.bgDeep },
-            UI.Row { width = "100%", height = 46, flexShrink = 0, alignItems = "center", paddingRight = 92, gap = 6, overflow = "visible",
-                children = { refs.titleMusicBtn, refs.titleSfxBtn, UI.Spacer(), setBtn } },
-            UI.Panel { height = 6, flexShrink = 0 },
+            UI.Row { width = "100%", height = 42, flexShrink = 0, alignItems = "center", paddingRight = 84, gap = 6, overflow = "visible",
+                children = { UI.Spacer(), refs.titleMusicBtn, refs.titleSfxBtn, setBtn } },
             titleBanner,
-            UI.Panel { height = 4, flexShrink = 0 },
-            taglinePill,
+            recordPill,
             UI.Spacer(),
-            bottomPanel,
+            bottomCta,
         },
     }
     return refs.titlePage
 end
 
 local function BuildGamePage()
-    refs.wave = NumLabel(16)
-    refs.wall = NumLabel(16)
-    refs.gold = NumLabel(16, PAL.luck)
+    refs.wave = NumLabel(15)
+    refs.wall = NumLabel(15)
+    refs.gold = NumLabel(15, PAL.luck)
 
     local hudDot = Views.RedDot { position = "absolute", top = -3, right = -3, size = 12 }
     refs.unreadDots = refs.unreadDots or {}
@@ -1862,25 +2159,28 @@ local function BuildGamePage()
         width = 32, height = 32, flexShrink = 0, justifyContent = "center", alignItems = "center",
         overflow = "visible",
         onClick = function() clickSfx(); OpenSettings() end,
-        children = { Views.Icon { kind = "gear", size = 26 }, hudDot },
+        children = { Views.Icon { kind = "gear", size = 24 }, hudDot },
     }
 
     refs.hudBoxLabel = NumLabel(13, PAL.luck)
     refs.hudBoxDot = Views.RedDot { position = "absolute", top = -3, right = -3, size = 10 }
     refs.hudBoxDot:Hide()
     refs.hudBoxBtn = UI.Panel {
-        height = 26, paddingHorizontal = 5, borderRadius = 9, flexShrink = 0,
+        height = 26, paddingHorizontal = 6, borderRadius = 9, flexShrink = 0,
         flexDirection = "row", alignItems = "center", gap = 3, overflow = "visible",
-        backgroundColor = { 66, 44, 86, 240 }, borderWidth = 1, borderColor = { 216, 174, 84, 240 },
+        backgroundColor = { 78, 46, 24, 235 }, borderWidth = 1, borderColor = { 224, 178, 86, 245 },
         onClick = function() clickSfx(); OpenMysteryBox() end,
         children = { Views.Icon { kind = "mystery_box", size = 16 }, refs.hudBoxLabel, refs.hudBoxDot },
     }
 
     local hud = UI.Row {
         width = "100%", height = 44, flexShrink = 0, alignItems = "center",
-        paddingLeft = 6, paddingRight = 80, gap = 3, overflow = "visible",
-        backgroundColor = { 34, 24, 44, 255 },
-        children = { Stat("flag", refs.wave), Stat("heart", refs.wall), Stat("coin", refs.gold), refs.hudBoxBtn, UI.Spacer(), hudSetBtn },
+        paddingLeft = 24, paddingRight = 84, gap = 4, overflow = "visible",
+        backgroundColor = TRANSPARENT,
+        children = {
+            Views.NineSliceFrame { variant = "ui_hud_bar", slice = SLICE_HUD, dstSlice = SLICE_HUD_DST, radius = 8 },
+            Stat("flag", refs.wave), Stat("heart", refs.wall), Stat("coin", refs.gold), refs.hudBoxBtn, UI.Spacer(), hudSetBtn,
+        },
     }
 
     refs.battle = Views.BattleView { width = "100%", flexGrow = 1, flexBasis = 0 }

@@ -307,7 +307,8 @@ function Icon:Render(nvg)
     if p.medal then
         Art.Medal(nvg, cx, cy, r * 0.92, p.kind, p.selected, Game.clock or 0)
     else
-        Art.DrawIcon(nvg, p.kind, cx, cy, r * 0.92, a)
+        local scale = p.fill and 0.98 or 0.94
+        Art.DrawIcon(nvg, p.kind, cx, cy, r * scale, a)
     end
 end
 
@@ -375,19 +376,74 @@ function NineSliceFrame:Render(nvg)
     local p = self.props
     local key = p.variant or "ui_panel"
     local slice = p.slice or { 22, 22, 22, 22 }
-    if Assets.DrawNineSlice(nvg, key, l.x, l.y, l.w, l.h, slice, slice, p.alpha or 1) then
+    local dstSlice = p.dstSlice or slice
+    if Assets.DrawNineSlice(nvg, key, l.x, l.y, l.w, l.h, slice, dstSlice, p.alpha or 1) then
         return
     end
     -- 程序化四层立体描边兜底
     local rad = p.radius or 12
-    local bg = (key == "ui_cell_selected") and { 52, 34, 40, 255 }
-        or (key == "ui_cell") and { 38, 26, 32, 255 }
-        or (key == "ui_pill") and { 36, 24, 44, 235 }
-        or { 58, 40, 34, 255 }
-    local rim = (key == "ui_cell_selected") and Config.PAL.luck or Config.PAL.brass
+    local bg = (key == "ui_cell_selected") and { 76, 48, 22, 255 }
+        or (key == "ui_cell") and { 52, 32, 20, 255 }
+        or (key == "ui_parch_row") and { 244, 224, 182, 255 }
+        or (key == "ui_pill") and { 58, 34, 22, 240 }
+        or (key == "ui_hud_bar") and { 52, 32, 20, 255 }
+        or { 58, 36, 24, 255 }
+    local rim = (key == "ui_cell_selected") and Config.PAL.luck or (key == "ui_parch_row" and { 196, 152, 90, 255 } or Config.PAL.brass)
     nvgBeginPath(nvg); nvgRoundedRect(nvg, l.x, l.y, l.w, l.h, rad)
     nvgFillColor(nvg, Art.col(bg, p.alpha or 1)); nvgFill(nvg)
     nvgStrokeColor(nvg, Art.col(rim, p.alpha or 1)); nvgStrokeWidth(nvg, key == "ui_cell_selected" and 2.5 or 1.5); nvgStroke(nvg)
+end
+
+---------------------------------------------------------------------------
+-- FantasyToggle（手绘黄铜绿宝石开关，替代系统默认蓝白控件）
+---------------------------------------------------------------------------
+local FantasyToggle = UI.Widget:Extend("FantasyToggle")
+Views.FantasyToggle = FantasyToggle
+
+function FantasyToggle:Init(props)
+    props = props or {}
+    props.width = props.width or 56
+    props.height = props.height or 26
+    props.flexShrink = 0
+    props.pointerEvents = "auto"
+    local origClick = props.onClick
+    props.onClick = function(w, e)
+        self.props.value = not self.props.value
+        if self.props.onChange then self.props.onChange(self, self.props.value) end
+        if origClick then origClick(w, e) end
+    end
+    UI.Widget.Init(self, props)
+end
+
+function FantasyToggle:SetValue(v)
+    self.props.value = v and true or false
+end
+
+function FantasyToggle:GetValue()
+    return self.props.value and true or false
+end
+
+function FantasyToggle:Render(nvg)
+    local l = self:GetAbsoluteLayout()
+    if l.w <= 2 or l.h <= 2 then return end
+    local on = self.props.value and true or false
+    local key = on and "ui_toggle_on" or "ui_toggle_off"
+    local iw, ih = Assets.GetSize(nvg, key)
+    local w, h = l.w, l.h
+    if iw > 0 and ih > 0 then
+        local ratio = iw / ih
+        if w / h > ratio then w = h * ratio else h = w / ratio end
+    end
+    local x, y = l.x + (l.w - w) * 0.5, l.y + (l.h - h) * 0.5
+    if Assets.Draw(nvg, key, x, y, w, h, 1) then return end
+    local r = h * 0.5
+    nvgBeginPath(nvg); nvgRoundedRect(nvg, x, y, w, h, r)
+    nvgFillColor(nvg, on and nvgRGBA(52, 168, 78, 255) or nvgRGBA(72, 46, 32, 255)); nvgFill(nvg)
+    nvgStrokeColor(nvg, Art.col(Config.PAL.brass)); nvgStrokeWidth(nvg, 1.5); nvgStroke(nvg)
+    local kx = on and (x + w - r) or (x + r)
+    nvgBeginPath(nvg); nvgCircle(nvg, kx, y + r, r * 0.78)
+    nvgFillColor(nvg, on and nvgRGBA(92, 236, 128, 255) or nvgRGBA(168, 132, 86, 255)); nvgFill(nvg)
+    nvgStrokeColor(nvg, Art.col(Config.PAL.brass)); nvgStrokeWidth(nvg, 1.2); nvgStroke(nvg)
 end
 
 ---------------------------------------------------------------------------
