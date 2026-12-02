@@ -2081,7 +2081,7 @@ local function BuildTitlePage()
     }
 
     local titleBanner = UI.Panel {
-        width = "92%", maxWidth = 346, height = 114, alignSelf = "center",
+        width = "92%", maxWidth = 346, height = 120, alignSelf = "center",
         borderWidth = 0, backgroundColor = TRANSPARENT,
         children = {
             Views.ImageBackdrop { key = "title_logo", fit = "contain", fallbackColor = { 188, 128, 34, 235 } },
@@ -2129,7 +2129,7 @@ local function BuildTitlePage()
     }
 
     local bottomCta = UI.Column {
-        width = "100%", flexShrink = 0, alignItems = "center", gap = 6, marginTop = 8,
+        width = "100%", flexShrink = 0, alignItems = "center", gap = 6,
         children = {
             refs.titleStartBtn,
             UI.Row { width = "100%", height = 44, flexShrink = 0, justifyContent = "space-between", children = {
@@ -2142,7 +2142,7 @@ local function BuildTitlePage()
 
     refs.titlePage = UI.Panel {
         position = "absolute", top = 0, left = 0, width = "100%", height = "100%",
-        flexDirection = "column", paddingTop = 8, paddingBottom = 14, paddingHorizontal = 10,
+        flexDirection = "column", paddingTop = 8, paddingBottom = 16, paddingHorizontal = 10,
         backgroundColor = PAL.bgDeep,
         children = {
             Views.ImageBackdrop { key = "title_bg", fit = "cover", fallbackColor = PAL.bgDeep },
@@ -2150,8 +2150,8 @@ local function BuildTitlePage()
                 children = { UI.Spacer(), refs.titleMusicBtn, refs.titleSfxBtn, setBtn } },
             titleBanner,
             recordPill,
-            bottomCta,
             UI.Spacer(),
+            bottomCta,
         },
     }
     return refs.titlePage

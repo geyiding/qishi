@@ -188,7 +188,9 @@ function Assets.Get(nvg, key)
         existsCache[path] = true
         if type(nvgImageSize) == "function" then
             local w, h = nvgImageSize(nvg, handle)
-            sizeCache[path] = { w or 0, h or 0 }
+            if w and w > 4 and h and h > 4 then
+                sizeCache[path] = { w, h }
+            end
         end
         return handle
     end
@@ -200,6 +202,22 @@ function Assets.GetSize(nvg, key)
     if not path then return 0, 0 end
     local id = Assets.Get(nvg, key)
     if id <= 0 then return 0, 0 end
+    -- 实时查询 NanoVG 纹理真实宽高（适配 TapTap Maker DWP 异步流式加载热替换占位图后的尺寸变化）
+    if nvg and type(nvgImageSize) == "function" then
+        local w, h = nvgImageSize(nvg, id)
+        if w and w > 4 and h and h > 4 then
+            local sz = sizeCache[path]
+            if sz then
+                sz[1], sz[2] = w, h
+            else
+                sizeCache[path] = { w, h }
+            end
+            return w, h
+        elseif w and w > 0 and h and h > 0 then
+            -- DWP 占位图（如 1x1 / 2x2 / 4x4）尚未加载完：不污染 sizeCache，等待真实图到位
+            return 0, 0
+        end
+    end
     local sz = sizeCache[path]
     if sz then return sz[1], sz[2] end
     return 0, 0
