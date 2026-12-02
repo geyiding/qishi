@@ -44,8 +44,9 @@ local function renderAll()
             local mt = getmetatable(w)
             local name = mt.__name
             if name == "Icon" or name == "ComboGlyph" or name == "RedDot" or name == "NineSliceFrame"
-                or name == "MiniCard" or name == "MiniDie" or name == "SuitIcon" or name == "TutorialSpotlight" then
-                w.layout = name == "TutorialSpotlight" and { x = 0, y = 0, w = 390, h = 844 } or { x = 10, y = 10, w = 80, h = 64 }
+                or name == "MiniCard" or name == "MiniDie" or name == "SuitIcon" or name == "TutorialSpotlight" or name == "RevealView" then
+                local full = name == "TutorialSpotlight" or name == "RevealView"
+                w.layout = full and { x = 0, y = 0, w = 390, h = 844 } or { x = 10, y = 10, w = 80, h = 64 }
                 w:Render(NVG)
             end
         end
@@ -76,6 +77,36 @@ local function runSuite(prefix)
         Game.Throw()
         Combo.Grab = orig
         for _ = 1, 60 * 5 do Game.Update(1 / 60); renderAll() end
+    end)
+
+    try(prefix .. " reveal popup: big hand, no-card hand, no-dice hand, skip", function()
+        local Combo = require("game/Combo")
+        local orig = Combo.Grab
+        local hands = {
+            { { kind = "card", rank = "J", suit = "S" }, { kind = "card", rank = "Q", suit = "H" }, { kind = "card", rank = "W", suit = "D" },
+              { kind = "die", type = "normal" }, { kind = "die", type = "lead" }, { kind = "die", type = "gold" }, { kind = "coin", type = "gambler" },
+              { kind = "coin", type = "lucky" } },
+            { { kind = "die", type = "normal" }, { kind = "die", type = "normal" }, { kind = "coin", type = "copper" } },
+            { { kind = "card", rank = "K", suit = "C" }, { kind = "card", rank = "X", suit = "S", curse = true }, { kind = "coin", type = "crown" } },
+        }
+        for hi, hand in ipairs(hands) do
+            Game.StartNewRun({ skipTutorial = true })
+            Combo.Grab = function() return hand end
+            Game.throwsLeft = 3
+            assert(Game.Throw(), "throw refused " .. hi)
+            Combo.Grab = orig
+            local frames = 0
+            for _ = 1, 60 * 16 do
+                Game.Update(1 / 60)
+                Screens.Refresh(1 / 60)
+                renderAll()
+                frames = frames + 1
+                if hi == 3 and Game.resolveT > 1 then Game.SkipReveal() end
+                if Game.resolveT < 0 and not Game.tray.rolling and frames > 30 then break end
+            end
+            assert(Game.resolveT < 0, "reveal did not finish for hand " .. hi)
+        end
+        Combo.Grab = orig
     end)
 
     try(prefix .. " battle + thunder + shield + boss", function()

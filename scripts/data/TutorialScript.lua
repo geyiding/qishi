@@ -1,6 +1,6 @@
 -- scripts/data/TutorialScript.lua
 -- 第一关之前的固定教学关卡脚本与步骤定义：
---   · 3 把完全固定的抛掷配置（精确人头牌、精确骰面点数、精确硬币正反），逐层教学点数、组合与神兵效果
+--   · 3 把完全固定的抛掷配置（精确人头牌、精确骰面点数、精确硬币正反），逐层教学卡池、骰子抽数、组合与硬币
 --   · 气泡对话文案 + 可视化小图例 + 高亮交互区域锁定
 
 local TutorialScript = {}
@@ -12,11 +12,11 @@ TutorialScript.STEPS = {
         mode = "wait_throw",
         target = "tray_and_throw",
         bubblePos = "top_of_tray",
-        title = "教学 1/4 · 牌定兵种，骰定人数",
-        text = "点高亮的【牌桌】或【抓一把】抛出第一把！看看「J 牌」「6 点骰」「铜钱」各自带来什么效果。",
+        title = "教学 1/4 · 牌进卡池，骰子定抽数",
+        text = "点高亮的【牌桌】或【抓一把】！J 牌把「剑卫」放进卡池，骰子决定抽几次，铜钱正面 +3 金。",
         visual = {
-            { kind = "card", rank = "J", suit = "S", label = "J·剑卫" },
-            { kind = "die", val = 6, label = "6点=2兵" },
+            { kind = "card", rank = "J", suit = "S", label = "J·进卡池" },
+            { kind = "die", val = 6, label = "骰子+1抽" },
             { kind = "coin", coinType = "copper", label = "铜钱+3金" },
         },
         hand = {
@@ -31,19 +31,19 @@ TutorialScript.STEPS = {
         mode = "explain",
         target = "battle",
         bubblePos = "bottom_of_battle",
-        title = "牌定谁 · 骰定多 · 币定花样",
-        text = "【J 牌】招出前排剑卫；【6 点骰】（每3点出1兵，4~6点=2兵）配对后招出 2 名剑卫；【铜钱正面】额外 +3 金币！",
+        title = "牌定谁 · 骰定抽几次 · 币定花样",
+        text = "每把保底抽 1 次，抓到骰子再 +1，一共抽 2 次：老虎机从卡池里抽出 2 名剑卫；【铜钱正面】再 +3 金币！",
         nextText = "懂了，看下一种组合 →",
     },
     [3] = {
         mode = "wait_throw",
         target = "tray_and_throw",
         bubblePos = "top_of_tray",
-        title = "教学 2/4 · 牌对子升星 & 骰对子翻倍",
-        text = "再点【抓一把】！这次同时投出两张【J 牌】和两颗【4 点骰】，看看相同点数会触发什么组合！",
+        title = "教学 2/4 · 骰子对子多抽 2 次",
+        text = "再点【抓一把】！两颗【4 点骰】凑成「对子」：保底 1 + 对子 2 = 抽 3 次！",
         visual = {
-            { kind = "combo", key = "pair_card", label = "牌对子 +1★" },
-            { kind = "combo", key = "pair_dice", label = "骰对子 ×1.5" },
+            { kind = "card", rank = "J", suit = "H", label = "两张J" },
+            { kind = "combo", key = "pair", label = "对子 +2抽" },
         },
         hand = {
             { kind = "card", rank = "J", suit = "H" },
@@ -58,19 +58,19 @@ TutorialScript.STEPS = {
         mode = "explain",
         target = "battle",
         bubblePos = "bottom_of_battle",
-        title = "双对子爆发！同点即触发组合",
-        text = "两张【J】触发「牌·对子」，新兵直接 2★；两颗【4 点】触发「骰·对子」，出兵 ×1.5！同星 3 个棋子还会自动合星！",
+        title = "对子多抽！同星三个自动合成",
+        text = "抽 3 次又来 3 名剑卫；场上同兵种同星的棋子凑满 3 个，自动合成 2★！",
         nextText = "继续，试最后一招 →",
     },
     [5] = {
         mode = "wait_throw",
         target = "tray_and_throw",
         bubblePos = "top_of_tray",
-        title = "教学 3/4 · 666 天降神兵与幸运币",
-        text = "最后一把！点【抓一把】体验三颗【6 点】「666」神兵降临 + 【Q 女巫】+ 【幸运币】！",
+        title = "教学 3/4 · 豹子 + 幸运币",
+        text = "最后一把！三颗【6 点】是「豹子」多抽 4 次，【幸运币】正面再多抽 2 次！",
         visual = {
-            { kind = "combo", key = "six", label = "666 天降3★" },
-            { kind = "coin", coinType = "lucky", label = "幸运币 兵+2" },
+            { kind = "combo", key = "leopard", label = "豹子 +4抽" },
+            { kind = "coin", coinType = "lucky", label = "幸运币多抽2" },
         },
         hand = {
             { kind = "card", rank = "Q", suit = "C" },
@@ -86,15 +86,15 @@ TutorialScript.STEPS = {
         mode = "wait_battle",
         target = "throw_btn",
         bubblePos = "top_of_tray",
-        title = "教学 4/4 · 神兵降临，点此开战！",
-        text = "三颗【6 点】召出了 3★ 金翼神射手，【Q 牌】召出后排群法女巫！点击高亮的【开战】迎击敌军！",
+        title = "教学 4/4 · 女巫大军集结，点此开战！",
+        text = "保底 1 + 豹子 4 = 抽 5 次，幸运币再 +2，一共 7 名女巫并自动合成 2★！点击高亮的【开战】！",
     },
     [7] = {
         mode = "battle_watch",
         target = nil,
         bubblePos = "top_hud",
         title = "自动战斗演练中",
-        text = "前排抗伤、后排群法与 3★ 神兵会自动击败来袭敌军！等待敌军全灭即可完成教学。",
+        text = "前排剑卫抗伤、后排女巫群法会自动击败来袭敌军！等待敌军全灭即可完成教学。",
     },
     [8] = {
         mode = "complete",

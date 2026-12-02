@@ -24,45 +24,86 @@ local function table_(spec)
     return items, #items
 end
 
--- 1. 原有核心规则
-do
-    local items, n = table_({
-        { kind = "card", rank = "J", suit = "S" },
-        { kind = "die", type = "normal", value = 6, pair = 1 },
-        { kind = "die", type = "normal", value = 4, pair = 1 },
-    })
-    local out = Combo.Resolve(items, n)
-    check("pips 10 -> 4 soldiers x1.0", out.squads[1].count == 4, out.squads[1].count)
+-- 1. v3 规则：牌 = 卡池，骰子 = 抽几次（保底 1 + 组合奖励），硬币 = 最后修正
+local function countUnits(out, unit)
+    local n = 0
+    for _, sq in ipairs(out.squads) do if sq.unit == unit then n = n + 1 end end
+    return n
 end
-do
-    local items, n = table_({
-        { kind = "card", rank = "K", suit = "H" },
-        { kind = "die", type = "normal", value = 5, pair = 1 },
-        { kind = "die", type = "normal", value = 5, pair = 1 },
-    })
-    local out = Combo.Resolve(items, n)
-    check("dice pair x1.5 (4 -> 6)", out.dicePattern == "pair_dice" and out.squads[1].count == 6)
+do -- 骰子梯度
+    local cases = {
+        { {}, 0 }, { { 6 }, 1 }, { { 1, 3, 6 }, 1 }, { { 5, 5 }, 2 }, { { 3, 4, 5 }, 3 }, { { 4, 4, 4 }, 4 },
+        { { 2, 2, 5, 5 }, 4 }, { { 3, 4, 5, 5 }, 5 }, { { 1, 2, 3, 4 }, 5 }, { { 6, 6, 6, 6 }, 10 },
+        { { 1, 2, 3, 4, 5 }, 9 }, { { 2, 2, 2, 2, 2 }, 16 }, { { 1, 2, 3, 4, 5, 6 }, 14 }, { { 3, 3, 3, 3, 3, 3 }, 25 },
+    }
+    for _, c in ipairs(cases) do
+        local _, total = Combo.DiceBonus(c[1])
+        check("dice bonus {" .. table.concat(c[1], ",") .. "}", total == c[2], total)
+    end
 end
-do
-    local items, n = table_({
-        { kind = "card", rank = "Q", suit = "C" },
-        { kind = "die", type = "normal", value = 6, pair = 1 },
-        { kind = "die", type = "normal", value = 6, pair = 1 },
-        { kind = "die", type = "normal", value = 6, pair = 1 },
-    })
+do -- 没骰子 = 保底 1 次；每抽一次召唤 1 个 1★
+    local items, n = table_({ { kind = "card", rank = "J", suit = "S" } })
     local out = Combo.Resolve(items, n)
-    check("666 divine squad", out.dicePattern == "six" and out.squads[#out.squads].divine == true)
+    check("no dice -> 1 draw", out.draws == 1 and out.total == 1 and out.squads[1].unit == "sword" and out.squads[1].star == 1)
 end
-do
+do -- 一颗骰子散骰 = 2 次；对子 = 3 次
+    local items, n = table_({ { kind = "card", rank = "K", suit = "H" }, { kind = "die", type = "normal", value = 3 } })
+    check("one die loose -> 2 draws", Combo.Resolve(items, n).draws == 2)
+    items, n = table_({ { kind = "card", rank = "K", suit = "H" }, { kind = "die", type = "normal", value = 5 }, { kind = "die", type = "normal", value = 5 } })
+    local out = Combo.Resolve(items, n)
+    check("pair -> 3 draws, all knights", out.draws == 3 and countUnits(out, "shield") == 3)
+end
+do -- 没牌 = 本把无法召唤（骰子再好也没用）
+    local items, n = table_({ { kind = "die", type = "normal", value = 6 }, { kind = "die", type = "normal", value = 6 }, { kind = "die", type = "normal", value = 6 } })
+    local out = Combo.Resolve(items, n)
+    check("no cards -> nothing summoned", out.draws == 5 and out.total == 0 and #out.slots == 0)
+end
+do -- 卡池抽签：两张 J 一张 Q，J 的概率约 2/3；花色跟着签走
+    math.randomseed(11)
     local items, n = table_({
-        { kind = "card", rank = "J", suit = "H" },
-        { kind = "card", rank = "J", suit = "H" },
-        { kind = "card", rank = "Q", suit = "H" },
-        { kind = "card", rank = "W", suit = "S" },
-        { kind = "die", type = "normal", value = 2, pair = 1 },
+        { kind = "card", rank = "J", suit = "S" }, { kind = "card", rank = "J", suit = "H" }, { kind = "card", rank = "Q", suit = "C" },
+        { kind = "die", type = "normal", value = 1 }, { kind = "die", type = "normal", value = 2 }, { kind = "die", type = "normal", value = 3 },
+    })
+    local j, q, suitOk = 0, 0, true
+    for _ = 1, 600 do
+        local out = Combo.Resolve(items, n)
+        for _, sq in ipairs(out.squads) do
+            if sq.unit == "sword" then j = j + 1; if sq.suit ~= "S" and sq.suit ~= "H" then suitOk = false end
+            elseif sq.unit == "mage" then q = q + 1; if sq.suit ~= "C" then suitOk = false end end
+        end
+    end
+    local ratio = j / (j + q)
+    check("pool weights ~2/3 sword", ratio > 0.62 and ratio < 0.71, ratio)
+    check("suit follows the drawn card", suitOk)
+end
+do -- 大王 = 池里最多的点数
+    local items, n = table_({ { kind = "card", rank = "Q", suit = "C" }, { kind = "card", rank = "Q", suit = "S" }, { kind = "card", rank = "W", suit = "D" } })
+    local out = Combo.Resolve(items, n)
+    check("joker becomes Q", out.pool[3].rank == "Q" and out.pool[3].unit == "mage")
+end
+do -- 硬币：幸运币多抽 2 → 复制 → 命运币翻倍 → 皇冠升星（固定顺序）
+    local items, n = table_({
+        { kind = "coin", type = "gambler", heads = true },
+        { kind = "card", rank = "A", suit = "S" },
+        { kind = "coin", type = "lucky", heads = true },
+        { kind = "coin", type = "crown", heads = true },
+        { kind = "coin", type = "copper", heads = true },
     })
     local out = Combo.Resolve(items, n)
-    check("joker trips + flush", out.cardPattern == "trips_card" and out.flushSuit == "H")
+    -- 抽 1 次 → 幸运 +2 = 3 → 命运 ×2 = 6；皇冠让其中 1 个 2★
+    check("coin ops order: 1 + lucky 2 = 3, x2 = 6", out.total == 6, out.total)
+    local stars = 0
+    for _, sq in ipairs(out.squads) do if sq.star == 2 then stars = stars + 1 end end
+    check("crown upgrades exactly one", stars == 1, stars)
+    check("copper +3 gold", out.gold == 3, out.gold)
+    items, n = table_({ { kind = "card", rank = "A", suit = "S" }, { kind = "die", type = "normal", value = 4 }, { kind = "die", type = "normal", value = 4 },
+        { kind = "coin", type = "gambler", heads = false } })
+    out = Combo.Resolve(items, n)
+    check("gambler tails keeps ceil(half): 3 -> 2", out.total == 2, out.total)
+    items, n = table_({ { kind = "card", rank = "J", suit = "S" }, { kind = "card", rank = "K", suit = "S" }, { kind = "die", type = "normal", value = 4 },
+        { kind = "coin", type = "copy", heads = true } })
+    out = Combo.Resolve(items, n)
+    check("copy duplicates most common unit", out.total >= 3 and out.total <= 4, out.total)
 end
 
 -- 2. 新硬币与诅咒物（骷髅牌 / 厄运黑骰）
@@ -70,7 +111,7 @@ do
     local items, n = table_({
         { kind = "card", rank = "J", suit = "S" },
         { kind = "card", rank = "X", suit = "S", curse = true },
-        { kind = "die", type = "normal", value = 6, pair = 1 },
+        { kind = "die", type = "normal", value = 6 },
         { kind = "die", type = "doom", value = 5, curse = true },
         { kind = "coin", type = "holy", heads = true },
         { kind = "coin", type = "thunder", heads = true },
@@ -78,30 +119,32 @@ do
     })
     local out = Combo.Resolve(items, n)
     check("skull curse -1 wall, +2 holy = +1 net", out.curseCards == 1 and out.wallDelta == 1, out.wallDelta)
-    check("doom die records doomPips = 5", out.doomPips == 5 and out.dice == 1, out.doomPips)
+    check("skull is not in the pool", #out.pool == 1)
+    check("doom die records doomPips and is excluded from combos", out.doomPips == 5 and out.draws == 2, out.draws)
     check("holy shield + thunder + crown star", out.shieldBuff == 1 and out.thunderStrike == 1 and out.squads[1].star == 2, out.squads[1].star)
 end
 
--- 3. 抓一把不重复、保证正常牌+正常骰
+-- 3. 抓一把：成分完全随机、不重复
 do
     math.randomseed(3)
     local bag = {}
     for _, it in ipairs(Config.START_BAG) do bag[#bag + 1] = it end
-    bag[#bag + 1] = { kind = "card", rank = "X", curse = true }
-    bag[#bag + 1] = { kind = "die", type = "doom", curse = true }
-    local ok = true
-    for _ = 1, 200 do
+    local ok, noCard, noDie = true, 0, 0
+    for _ = 1, 3000 do
         local hand = Combo.Grab(bag, Config.HAND_SIZE)
         local c, d, seen = 0, 0, {}
         for _, it in ipairs(hand) do
-            if it.kind == "card" and not Combo.IsCurseItem(it) then c = c + 1 end
-            if it.kind == "die" and not Combo.IsCurseItem(it) then d = d + 1 end
+            if it.kind == "card" then c = c + 1 end
+            if it.kind == "die" then d = d + 1 end
             if seen[it] then ok = false end
             seen[it] = true
         end
-        if c < 1 or d < 1 or #hand ~= Config.HAND_SIZE then ok = false end
+        if #hand ~= math.min(Config.HAND_SIZE, #bag) then ok = false end
+        if c == 0 then noCard = noCard + 1 end
+        if d == 0 then noDie = noDie + 1 end
     end
-    check("grab guarantees non-curse card+die", ok)
+    check("grab has no duplicates and right size", ok)
+    check("grab is fully random (some hands have no dice)", noDie > 0, noDie)
 end
 
 -- 4. 净化、精简袋子、藏宝阁解锁与皮肤、2x 倍速
@@ -237,26 +280,35 @@ do
     Game.Init()
     check("new player enters tutorial stage at wave 0 step 1", Game.isTutorial and Game.wave == 0 and Game.tutorialStep == 1)
 
-    -- 第 1 把固定：J + 6点骰 + 铜钱正面 -> +3金、2名1★剑卫
+    local function waitStep(target)
+        for _ = 1, 60 * 20 do
+            Game.Update(1 / 60)
+            if Game.tutorialStep == target then return end
+        end
+    end
+    -- 第 1 把固定：J + 1 颗骰 + 铜钱正面 -> 保底 1 + 散骰 1 = 抽 2 次 → 2 名 1★ 剑卫，+3 金
     assert(Game.Throw(), "tut throw 1 failed")
-    for _ = 1, 60 * 6 do Game.Update(1 / 60) end
+    waitStep(2)
     check("tut step 2 reached with fixed gold=3 and 2 swords",
         Game.tutorialStep == 2 and Game.gold == 3 and Game.battle:CountUnits("sword", 1) == 2,
         string.format("step=%d gold=%d", Game.tutorialStep, Game.gold))
 
     assert(Game.AdvanceTutorial() and Game.tutorialStep == 3, "tut advance to 3 failed")
 
-    -- 第 2 把固定：J + J + 4 + 4 -> 牌对子升星 + 骰对子×1.5，出 6 名 2★ 剑卫（1+2 满员部分转化或升星）
+    -- 第 2 把固定：J + J + 4 + 4 -> 对子 +2 → 抽 3 次 → 3 名剑卫，场上 5 个 1★ 合成出 1 个 2★
     assert(Game.Throw(), "tut throw 2 failed")
-    for _ = 1, 60 * 6 do Game.Update(1 / 60) end
-    check("tut step 4 reached with dice/card pair outcomes", Game.tutorialStep == 4 and Game.outcome.cardPattern == "pair_card" and Game.outcome.dicePattern == "pair_dice")
+    waitStep(4)
+    check("tut step 4: pair -> 3 draws, sword merged to 2-star",
+        Game.tutorialStep == 4 and Game.outcome.draws == 3 and Game.outcome.lines[1].key == "pair" and Game.battle:CountUnits("sword", 2) == 1,
+        string.format("step=%d draws=%s", Game.tutorialStep, tostring(Game.outcome and Game.outcome.draws)))
 
     assert(Game.AdvanceTutorial() and Game.tutorialStep == 5, "tut advance to 5 failed")
 
-    -- 第 3 把固定：Q + 6 + 6 + 6 + 幸运币正面 -> 666 神兵降临
+    -- 第 3 把固定：Q + 6 + 6 + 6 + 幸运币正面 -> 豹子 +4 → 抽 5 次，幸运币 +2 → 7 名女巫
     assert(Game.Throw(), "tut throw 3 failed")
-    for _ = 1, 60 * 6 do Game.Update(1 / 60) end
-    check("tut step 6 reached with 666 divine archer", Game.tutorialStep == 6 and Game.outcome.dicePattern == "six")
+    waitStep(6)
+    check("tut step 6: leopard + lucky -> 7 witches", Game.tutorialStep == 6 and Game.outcome.lines[1].key == "leopard" and Game.outcome.total == 7,
+        string.format("step=%d total=%s", Game.tutorialStep, tostring(Game.outcome and Game.outcome.total)))
 
     assert(Game.StartBattle() and Game.tutorialStep == 7, "tut start battle failed")
     for _ = 1, 30 * 40 do

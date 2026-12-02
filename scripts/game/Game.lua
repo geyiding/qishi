@@ -12,14 +12,22 @@ local TutorialScript = require("data/TutorialScript")
 
 local Game = {}
 
-local RESOLVE_AT = {
-    coins = 0.0,
-    pair = 0.35,
-    dice = 0.75,
-    cards = 1.05,
-    summon = 1.35,
-}
+-- 牌桌上的气泡时间（v3 起骰子不再连线配对、牌上不再挂兵数角标，只保留诅咒物提示）
+local RESOLVE_AT = { coins = 0.0, pair = 1e9 }
 Game.RESOLVE_AT = RESOLVE_AT
+
+-- 结算弹窗节奏（秒）：牌 → 骰 → 奖励明细 → 抽数 → 老虎机 → 硬币 → 召唤
+local REVEAL = {
+    cardStep = 0.14,  cardHold = 0.35,
+    dieStep = 0.14,   dieHold = 0.3,
+    lineStep = 0.32,  totalHold = 0.6,
+    spinFirst = 0.35, spinMin = 0.16, spinMax = 0.55, spinBudget = 2.6, slotTail = 0.3,
+    emptySlot = 1.0,
+    coinStep = 0.55,
+    summonHold = 0.9,
+    autoRate = 1.6,   -- 自动模式下弹窗播放更快
+}
+Game.REVEAL = REVEAL
 
 local function copyItem(it)
     local t = {}
@@ -349,122 +357,151 @@ end
 ---------------------------------------------------------------------------
 -- 结算
 ---------------------------------------------------------------------------
+--- 按结算结果排出弹窗时间轴（只算一次，渲染时只读）
+local function buildSchedule(out)
+    local S = { spins = {}, coinAt = {} }
+    local t = 0
+    S.cards = t
+    t = t + REVEAL.cardHold + REVEAL.cardStep * math.max(1, #out.pool + #out.curseIdx)
+    S.dice = t
+    t = t + REVEAL.dieHold + REVEAL.dieStep * math.max(1, #out.dice)
+    S.lines = t
+    t = t + REVEAL.lineStep * math.max(1, #out.lines)
+    S.total = t
+    t = t + REVEAL.totalHold
+    S.slot = t
+    if #out.pool == 0 then
+        t = t + REVEAL.emptySlot
+    else
+        local per = math.max(REVEAL.spinMin, math.min(REVEAL.spinMax, REVEAL.spinBudget / math.max(1, out.draws)))
+        t = t + REVEAL.spinFirst
+        for k = 1, out.draws do
+            S.spins[k] = { start = t - (k == 1 and REVEAL.spinFirst or 0), stop = t + per }
+            t = t + per
+        end
+        S.spinDur = per
+        t = t + REVEAL.slotTail
+    end
+    S.slotEnd = t
+    S.coins = t
+    for k = 1, #out.coinOrder do
+        S.coinAt[k] = t
+        t = t + REVEAL.coinStep
+    end
+    S.summon = t
+    S.close = t + REVEAL.summonHold
+    return S
+end
+
 local function beginResolve()
     local tray = Game.tray
-    tray:PairDice()
     local out = Combo.Resolve(tray.items, tray.count)
     Game.outcome = out
+    Game.reveal = buildSchedule(out)
+    Game.revealMark = { cards = 0, dice = 0, lines = 0, spins = 0, coins = 0 }
     Game.resolveT = 0
-    Game.applied.coins, Game.applied.pair, Game.applied.dice, Game.applied.cards, Game.applied.summon = false, false, false, false, false
-
-    for i = 1, tray.count do tray.items[i].badge = nil end
-    for _, sq in ipairs(out.squads) do
-        if not sq.copied and not sq.divine then
-            local o = tray.items[sq.card]
-            o.badge = "×" .. sq.count
-            o.badgeT = -RESOLVE_AT.pair
-        end
-    end
+    Game.applied.summon = false
     for i = 1, tray.count do
         local o = tray.items[i]
+        o.badge, o.coinText = nil, nil
         if o.kind == "card" and (o.src.rank == "X" or o.src.curse) then
             o.badge = "城墙-1"
-            o.badgeT = -RESOLVE_AT.coins
+            o.badgeT = 0
         elseif o.kind == "die" and Config.DICE_TYPES[o.src.type] and Config.DICE_TYPES[o.src.type].curse then
             o.badge = "敌+" .. ((o.value or 1) * 3) .. "%"
-            o.badgeT = -RESOLVE_AT.coins
+            o.badgeT = 0
         end
     end
-    for _, c in ipairs(out.coins) do
-        local o = tray.items[c.idx]
-        o.coinText, o.coinGood = c.text, c.good
-    end
+    print(string.format("[Game] Resolve: pool=%d dice=%d draws=%d results=%d coins=%d",
+        #out.pool, #out.dice, out.draws, out.total, #out.coins))
+end
 
-    if Game.lucky then tray:AddBanner(0.0, "转运！", Config.PAL.luck, true) end
-    if out.curseCards > 0 or out.doomPips > 0 then
-        tray:AddBanner(0.12, "厄运反噬！", Config.PAL.bad, false)
+--- 点击弹窗：直接跳到召唤
+function Game.SkipReveal()
+    if Game.resolveT >= 0 and Game.reveal and Game.resolveT < Game.reveal.summon then
+        Game.resolveT = Game.reveal.summon
+        Game.dirty = true
+        return true
     end
-    if out.dicePattern then
-        local info = Config.COMBOS[out.dicePattern]
-        tray:AddBanner(RESOLVE_AT.dice, info.name .. "·" .. info.short, Config.PAL.luck, out.dicePattern ~= "pair_dice")
+    return false
+end
+
+local function applySummon()
+    local out, tray, b = Game.outcome, Game.tray, Game.battle
+    Game.applied.summon = true
+    if out.gold > 0 then Game.AddGold(out.gold, Battle.W / 2, Battle.WALL_Y - 30) end
+    Game.luck = math.min(Config.LUCK_MAX, Game.luck + out.luckDelta)
+    if out.total <= Config.LUCK_BAD and not Game.lucky then Game.luck = math.min(Config.LUCK_MAX, Game.luck + 1) end
+    if out.haste > 0 then b.waveSpd = b.waveSpd + out.haste end
+    if out.shieldBuff > 0 then
+        b.waveShield = b.waveShield + out.shieldBuff
+        b:ApplyWaveShield()
     end
-    if out.cardPattern then
-        local info = Config.COMBOS[out.cardPattern]
-        tray:AddBanner(RESOLVE_AT.cards, info.name .. "·" .. info.short, Config.FACES.sword.color, out.cardPattern == "trips_card")
+    if out.thunderStrike > 0 then b.waveThunder = b.waveThunder + out.thunderStrike end
+    if out.doomPips > 0 then b.pendingDoomPips = (b.pendingDoomPips or 0) + out.doomPips end
+    if out.wallDelta ~= 0 then
+        b.wallHp = math.min(b.wallMax, math.max(1, b.wallHp + out.wallDelta))
     end
-    if out.royal then tray:AddBanner(RESOLVE_AT.cards + 0.15, "王室顺·全军↑", Config.PAL.luck, true) end
-    if out.flushSuit then
-        tray:AddBanner(RESOLVE_AT.cards + 0.3, "同花·" .. Config.SUITS[out.flushSuit].name .. "×2", Config.FACES.shield.color, false)
+    if out.curseCards > 0 or out.doomPips > 0 then Game.Emit("curse") end
+    for _, sq in ipairs(out.squads) do
+        Game.summonQ[#Game.summonQ + 1] = sq
     end
-    if out.total >= 8 then tray:AddBanner(RESOLVE_AT.summon, "军团！×" .. out.total, Config.PAL.luck, true) end
+    for _, t in ipairs(out.pool) do
+        local o = tray.items[t.idx]
+        if o then o.lift = 0.001 end
+    end
+    if out.total > 0 then Game.Emit("summon") end
+    Game.summonT = 0
+    Game.dirty = true
 end
 
 local function stepResolve(dt)
     if Game.resolveT < 0 then return end
-    Game.resolveT = Game.resolveT + dt
-    local out, ap, tray, b = Game.outcome, Game.applied, Game.tray, Game.battle
+    Game.resolveT = Game.resolveT + dt * (Game.autoMode and REVEAL.autoRate or 1)
+    local out, S, M, tray = Game.outcome, Game.reveal, Game.revealMark, Game.tray
     local t = Game.resolveT
 
-    if not ap.coins and t >= RESOLVE_AT.coins then
-        ap.coins = true
-        if #out.coins > 0 then Game.Emit("coin") end
-        if out.curseCards > 0 or out.doomPips > 0 then Game.Emit("curse") end
-        for _, c in ipairs(out.coins) do
-            local o = tray.items[c.idx]
+    -- 牌桌联动：牌 / 骰 / 币 依次亮起（和弹窗同步）
+    local nCards = #out.pool + #out.curseIdx
+    while M.cards < nCards and t >= S.cards + REVEAL.cardStep * M.cards do
+        M.cards = M.cards + 1
+        local isPool = M.cards <= #out.pool
+        local o = tray.items[isPool and out.pool[M.cards].idx or out.curseIdx[M.cards - #out.pool]]
+        if o then o.glow = isPool and Config.PAL.luck or Config.PAL.bad; o.glowT = 0 end
+        Game.Emit("click")
+    end
+    while M.dice < #out.dice and t >= S.dice + REVEAL.dieStep * M.dice do
+        M.dice = M.dice + 1
+        local d = out.dice[M.dice]
+        local o = tray.items[d.idx]
+        if o then o.glow = d.curse and Config.PAL.doom or Config.PAL.luck; o.glowT = 0 end
+        Game.Emit("bounce")
+    end
+    while M.lines < #out.lines and t >= S.lines + REVEAL.lineStep * M.lines do
+        M.lines = M.lines + 1
+        if out.lines[M.lines].key ~= "loose" then Game.Emit("combo") end
+    end
+    while M.spins < #S.spins and t >= S.spins[M.spins + 1].stop do
+        M.spins = M.spins + 1
+        Game.Emit("click")
+    end
+    while M.coins < #out.coinOrder and t >= S.coinAt[M.coins + 1] do
+        M.coins = M.coins + 1
+        local c = out.coinOrder[M.coins]
+        local o = tray.items[c.idx]
+        if o then
             o.glow = c.good and Config.PAL.luck or (c.good == false and Config.PAL.bad or nil)
             o.glowT = 0
         end
+        Game.Emit("coin")
     end
-    if not ap.pair and t >= RESOLVE_AT.pair then
-        ap.pair = true
-        for i = 1, tray.count do
-            local o = tray.items[i]
-            if o.kind == "die" and o.pair then o.glow = Config.PAL.luck; o.glowT = 0 end
-        end
+
+    if not Game.applied.summon and t >= S.summon then
+        -- 跳过时补齐所有亮起状态
+        M.cards, M.dice, M.lines, M.spins, M.coins = nCards, #out.dice, #out.lines, #S.spins, #out.coinOrder
+        applySummon()
     end
-    if not ap.cards and t >= RESOLVE_AT.cards then
-        ap.cards = true
-        if out.dicePattern or out.cardPattern or out.royal or out.flushSuit then
-            Game.Emit("combo")
-        end
-        for _, sq in ipairs(out.squads) do
-            local o = tray.items[sq.card]
-            if o and o.kind == "card" then o.glow = Config.FACES[sq.unit].color; o.glowT = 0 end
-        end
-    end
-    if not ap.summon and t >= RESOLVE_AT.summon then
-        ap.summon = true
-        if out.gold > 0 then Game.AddGold(out.gold, Battle.W / 2, Battle.WALL_Y - 30) end
-        Game.luck = math.min(Config.LUCK_MAX, Game.luck + out.luckDelta)
-        if out.total <= Config.LUCK_BAD and not Game.lucky then Game.luck = math.min(Config.LUCK_MAX, Game.luck + 1) end
-        Game.throwsLeft = Game.throwsLeft + out.extraThrow
-        if out.haste > 0 then b.waveSpd = b.waveSpd + out.haste end
-        if out.royal then b.waveAtk = b.waveAtk + Config.ROYAL_ATK end
-        if out.flushSuit then b.flushSuit = out.flushSuit end
-        if out.shieldBuff > 0 then
-            b.waveShield = b.waveShield + out.shieldBuff
-            b:ApplyWaveShield()
-        end
-        if out.thunderStrike > 0 then
-            b.waveThunder = b.waveThunder + out.thunderStrike
-        end
-        if out.doomPips > 0 then
-            b.pendingDoomPips = (b.pendingDoomPips or 0) + out.doomPips
-        end
-        if out.wallDelta ~= 0 then
-            b.wallHp = math.min(b.wallMax, math.max(1, b.wallHp + out.wallDelta))
-        end
-        for _, sq in ipairs(out.squads) do
-            for _ = 1, sq.count do
-                Game.summonQ[#Game.summonQ + 1] = sq
-            end
-            local o = tray.items[sq.card]
-            if o then o.lift = 0.001 end
-        end
-        Game.summonT = 0
-        Game.dirty = true
-    end
-    if t >= RESOLVE_AT.summon + 0.45 and Game.summonIdx > #Game.summonQ then
+    if t >= S.close and Game.summonIdx > #Game.summonQ then
         Game.resolveT = -1
         if Game.isTutorial then
             Game.tutorialWaitingResolve = false

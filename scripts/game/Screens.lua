@@ -11,6 +11,7 @@ local Config = require("game/Config")
 local Combo = require("game/Combo")
 local Game = require("game/Game")
 local Views = require("game/Views")
+local RevealView = require("game/RevealView")
 local Assets = require("game/Assets")
 local Audio = require("game/Audio")
 local Save = require("game/Save")
@@ -463,7 +464,7 @@ local function itemDetail(it)
             return "doom_die", "厄运黑骰", "掷出的点数会增强本波厄运军血量与攻击（每点 +3%）。可花费金币净化。"
         end
         return "die", dt and dt.name or "骰子",
-            it.type == "lead" and "只掷出 4、5、6 点。" or (it.type == "gold" and "掷出点数同时转化为金币。" or "标准 1~6 点骰子，就近归属人头牌。")
+            it.type == "lead" and "只掷出 4、5、6 点，更容易凑对子和豹子。" or (it.type == "gold" and "掷出点数同时转化为金币，也参与凑组合。" or "抓到就多抽 1 次；凑成对子 / 顺子 / 豹子抽得更多。")
     else
         local cd = Config.COINS[it.type or "copper"]
         return "coin_" .. (it.type or "copper"), cd and cd.name or "硬币",
@@ -607,7 +608,7 @@ local function BuildCombos()
         refs.comboCells[i] = { panel = panel, frame = frame }
         cells[i] = panel
     end
-    refs.comboDetailGlyph = Views.ComboGlyph { combo = "pair_card", width = 46, height = 32 }
+    refs.comboDetailGlyph = Views.ComboGlyph { combo = "pair", width = 46, height = 32 }
     refs.comboDetailName = UI.Label { text = "", fontSize = 16, fontWeight = "bold", fontColor = PAL.luck }
     refs.comboDetailTag = UI.Label { text = "", fontSize = 13, fontWeight = "bold", fontColor = PAL.good, flexShrink = 0 }
     refs.comboDetailDesc = UI.Label { text = "", fontSize = 13, fontColor = PAL.text, whiteSpace = "normal", lineHeight = 1.32, width = "100%" }
@@ -1142,25 +1143,29 @@ local function BuildGuideModal()
             height = 86, flexDirection = "column", alignItems = "center", justifyContent = "center", gap = 2, padding = 4,
         }, {
             Views.MiniDie { width = 36, height = 36, val = 3 },
-            UI.Label { text = "1~3 点", fontSize = 12, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" },
-            UI.Label { text = "= 1 名兵", fontSize = 11, fontColor = PAL.good, width = "100%", textAlign = "center" },
-        }),
-        FramedBox("ui_cell", SLICE_CELL, 8, {
-            height = 86, flexDirection = "column", alignItems = "center", justifyContent = "center", gap = 2, padding = 4,
-        }, {
-            Views.MiniDie { width = 36, height = 36, val = 6 },
-            UI.Label { text = "4~6 点", fontSize = 12, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" },
-            UI.Label { text = "= 2 名兵", fontSize = 11, fontColor = PAL.luck, width = "100%", textAlign = "center" },
+            UI.Label { text = "散骰", fontSize = 12, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" },
+            UI.Label { text = "+1 抽", fontSize = 11, fontColor = PAL.good, width = "100%", textAlign = "center" },
         }),
         FramedBox("ui_cell", SLICE_CELL, 8, {
             height = 86, flexDirection = "column", alignItems = "center", justifyContent = "center", gap = 2, padding = 4,
         }, {
             UI.Row { width = "100%", height = 36, justifyContent = "center", alignItems = "center", gap = 4, children = {
                 Views.MiniDie { width = 26, height = 26, val = 5 },
-                Views.MiniDie { width = 26, height = 26, val = 4 },
+                Views.MiniDie { width = 26, height = 26, val = 5 },
             } },
-            UI.Label { text = "近邻累加", fontSize = 12, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" },
-            UI.Label { text = "按距离归牌", fontSize = 11, fontColor = PAL.textDim, width = "100%", textAlign = "center" },
+            UI.Label { text = "对子", fontSize = 12, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" },
+            UI.Label { text = "+2 抽", fontSize = 11, fontColor = PAL.luck, width = "100%", textAlign = "center" },
+        }),
+        FramedBox("ui_cell", SLICE_CELL, 8, {
+            height = 86, flexDirection = "column", alignItems = "center", justifyContent = "center", gap = 2, padding = 4,
+        }, {
+            UI.Row { width = "100%", height = 36, justifyContent = "center", alignItems = "center", gap = 2, children = {
+                Views.MiniDie { width = 22, height = 22, val = 4 },
+                Views.MiniDie { width = 22, height = 22, val = 4 },
+                Views.MiniDie { width = 22, height = 22, val = 4 },
+            } },
+            UI.Label { text = "豹子", fontSize = 12, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" },
+            UI.Label { text = "+4 抽", fontSize = 11, fontColor = PAL.luck, width = "100%", textAlign = "center" },
         }),
     }
     local dieGrid = FixedGrid(3, 6, dieCells)
@@ -1182,7 +1187,7 @@ local function BuildGuideModal()
 
     refs.guidePageRules = UI.Column { width = "100%", flexShrink = 0, allowOverflow = true, gap = 8, paddingVertical = 2, children = {
         FramedBox("ui_cell", SLICE_CELL, 10, { width = "100%", flexDirection = "column", gap = 6, padding = 10 }, {
-            UI.Label { text = "1. 牌定谁 · 5 种人头牌出不同兵种", fontSize = 14, fontWeight = "bold", fontColor = PAL.luck },
+            UI.Label { text = "1. 牌 = 卡池 · 每张人头牌放进 1 支签", fontSize = 14, fontWeight = "bold", fontColor = PAL.luck },
             rankGrid,
             UI.Row { width = "100%", alignItems = "center", children = {
                 Views.MiniCard { width = 26, height = 36, rank = "W", suit = "S", marginRight = 8, flexShrink = 0 },
@@ -1192,8 +1197,10 @@ local function BuildGuideModal()
             } },
         }),
         FramedBox("ui_cell", SLICE_CELL, 10, { width = "100%", flexDirection = "column", gap = 6, padding = 10 }, {
-            UI.Label { text = "2. 骰定多 · 点数就近归属人头牌", fontSize = 14, fontWeight = "bold", fontColor = PAL.luck },
+            UI.Label { text = "2. 骰子定抽数 · 每把保底抽 1 次", fontSize = 14, fontWeight = "bold", fontColor = PAL.luck },
             dieGrid,
+            UI.Label { text = "抽数 = 保底 1 + 骰子奖励；老虎机按抽数从卡池随机抽兵，每抽 1 次召唤 1 个。没抓到牌本把无法召唤，没抓到骰子只有保底 1 次。",
+                fontSize = 12, fontColor = PAL.text, whiteSpace = "normal", lineHeight = 1.3, width = "100%" },
         }),
         FramedBox("ui_cell", SLICE_CELL, 10, { width = "100%", flexDirection = "column", gap = 6, padding = 10 }, {
             UI.Label { text = "3. 四花色被动 & 合星净化", fontSize = 14, fontWeight = "bold", fontColor = PAL.luck },
@@ -1523,10 +1530,18 @@ local function BuildGamePage()
         children = { toolStrip, refs.tray, refs.actionRow },
     }
 
+    -- 每把结算弹窗：画在战场区域上（牌桌留在下面可见），全屏接收点击 = 跳过
+    refs.reveal = RevealView {
+        position = "absolute", top = 0, left = 0, width = "100%", height = "100%",
+        anchor = function() return refs.battle end,
+        onClick = function() Game.SkipReveal() end,
+    }
+    refs.reveal:Hide()
+
     refs.gamePage = UI.Panel {
         position = "absolute", top = 0, left = 0, width = "100%", height = "100%",
         flexDirection = "column",
-        children = { hud, refs.battle, bottom },
+        children = { hud, refs.battle, bottom, refs.reveal },
     }
     return refs.gamePage
 end
@@ -1596,7 +1611,7 @@ local function BuildTutorialLayer()
         local wCard = Views.MiniCard { width = 26, height = 36, rank = "J", suit = "S" }
         local wDie = Views.MiniDie { width = 30, height = 30, val = 6 }
         local wIcon = Views.Icon { kind = "coin_copper", size = 30 }
-        local wCombo = Views.ComboGlyph { combo = "pair_card", width = 38, height = 30 }
+        local wCombo = Views.ComboGlyph { combo = "pair", width = 38, height = 30 }
         wCard:Hide(); wDie:Hide(); wIcon:Hide(); wCombo:Hide()
         local lbl = UI.Label { text = "", fontSize = 11, fontWeight = "bold", fontColor = PAL.text, whiteSpace = "normal", width = "100%" }
         local panel = FramedBox("ui_cell", SLICE_CELL, 8, {
@@ -1834,6 +1849,12 @@ local function syncTutorialLayer()
 end
 
 function Screens.Refresh(dt)
+    -- 结算弹窗显隐（只在状态变化时切换）
+    local revealOn = Game.resolveT >= 0 and Game.outcome ~= nil and Game.state == "prep"
+    if refs.reveal and shown.revealOn ~= revealOn then
+        shown.revealOn = revealOn
+        refs.reveal:SetVisible(revealOn)
+    end
     if toastTimer > 0 then
         toastTimer = toastTimer - (dt or 0)
         if toastTimer <= 0 and refs.toastBar then refs.toastBar:Hide() end

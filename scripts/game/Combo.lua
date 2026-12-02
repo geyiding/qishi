@@ -1,11 +1,23 @@
 -- Combo.lua
 -- 纯逻辑：一把落定后的桌面 → 结算结果。不依赖引擎，可在纯 Lua 测试里跑。
+--
+-- 规则（v3，三件东西各管一件事）：
+--   ① 牌 = 卡池：每张人头牌往卡池放 1 支签（点数 = 兵种，花色 = 这个兵的属性）。大王 = 万能签。
+--      一张牌都没抓到 → 本把无法召唤。诅咒骷髅牌不进卡池，城墙 -1。
+--   ② 骰子 = 抽几次：抽数 = 保底 1 次 + 骰子奖励。
+--      骰子奖励 = 每组同点（对子 +2 / 豹子 +4 / 四条 +10 …）+ 最长一段连号（顺子 +3 / 四连顺 +5 …）；
+--      有骰子但都没凑成 = 散骰 +1。厄运黑骰不参与组合，点数给敌人。
+--   ③ 老虎机：按抽数从卡池里随机抽签，每抽一次召唤 1 个 1★ 兵。
+--   ④ 硬币 = 最后修正：幸运币多抽 → 复制币 → 命运币 ×2/×0.5 → 皇冠币升星；其余硬币给金币/增益。
+--
+-- 输出 out 里保留了每一步的中间结果，结算弹窗按顺序把它们演出来。
 
 local Config = require("game/Config")
 
 local Combo = {}
 
-local ceil, floor, max, min = math.ceil, math.floor, math.max, math.min
+local max, min, floor, ceil = math.max, math.min, math.floor, math.ceil
+local RANK_ORDER = { "J", "Q", "K", "A" }
 
 function Combo.IsCurseItem(it)
     if not it then return false end
@@ -14,213 +26,243 @@ function Combo.IsCurseItem(it)
     return false
 end
 
---- @param items table[]  桌面物体（Tray.items 的前 count 个）
+--- 骰子组合：返回 bonus 明细（按「大的在前」排序）与总奖励
+--- @param values integer[] 参与组合的骰子点数
+function Combo.DiceBonus(values)
+    local lines, total = {}, 0
+    if #values == 0 then return lines, 0 end
+    local count = {}
+    for _, v in ipairs(values) do count[v] = (count[v] or 0) + 1 end
+    -- 同点成组（每组都算）
+    for v = 6, 1, -1 do
+        local n = count[v]
+        if n and n >= 2 then
+            local k = min(n, 6)
+            local b = Config.DICE_BONUS.group[k]
+            lines[#lines + 1] = { key = Config.GROUP_KEY[k], bonus = b, value = v, n = n, kind = "group" }
+            total = total + b
+        end
+    end
+    -- 最长连号（只算一段）
+    local best, bestStart, run, start = 0, 0, 0, 0
+    for v = 1, 6 do
+        if count[v] then
+            if run == 0 then start = v end
+            run = run + 1
+            if run > best then best, bestStart = run, start end
+        else
+            run = 0
+        end
+    end
+    if best >= 3 then
+        local k = min(best, 6)
+        local b = Config.DICE_BONUS.run[k]
+        lines[#lines + 1] = { key = Config.RUN_KEY[k], bonus = b, value = bestStart, n = best, kind = "run" }
+        total = total + b
+    end
+    if #lines == 0 then
+        lines[1] = { key = "loose", bonus = Config.DICE_BONUS.loose, kind = "loose", n = #values }
+        total = Config.DICE_BONUS.loose
+    end
+    table.sort(lines, function(a, b) return a.bonus > b.bonus end)
+    return lines, total
+end
+
+local function mostCommonUnit(list)
+    local cnt, best, bestN = {}, nil, 0
+    for _, r in ipairs(list) do
+        if not r.removed then
+            cnt[r.unit] = (cnt[r.unit] or 0) + 1
+            if cnt[r.unit] > bestN then best, bestN = r.unit, cnt[r.unit] end
+        end
+    end
+    return best
+end
+
+--- @param items table[]  桌面物体（Tray.items 的前 count 个），需含 kind/src/value/heads
 --- @param count integer
 --- @return table outcome
 function Combo.Resolve(items, count)
     local out = {
-        coins = {},
-        squads = {},
-        cardPattern = nil,
-        flushSuit = nil,
-        royal = false,
-        dicePattern = nil,
-        gold = 0,
-        luckDelta = 0,
-        extraThrow = 0,
-        haste = 0,
-        wallDelta = 0,
-        shieldBuff = 0,
-        thunderStrike = 0,
-        doomPips = 0,
-        curseCards = 0,
-        total = 0,
-        pips = {},
+        pool = {},          -- 卡池签：{ idx, rank, unit, suit, wild }
+        curseIdx = {},      -- 诅咒牌桌面下标
+        dice = {},          -- { idx, value, type, curse }
+        lines = {},         -- 骰子奖励明细
+        base = Config.DRAW_BASE,
+        diceBonus = 0,
+        draws = 0,          -- 老虎机转几次（硬币前）
+        slots = {},         -- 老虎机每次停下的签：{ ticket = 卡池下标 }
+        coins = {},         -- { idx, coinType, text, good, op, changed = { 结果下标... } }
+        results = {},       -- 最终召唤清单：{ unit, suit, star, from = "slot"|"lucky"|"copy"|"gambler", removed, starUp }
+        squads = {},        -- 兼容旧接口：每个结果一条 { unit, star, suit, count = 1 }
+        gold = 0, luckDelta = 0, haste = 0, wallDelta = 0,
+        shieldBuff = 0, thunderStrike = 0, doomPips = 0, curseCards = 0,
+        extraThrow = 0, total = 0,
     }
 
-    -- ① 硬币
-    local bonus, mul, copy, upgradeBest = 0, 1, false, false
-    for i = 1, count do
-        local o = items[i]
-        if o.kind == "coin" then
-            local t = o.src.type
-            local heads = o.heads
-            local text, good = "—", nil
-            if t == "copper" then
-                if heads then out.gold = out.gold + 3; text, good = "+3金", true end
-            elseif t == "lucky" then
-                if heads then bonus = bonus + 2; text, good = "兵+2", true
-                else out.luckDelta = out.luckDelta + 1; text, good = "槽+1", true end
-            elseif t == "gambler" then
-                if heads then mul = mul * 2; text, good = "兵×2", true
-                else mul = mul * 0.5; text, good = "兵×0.5", false end
-            elseif t == "copy" then
-                if heads then copy = true; text, good = "复制", true end
-            elseif t == "eagle" then
-                out.gold = out.gold + 5; text, good = "+5金", true
-            elseif t == "berserk" then
-                if heads then out.haste = out.haste + 0.3; text, good = "攻速↑", true
-                else out.wallDelta = out.wallDelta - 1; text, good = "城墙-1", false end
-            elseif t == "holy" then
-                if heads then
-                    out.wallDelta = out.wallDelta + 2
-                    out.shieldBuff = out.shieldBuff + 1
-                    text, good = "护盾+2", true
-                else
-                    out.wallDelta = out.wallDelta + 1
-                    text, good = "城墙+1", true
-                end
-            elseif t == "thunder" then
-                if heads then
-                    out.thunderStrike = out.thunderStrike + 1
-                    text, good = "天雷", true
-                else
-                    out.haste = out.haste + 0.15
-                    text, good = "攻速↑", true
-                end
-            elseif t == "crown" then
-                if heads then
-                    upgradeBest = true
-                    text, good = "强队+1★", true
-                else
-                    out.gold = out.gold + 4
-                    text, good = "+4金", true
-                end
-            end
-            out.coins[#out.coins + 1] = { idx = i, text = text, good = good, coinType = t }
-        end
-    end
-
-    -- ② 牌：先分离诅咒牌与人头牌（大王 = 本把最多的点数，没有则当 J）
+    -- ① 卡池
     local rankCount = { J = 0, Q = 0, K = 0, A = 0 }
-    local suitCount = { S = 0, H = 0, C = 0, D = 0 }
-    local cards = {}
     for i = 1, count do
         local o = items[i]
         if o.kind == "card" then
             if o.src.rank == "X" or o.src.curse then
                 out.curseCards = out.curseCards + 1
                 out.wallDelta = out.wallDelta - 1
+                out.curseIdx[#out.curseIdx + 1] = i
             else
-                cards[#cards + 1] = i
-                if o.src.rank ~= "W" then rankCount[o.src.rank] = rankCount[o.src.rank] + 1 end
+                out.pool[#out.pool + 1] = { idx = i, rank = o.src.rank, suit = o.src.suit or "S", wild = o.src.rank == "W" }
+                if rankCount[o.src.rank] then rankCount[o.src.rank] = rankCount[o.src.rank] + 1 end
             end
         end
     end
-    local wildRank, wildN = "J", -1
-    for _, r in ipairs({ "J", "Q", "K", "A" }) do
+    -- 大王 = 池里最多的点数（并列按 J/Q/K/A；全是大王当 J）
+    local wildRank, wildN = "J", 0
+    for _, r in ipairs(RANK_ORDER) do
         if rankCount[r] > wildN then wildRank, wildN = r, rankCount[r] end
     end
-    local rankOf = {}
-    for _, i in ipairs(cards) do
-        local r = items[i].src.rank
-        if r == "W" then r = wildRank; rankCount[r] = rankCount[r] + 1 end
-        rankOf[i] = r
-        local s = items[i].src.suit or "S"
-        suitCount[s] = suitCount[s] + 1
+    for _, t in ipairs(out.pool) do
+        if t.wild then t.rank = wildRank end
+        t.unit = Config.RANKS[t.rank].unit
     end
 
-    -- ③ 骰子：黑骰归给厄运军，其余归属人头牌并判定骰型
-    local valueCount = {}
-    local dice = 0
+    -- ② 骰子
+    local values = {}
     for i = 1, count do
         local o = items[i]
         if o.kind == "die" and o.value then
             local def = Config.DICE_TYPES[o.src.type]
-            if def and def.curse then
+            local curse = def and def.curse or false
+            out.dice[#out.dice + 1] = { idx = i, value = o.value, type = o.src.type or "normal", curse = curse }
+            if curse then
                 out.doomPips = out.doomPips + o.value
             else
-                dice = dice + 1
-                valueCount[o.value] = (valueCount[o.value] or 0) + 1
-                if o.pair then out.pips[o.pair] = (out.pips[o.pair] or 0) + o.value end
+                values[#values + 1] = o.value
                 if def and def.goldPips then out.gold = out.gold + o.value end
             end
         end
     end
-    local maxSame, maxVal = 0, 0
-    for v, n in pairs(valueCount) do
-        if n > maxSame or (n == maxSame and v > maxVal) then maxSame, maxVal = n, v end
+    out.lines, out.diceBonus = Combo.DiceBonus(values)
+    out.draws = out.base + out.diceBonus
+
+    -- ③ 老虎机抽签（每张牌一支签，等概率，可重复抽到）
+    local results = out.results
+    local function drawOnce(from)
+        local k = math.random(#out.pool)
+        local t = out.pool[k]
+        results[#results + 1] = { unit = t.unit, suit = t.suit, star = 1, from = from, ticket = k }
+        return k
     end
-    local starBonusAll = 0
-    if maxSame >= 3 then
-        if maxVal == 6 then out.dicePattern = "six" else out.dicePattern = "leopard" end
-        starBonusAll = 1
-    elseif maxSame == 2 then
-        out.dicePattern = "pair_dice"
-        mul = mul * Config.DICE_PAIR_MUL
+    if #out.pool > 0 then
+        for s = 1, out.draws do out.slots[s] = { ticket = drawOnce("slot") } end
     end
-    for v = 1, 4 do
-        if valueCount[v] and valueCount[v + 1] and valueCount[v + 2] then
-            if not out.dicePattern or out.dicePattern == "pair_dice" then out.dicePattern = "straight" end
-            out.extraThrow = 1
-            break
+
+    -- ④ 硬币：先记录每枚硬币的文字，再按固定顺序修改召唤清单
+    local ops = {}
+    for i = 1, count do
+        local o = items[i]
+        if o.kind == "coin" then
+            local t, heads = o.src.type, o.heads
+            local c = { idx = i, coinType = t, heads = heads, text = "—", good = nil, op = nil, changed = {} }
+            if t == "copper" then
+                if heads then out.gold = out.gold + 3; c.text, c.good = "+3金", true end
+            elseif t == "lucky" then
+                if heads then c.text, c.good, c.op = "多抽" .. Config.LUCKY_COIN_DRAWS, true, "lucky"
+                else out.luckDelta = out.luckDelta + 1; c.text, c.good = "槽+1", true end
+            elseif t == "gambler" then
+                if heads then c.text, c.good, c.op = "召唤×2", true, "double"
+                else c.text, c.good, c.op = "召唤×0.5", false, "half" end
+            elseif t == "copy" then
+                if heads then c.text, c.good, c.op = "复制", true, "copy" end
+            elseif t == "eagle" then
+                out.gold = out.gold + 5; c.text, c.good = "+5金", true
+            elseif t == "berserk" then
+                if heads then out.haste = out.haste + 0.3; c.text, c.good = "攻速↑", true
+                else out.wallDelta = out.wallDelta - 1; c.text, c.good = "城墙-1", false end
+            elseif t == "holy" then
+                if heads then out.wallDelta = out.wallDelta + 2; out.shieldBuff = out.shieldBuff + 1; c.text, c.good = "护盾+2", true
+                else out.wallDelta = out.wallDelta + 1; c.text, c.good = "城墙+1", true end
+            elseif t == "thunder" then
+                if heads then out.thunderStrike = out.thunderStrike + 1; c.text, c.good = "天雷", true
+                else out.haste = out.haste + 0.15; c.text, c.good = "攻速↑", true end
+            elseif t == "crown" then
+                if heads then c.text, c.good, c.op = "+1★", true, "crown"
+                else out.gold = out.gold + 4; c.text, c.good = "+4金", true end
+            end
+            out.coins[#out.coins + 1] = c
+            if c.op then ops[#ops + 1] = c end
+        end
+    end
+    -- 固定顺序：多抽 → 复制 → 翻倍/减半 → 升星（与弹窗演出顺序一致）
+    local ORDER = { lucky = 1, copy = 2, double = 3, half = 3, crown = 4 }
+    table.sort(ops, function(a, b)
+        if ORDER[a.op] ~= ORDER[b.op] then return ORDER[a.op] < ORDER[b.op] end
+        return a.idx < b.idx
+    end)
+    out.coinOrder = {}
+    for _, c in ipairs(out.coins) do if not c.op then out.coinOrder[#out.coinOrder + 1] = c end end
+    for _, c in ipairs(ops) do
+        out.coinOrder[#out.coinOrder + 1] = c
+        if #out.pool > 0 then
+            if c.op == "lucky" then
+                for _ = 1, Config.LUCKY_COIN_DRAWS do drawOnce("lucky"); c.changed[#c.changed + 1] = #results end
+            elseif c.op == "copy" then
+                local u = mostCommonUnit(results)
+                local n = #results
+                for j = 1, n do
+                    local r = results[j]
+                    if not r.removed and r.unit == u then
+                        results[#results + 1] = { unit = r.unit, suit = r.suit, star = r.star, from = "copy" }
+                        c.changed[#c.changed + 1] = #results
+                    end
+                end
+            elseif c.op == "double" then
+                local n = #results
+                for j = 1, n do
+                    local r = results[j]
+                    if not r.removed then
+                        results[#results + 1] = { unit = r.unit, suit = r.suit, star = r.star, from = "gambler" }
+                        c.changed[#c.changed + 1] = #results
+                    end
+                end
+            elseif c.op == "half" then
+                local alive = {}
+                for j = 1, #results do if not results[j].removed then alive[#alive + 1] = j end end
+                local remove = floor(#alive / 2)            -- 保留一半（向上取整），至少 1 个
+                for k = #alive, #alive - remove + 1, -1 do
+                    results[alive[k]].removed = true
+                    c.changed[#c.changed + 1] = alive[k]
+                end
+            elseif c.op == "crown" then
+                local u = mostCommonUnit(results)
+                for j = 1, #results do
+                    local r = results[j]
+                    if not r.removed and r.unit == u and r.star < 3 then
+                        r.star = r.star + 1
+                        r.starUp = true
+                        c.changed[#c.changed + 1] = j
+                        break
+                    end
+                end
+            end
         end
     end
 
-    -- ④ 牌型
-    local bestRankN = 0
-    for _, n in pairs(rankCount) do bestRankN = max(bestRankN, n) end
-    if bestRankN >= 3 then out.cardPattern = "trips_card" elseif bestRankN == 2 then out.cardPattern = "pair_card" end
-    for s, n in pairs(suitCount) do
-        if n >= 3 then out.flushSuit = s end
+    for _, r in ipairs(results) do
+        if not r.removed then
+            out.squads[#out.squads + 1] = { unit = r.unit, star = r.star, suit = r.suit, count = 1 }
+            out.total = out.total + 1
+        end
     end
-    out.royal = rankCount.J > 0 and rankCount.Q > 0 and rankCount.K > 0
-
-    -- ⑤ 召唤清单
-    local bestSquad
-    for k, i in ipairs(cards) do
-        local r = rankOf[i]
-        local pips = out.pips[i] or 0
-        local n = max(1, ceil(pips / Config.PIPS_PER_SOLDIER))
-        if k == 1 then n = n + bonus end
-        n = max(1, floor(n * mul + 0.5))
-        local star = 1 + starBonusAll
-        if rankCount[r] >= 3 then star = star + 2 elseif rankCount[r] == 2 then star = star + 1 end
-        star = min(3, star)
-        local sq = { unit = Config.RANKS[r].unit, star = star, suit = items[i].src.suit or "S", count = n, card = i }
-        out.squads[#out.squads + 1] = sq
-        out.total = out.total + n
-        if not bestSquad or n > bestSquad.count then bestSquad = sq end
-    end
-    if upgradeBest and bestSquad then
-        bestSquad.star = min(3, bestSquad.star + 1)
-    end
-    if copy and bestSquad then
-        local c = { unit = bestSquad.unit, star = bestSquad.star, suit = bestSquad.suit, count = bestSquad.count, card = bestSquad.card, copied = true }
-        out.squads[#out.squads + 1] = c
-        out.total = out.total + c.count
-    end
-    if out.dicePattern == "six" and #cards > 0 then
-        out.squads[#out.squads + 1] = { unit = "bow", star = 3, suit = "S", count = 1, card = cards[1], divine = true }
-        out.total = out.total + 1
-    end
-    out.dice = dice
     return out
 end
 
---- 抓一把：保证至少 1 张正常牌 + 1 颗正常骰子，其余随机，不放回
+--- 抓一把：成分完全随机（可能一张牌都没有、一颗骰子都没有），不放回
 function Combo.Grab(bag, n)
     local idx = {}
     for i = 1, #bag do idx[i] = i end
     for i = #idx, 2, -1 do local j = math.random(i); idx[i], idx[j] = idx[j], idx[i] end
-    local hand, used = {}, {}
-    local function takeFirst(kind, allowCurse)
-        for _, i in ipairs(idx) do
-            if not used[i] and bag[i].kind == kind and (allowCurse or not Combo.IsCurseItem(bag[i])) then
-                used[i] = true
-                hand[#hand + 1] = bag[i]
-                return true
-            end
-        end
-        return false
-    end
-    if not takeFirst("card", false) then takeFirst("card", true) end
-    if not takeFirst("die", false) then takeFirst("die", true) end
-    for _, i in ipairs(idx) do
-        if #hand >= n then break end
-        if not used[i] then used[i] = true; hand[#hand + 1] = bag[i] end
-    end
-    for i = #hand, 2, -1 do local j = math.random(i); hand[i], hand[j] = hand[j], hand[i] end
+    local hand = {}
+    for k = 1, math.min(n, #idx) do hand[k] = bag[idx[k]] end
     return hand
 end
 
