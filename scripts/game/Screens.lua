@@ -2081,25 +2081,25 @@ local function BuildTitlePage()
     }
 
     local titleBanner = UI.Panel {
-        width = "92%", maxWidth = 346, height = 120, alignSelf = "center",
+        width = "100%", maxWidth = 420, height = 148, alignSelf = "center",
         borderWidth = 0, backgroundColor = TRANSPARENT,
         children = {
             Views.ImageBackdrop { key = "title_logo", fit = "contain", fallbackColor = { 188, 128, 34, 235 } },
         },
     }
 
-    refs.titleStatLabel = UI.Label { text = "最高第 1 波 · 幸运徽章 0", fontSize = 13, fontWeight = "bold", fontColor = { 255, 232, 148, 255 }, textAlign = "center" }
+    refs.titleStatLabel = UI.Label { text = "最高第 1 波 · 幸运徽章 0", fontSize = 14, fontWeight = "bold", fontColor = { 255, 232, 148, 255 }, textAlign = "center" }
     local recordPill = FramedBox("ui_pill", SLICE_PILL, 12, {
-        height = 30, paddingHorizontal = 22, alignSelf = "center",
+        height = 32, paddingHorizontal = 24, marginTop = 2, alignSelf = "center",
         flexDirection = "row", justifyContent = "center", alignItems = "center", gap = 6,
     }, {
-        Views.Icon { kind = "star", size = 15 },
+        Views.Icon { kind = "star", size = 16 },
         refs.titleStatLabel,
     })
 
     refs.titleStartBtn = IconActionBtn {
         text = "开始冒险", variant = "hero_cta", fullImage = true,
-        width = 236, height = 78, minHeight = 78, padTop = 18, padBottom = 6, fontSize = 18, alignSelf = "center",
+        width = 244, height = 80, minHeight = 80, padTop = 18, padBottom = 6, fontSize = 18, alignSelf = "center",
         onClick = function()
             if Save.overwriteBlocked then
                 refs.cloudFailOverlay:Show()
@@ -2142,7 +2142,7 @@ local function BuildTitlePage()
 
     refs.titlePage = UI.Panel {
         position = "absolute", top = 0, left = 0, width = "100%", height = "100%",
-        flexDirection = "column", paddingTop = 8, paddingBottom = 16, paddingHorizontal = 10,
+        flexDirection = "column", paddingTop = 8, paddingBottom = 14, paddingHorizontal = 8,
         backgroundColor = PAL.bgDeep,
         children = {
             Views.ImageBackdrop { key = "title_bg", fit = "cover", fallbackColor = PAL.bgDeep },
@@ -2150,8 +2150,9 @@ local function BuildTitlePage()
                 children = { UI.Spacer(), refs.titleMusicBtn, refs.titleSfxBtn, setBtn } },
             titleBanner,
             recordPill,
-            UI.Spacer(),
+            UI.Panel { width = "100%", flexGrow = 4.5, flexBasis = 0, backgroundColor = TRANSPARENT, borderWidth = 0, pointerEvents = "none" },
             bottomCta,
+            UI.Panel { width = "100%", flexGrow = 1.0, flexBasis = 0, backgroundColor = TRANSPARENT, borderWidth = 0, pointerEvents = "none" },
         },
     }
     return refs.titlePage
