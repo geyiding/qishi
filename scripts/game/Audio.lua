@@ -43,6 +43,7 @@ local playingKey_ = nil            -- 当前实际在播的曲目
 local musicGain_ = 0               -- 当前音乐增益（用于淡入淡出）
 local fadeDir_ = 0                 -- -1 淡出旧曲 / +1 淡入新曲 / 0 稳定
 local musicPaused_ = false
+local loopCheckT_ = 0.5
 local FADE_OUT, FADE_IN = 0.6, 0.9
 
 local THROTTLE = {
@@ -156,6 +157,14 @@ function Audio.CurrentTrack()
     return musicKey_, playingKey_, fadeDir_, musicGain_, now_
 end
 
+-- 仅供自动化 QA：模拟曲目自然播完 / 查询是否在播
+function Audio._DebugStopMusic()
+    if musicSource_ then pcall(function() musicSource_:Stop() end) end
+end
+function Audio._DebugIsMusicPlaying()
+    return musicSource_ ~= nil and musicSource_.IsPlaying ~= nil and musicSource_:IsPlaying()
+end
+
 function Audio.PauseMusic()
     musicPaused_ = true
     applyMusicGain()
@@ -229,6 +238,17 @@ end
 function Audio.Update(dt)
     dt = dt or 0
     now_ = now_ + dt
+    -- 循环看门狗：部分平台（Web 端 mp3 流式解码）会忽略 SetLooped，曲目播完就停；
+    -- 每 0.5 秒检查一次，发现停播立即从头淡入续播，保证背景音乐永不中断
+    loopCheckT_ = loopCheckT_ - dt
+    if loopCheckT_ <= 0 then
+        loopCheckT_ = 0.5
+        if unlocked_ and settings_.music and fadeDir_ == 0 and playingKey_
+            and musicSource_ and musicSource_.IsPlaying and not musicSource_:IsPlaying() then
+            fadeDir_ = 1
+            if not startTrack(musicKey_, 0) then fadeDir_ = 0 end
+        end
+    end
     if fadeDir_ == -1 then
         musicGain_ = musicGain_ - Audio.MUSIC_GAIN * dt / FADE_OUT
         if musicGain_ <= 0 then

@@ -157,7 +157,7 @@ end
 
 ---------------------------------------------------------------------------
 -- 抛掷
--- @param hand table[]  袋子里抓出的物品 { kind, rank/suit | type }
+-- @param hand table[]  卡组里抓出的物品 { kind, rank/suit | type }
 -- @param coinHeads table  每件硬币的正反结果（下标对齐 hand）
 ---------------------------------------------------------------------------
 function Tray:Throw(hand, coinHeads)

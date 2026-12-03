@@ -1,6 +1,6 @@
 -- Game.lua
 -- 状态机：
---   title（标题主页）→ prep（备战：每波抓一把丢；教学关沿用三把固定脚本）→ battle（自动战斗）→ reward（进货三选一 / 精简袋子）→ prep …
+--   title（标题主页）→ prep（备战：每波抓一把丢；教学关沿用三把固定脚本）→ battle（自动战斗）→ reward（进货三选一 / 精简卡组）→ prep …
 --   城墙归零 → over；打完第 RUN_WAVES 波 → win
 -- 扩展玩法：Boss 厄运诅咒（骷髅牌 / 厄运黑骰）+ 金币净化、精简删件、传奇硬币图鉴、棋子外观、自动战斗与二倍速、3步引导。
 
@@ -126,6 +126,8 @@ function Game.Reset(opts)
     Game.mysteryBoxes = 0
     Game.boxBuys = 0
     Game.lastBoxPrize = nil
+    Game.pendingPromos = {}
+    Game.pendingImprint = nil
     Game.battle:Reset()
     Game.battle.wave = Game.wave
     Game.tray.count = 0
@@ -361,12 +363,12 @@ function Game.CanRemoveFromBag(bagIdx)
 end
 
 function Game.RemoveBagItemInReward(bagIdx)
-    if Game.state ~= "reward" then return false, "仅在进货阶段可精简袋子" end
+    if Game.state ~= "reward" then return false, "仅在进货阶段可精简卡组" end
     local ok, reason = Game.CanRemoveFromBag(bagIdx)
     if not ok then return false, reason end
     table.remove(Game.bag, bagIdx)
     Game.Emit("purify")
-    Game.ShowToast("已精简袋中一件物品", true)
+    Game.ShowToast("已从卡组移除一张", true)
     Game.NextWave()
     return true
 end
@@ -684,6 +686,124 @@ function Game.BuyMysteryBox()
     return true
 end
 
+---------------------------------------------------------------------------
+-- 流派系统：吸收献祭 / 印记 / 3★ 晋升
+---------------------------------------------------------------------------
+local function unitIndex(u)
+    for i, x in ipairs(Game.battle.units) do if x == u then return i end end
+end
+
+function Game.CanAbsorb()
+    if Game.isTutorial then return false, "教学关暂不开放吸收" end
+    if Game.state ~= "prep" then return false, "只能在备战阶段吸收" end
+    if Game.Busy() then return false, "请等待本把结算完成" end
+    if #Game.battle.units < 2 then return false, "场上至少需要 2 名英雄" end
+    return true
+end
+
+--- 献祭 donor 给 host；需要选印记时写入 Game.pendingImprint
+function Game.AbsorbUnit(donorIdx, hostIdx)
+    local ok, why = Game.CanAbsorb()
+    if not ok then return false, why end
+    local donor = Game.battle.units[donorIdx]
+    local host = Game.battle.units[hostIdx]
+    if not donor or not host then return false, "无效目标" end
+    local base = Config.UNITS[donor.type]
+    local mul = Config.STAR_MUL[donor.star or 1] or 1
+    local cr = Config.ABSORB_CONVERT_RATIO or 0.2
+    local convertHp = (base.hp * mul + (donor.absorbHp or 0)) * cr
+    local convertAtk = (base.atk * mul + (donor.absorbAtk or 0)) * cr
+    local donorType = donor.type
+    local okA, msg, needImprint = Game.battle:Absorb(donorIdx, hostIdx)
+    if not okA then return false, msg end
+    if needImprint then
+        local offers, used = {}, {}
+        for _, iid in ipairs(host.imprints or {}) do used[iid] = true end
+        for _, iid in ipairs(Config.CLASS_IMPRINTS[donorType] or {}) do
+            if not used[iid] then offers[#offers + 1] = iid; used[iid] = true end
+        end
+        local pool = {}
+        for _, iid in ipairs(Config.IMPRINT_ORDER) do if not used[iid] then pool[#pool + 1] = iid end end
+        while #offers < 3 and #pool > 0 do
+            offers[#offers + 1] = table.remove(pool, math.random(#pool))
+        end
+        Game.pendingImprint = { host = host, offers = offers, convertHp = convertHp, convertAtk = convertAtk, donorType = donorType }
+    end
+    Game.dirty = true
+    Game.Emit("save")
+    return true, msg, needImprint
+end
+
+--- 选择印记（idx = 1..3），或 "convert" 放弃印记换取额外属性
+function Game.PickImprint(choice)
+    local pi = Game.pendingImprint
+    if not pi or not pi.host then return false end
+    local host = pi.host
+    Game.pendingImprint = nil
+    if not unitIndex(host) then return false end
+    local oldMax = math.max(1, host.maxHp or 1)
+    local ratio = math.max(0, math.min(1, (host.hp or oldMax) / oldMax))
+    local label
+    if choice == "convert" then
+        host.absorbHp = (host.absorbHp or 0) + (pi.convertHp or 0)
+        host.absorbAtk = (host.absorbAtk or 0) + (pi.convertAtk or 0)
+        label = "属性强化"
+    else
+        local iid = pi.offers[choice]
+        if not iid or not Config.IMPRINTS[iid] then return false end
+        host.imprints = host.imprints or {}
+        if #host.imprints < (Config.MAX_IMPRINTS or 3) then host.imprints[#host.imprints + 1] = iid end
+        label = "印记·" .. Config.IMPRINTS[iid].name
+    end
+    local newMax = Game.battle:GetUnitStats(host)
+    host.maxHp = newMax
+    host.hp = math.max(1, math.floor(newMax * ratio + 0.5))
+    Game.battle:Vfx("rune_circle", host.x, host.y - Battle.CARD_H * 0.5, { scale = 0.9 })
+    Game.battle:Float(host.x, host.y - Battle.CARD_H - 10, label, Config.PAL.luck, 14)
+    Game.Emit("combo")
+    Game.dirty = true
+    Game.Emit("save")
+    return true
+end
+
+function Game.QueuePromotion(u)
+    Game.pendingPromos = Game.pendingPromos or {}
+    for _, x in ipairs(Game.pendingPromos) do if x == u then return end end
+    Game.pendingPromos[#Game.pendingPromos + 1] = u
+    if Game.autoMode then Game.PromoteUnit(u, 1) end
+end
+
+--- 下一个仍在场、待晋升的英雄（失效的自动剔除）
+function Game.NextPendingPromotion()
+    local q = Game.pendingPromos or {}
+    while #q > 0 do
+        local u = q[1]
+        if u.promo or not unitIndex(u) then table.remove(q, 1) else return u end
+    end
+    return nil
+end
+
+function Game.PromoteUnit(u, optIdx)
+    local list = u and Config.PROMOTIONS[u.type]
+    local p = list and list[optIdx]
+    if not p or u.promo then return false end
+    local oldMax = math.max(1, u.maxHp or 1)
+    local ratio = math.max(0, math.min(1, (u.hp or oldMax) / oldMax))
+    u.promo = p.id
+    u.promoPending = false
+    for i = #(Game.pendingPromos or {}), 1, -1 do
+        if Game.pendingPromos[i] == u then table.remove(Game.pendingPromos, i) end
+    end
+    local newMax = Game.battle:GetUnitStats(u)
+    u.maxHp = newMax
+    if not u.dead then u.hp = math.max(1, math.floor(newMax * ratio + 0.5)) end
+    Game.battle:StarUpFx(u)
+    Game.battle:Float(u.x, u.y - Battle.CARD_H - 22, "晋升·" .. p.name, Config.PAL.luck, 15)
+    Game.dirty = true
+    Game.Emit("save")
+    return true
+end
+
 function Game.EquipFromInventory(invIdx, unitIdx)
     if Game.state == "title" or Game.state == "over" or Game.state == "win" then
         return false, "当前阶段不可佩戴装备"
@@ -721,7 +841,7 @@ function Game.OpenMysteryBox(forcedRoll)
             sub = eq.desc,
             icon = eq.icon,
             col = eq.col,
-            note = "已放入「装备行囊」（不占牌袋），可随时直接贴给场上英雄！",
+            note = "已放入「装备行囊」（不占卡组），可随时直接贴给场上英雄！",
         }
     elseif r < 0.75 then
         local rankKey = RARE_BOX_RANKS[math.random(#RARE_BOX_RANKS)]
@@ -738,7 +858,7 @@ function Game.OpenMysteryBox(forcedRoll)
             sub = uDef.desc,
             icon = uType,
             col = uFace.color,
-            note = "已加入出征牌袋，下一把抓牌即有机会抽中上阵！",
+            note = "已加入卡组，下一把抓牌即有机会抽中上阵！",
         }
     elseif r < 0.90 then
         local fRanks = Config.FIELD_RANK_ORDER or { "TF", "TW", "TS", "TT" }
@@ -756,7 +876,7 @@ function Game.OpenMysteryBox(forcedRoll)
             sub = fDef.desc,
             icon = fType,
             col = fFace.color,
-            note = "已加入出征牌袋，打出即可立即布置战场地形或防御机关！",
+            note = "已加入卡组，打出即可立即布置战场地形或防御机关！",
         }
     else
         local order = Config.EQUIP_ORDER or { "blood_blade" }
@@ -774,7 +894,7 @@ function Game.OpenMysteryBox(forcedRoll)
             sub = eq.desc .. "；同时获赠 15 金币与城墙上限 +4！",
             icon = eq.icon,
             col = Config.PAL.luck,
-            note = "装备已进「装备行囊」（不占牌袋），金币与城防同步到账！",
+            note = "装备已进「装备行囊」（不占卡组），金币与城防同步到账！",
         }
     end
     Game.lastBoxPrize = prize
@@ -812,16 +932,16 @@ local function injectCursesForWave(w)
     if w == 4 then
         Game.bag[#Game.bag + 1] = { kind = "card", rank = "X", suit = "S", curse = true }
         Game.Emit("curse")
-        Game.ShowToast("厄运降临：袋中混入「骷髅诅咒」", false)
+        Game.ShowToast("厄运降临：卡组混入「骷髅诅咒」", false)
     elseif w == 6 then
         Game.bag[#Game.bag + 1] = { kind = "card", rank = "X", suit = "S", curse = true }
         Game.bag[#Game.bag + 1] = { kind = "die", type = "doom", curse = true }
         Game.Emit("curse")
-        Game.ShowToast("骰魔遗恨：袋中混入双厄运", false)
+        Game.ShowToast("骰魔遗恨：卡组混入双厄运", false)
     elseif w == 8 then
         Game.bag[#Game.bag + 1] = { kind = "die", type = "doom", curse = true }
         Game.Emit("curse")
-        Game.ShowToast("厄运蔓延：袋中混入「厄运黑骰」", false)
+        Game.ShowToast("厄运蔓延：卡组混入「厄运黑骰」", false)
     end
 end
 
@@ -943,6 +1063,8 @@ function Game.ExportRun()
         units[#units + 1] = {
             type = u.type, star = u.star, suit = u.suit, row = u.row, slot = u.slot,
             divine = u.divine == true, equips = eq,
+            absorbHp = u.absorbHp, absorbAtk = u.absorbAtk, absorbLv = u.absorbLv,
+            imprints = u.imprints, promo = u.promo, promoPending = u.promoPending == true,
         }
     end
     local eqInv = {}
@@ -1010,11 +1132,21 @@ function Game.ImportRun(r)
                 homeX = hx, homeY = hy, x = hx, y = hy,
                 cdT = 0.2, atkAnim = 0, flash = 0, dead = false, hp = 1, maxHp = 1, shield = 0,
             }
+            u.absorbHp = tonumber(su.absorbHp) or 0
+            u.absorbAtk = tonumber(su.absorbAtk) or 0
+            u.absorbLv = tonumber(su.absorbLv) or 0
+            u.imprints = {}
+            for _, iid in ipairs(su.imprints or {}) do
+                if Config.IMPRINTS[iid] and #u.imprints < (Config.MAX_IMPRINTS or 3) then u.imprints[#u.imprints + 1] = iid end
+            end
+            if su.promo and Config.PROMO_BY_ID[su.promo] then u.promo = su.promo end
             local hp = Game.battle:GetUnitStats(u)
             u.hp, u.maxHp = hp, hp
             Game.battle.units[#Game.battle.units + 1] = u
+            if not u.promo and (u.star or 1) >= 3 then Battle.CheckPromotion(Game.battle, u) end
         end
     end
+    Game.battle:RecalcSynergy()
     if type(r.rewardIds) == "table" and #r.rewardIds > 0 then
         local map = {}
         for _, rw in ipairs(Config.REWARDS) do map[rw.id] = rw end

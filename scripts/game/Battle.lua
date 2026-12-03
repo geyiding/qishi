@@ -81,6 +81,7 @@ function Battle:Reset()
     self.shake = 0
     self.time = 0
     self.boss = nil
+    self:RecalcSynergy()
 end
 
 ---------------------------------------------------------------------------
@@ -180,6 +181,9 @@ function Battle:DeployField(fieldType, level)
     end
     local fc = (Config.FACES[fieldType] and Config.FACES[fieldType].color) or Config.PAL.luck
     self:Burst(Battle.W / 2, 195, 16, fc, 120, 3)
+    if def.category == "terrain" then
+        self.flash, self.flashColor = 0.38, fc       -- 地形降临：全场染色闪光
+    end
     local FIELD_FX = { frost_field = "ice_nova", war_forge = "fire_pillar", spike_trap = "earth_spikes", arrow_tower = "spawn_smoke" }
     if fieldType == "arrow_tower" then
         self:Vfx("spawn_smoke", Battle.W - 22, Battle.BACK_Y - 20, { scale = 0.9 })
@@ -189,45 +193,80 @@ function Battle:DeployField(fieldType, level)
     self:Float(Battle.W / 2, 175, "部署·" .. def.name, fc, 14)
 end
 
+-- 全队羁绊增益（Battle:RecalcSynergy 刷新；场上只有一个战场实例）
+local TEAM = {}
+local SUIT_COUNT = { S = 0, H = 0, C = 0, D = 0 }
+
 local function suitMul(self, u)
-    return (self.flushSuit and self.flushSuit == u.suit) and 2 or 1
+    return ((SUIT_COUNT[u.suit or "S"] or 0) >= (Config.SUIT_SYNERGY_NEED or 3)) and 2 or 1
 end
 
+local BONUS_KEYS = { "hpPct", "atkPct", "spdPct", "skillPct", "lifesteal", "dmgRed", "thorns", "deathBlastPct",
+    "splashPct", "bossDmg", "killHeal", "regenPct", "startShield", "auraSpd" }
+
+local function addBonus(b, src)
+    if not src then return end
+    for _, k in ipairs(BONUS_KEYS) do
+        if src[k] then b[k] = b[k] + src[k] end
+    end
+    if src.critChance then
+        b.critChance = b.critChance + src.critChance
+        b.critMul = math.max(b.critMul, src.critMul or 1.8)
+    end
+    if src.slowOnHit then b.slowOnHit = math.min(b.slowOnHit, src.slowOnHit) end
+    if src.deathSummon then b.deathSummon = b.deathSummon + src.deathSummon end
+    if src.minionCap then b.minionCap = b.minionCap + src.minionCap end
+    if src.taunt then b.taunt = true end
+    if src.doubleEvery then
+        b.doubleEvery = b.doubleEvery and math.min(b.doubleEvery, src.doubleEvery) or src.doubleEvery
+    end
+end
+
+--- 汇总一名英雄的全部加成：装备 + 吸收印记 + 3★ 晋升 + 阵营羁绊
 local function equipBonuses(u)
     local b = {
         hpPct = 0, atkPct = 0, spdPct = 0, skillPct = 0,
         lifesteal = 0, doubleEvery = nil, dmgRed = 0,
         critChance = 0, critMul = 1, thorns = 0, deathBlastPct = 0,
+        splashPct = 0, bossDmg = 0, killHeal = 0, regenPct = 0, startShield = 0, auraSpd = 0,
+        slowOnHit = 1, deathSummon = 0, minionCap = 0, taunt = false,
     }
-    local list = u and u.equips
-    if not list or #list == 0 then return b end
-    local featherCount = 0
-    for _, eid in ipairs(list) do
-        local eq = Config.EQUIPS and Config.EQUIPS[eid]
-        if eq then
-            b.hpPct = b.hpPct + (eq.hpPct or 0)
-            b.atkPct = b.atkPct + (eq.atkPct or 0)
-            b.spdPct = b.spdPct + (eq.spdPct or 0)
-            b.skillPct = b.skillPct + (eq.skillPct or 0)
-            b.lifesteal = b.lifesteal + (eq.lifesteal or 0)
-            b.dmgRed = b.dmgRed + (eq.dmgRed or 0)
-            b.thorns = b.thorns + (eq.thorns or 0)
-            b.deathBlastPct = b.deathBlastPct + (eq.deathBlastPct or 0)
-            if eq.critChance then
-                b.critChance = b.critChance + eq.critChance
-                b.critMul = math.max(b.critMul, eq.critMul or 1.8)
-            end
-            if eq.doubleEvery then
-                featherCount = featherCount + 1
-                local d = featherCount >= 2 and math.max(2, eq.doubleEvery - 1) or eq.doubleEvery
-                b.doubleEvery = b.doubleEvery and math.min(b.doubleEvery, d) or d
+    if not u then return b end
+    local list = u.equips
+    if list and #list > 0 then
+        local featherCount = 0
+        for _, eid in ipairs(list) do
+            local eq = Config.EQUIPS and Config.EQUIPS[eid]
+            if eq then
+                b.hpPct = b.hpPct + (eq.hpPct or 0)
+                b.atkPct = b.atkPct + (eq.atkPct or 0)
+                b.spdPct = b.spdPct + (eq.spdPct or 0)
+                b.skillPct = b.skillPct + (eq.skillPct or 0)
+                b.lifesteal = b.lifesteal + (eq.lifesteal or 0)
+                b.dmgRed = b.dmgRed + (eq.dmgRed or 0)
+                b.thorns = b.thorns + (eq.thorns or 0)
+                b.deathBlastPct = b.deathBlastPct + (eq.deathBlastPct or 0)
+                if eq.critChance then
+                    b.critChance = b.critChance + eq.critChance
+                    b.critMul = math.max(b.critMul, eq.critMul or 1.8)
+                end
+                if eq.doubleEvery then
+                    featherCount = featherCount + 1
+                    local d = featherCount >= 2 and math.max(2, eq.doubleEvery - 1) or eq.doubleEvery
+                    b.doubleEvery = b.doubleEvery and math.min(b.doubleEvery, d) or d
+                end
             end
         end
     end
+    for _, iid in ipairs(u.imprints or {}) do addBonus(b, Config.IMPRINTS[iid]) end
+    if u.promo then addBonus(b, Config.PROMO_BY_ID[u.promo]) end
+    if u.type ~= "minion" or u.owner then addBonus(b, TEAM) end
+    if u.auraSpdBonus and u.auraSpdBonus > 0 then b.spdPct = b.spdPct + u.auraSpdBonus end
     b.dmgRed = math.min(0.60, b.dmgRed)
     b.critChance = math.min(0.85, b.critChance)
     return b
 end
+Battle.UnitBonuses = equipBonuses
 
 local function unitStats(self, u)
     local base = Config.UNITS[u.type]
@@ -238,9 +277,9 @@ local function unitStats(self, u)
     local buffAtk = (u.buffT and u.buffT > 0) and (u.buffAtk or 0) or 0
     local eb = equipBonuses(u)
     local ownerSkillMul = u.ownerSkillMul or 1
-    local atk = base.atk * mul * typeMul * self.globalAtk * (self.waveAtk + forgeBonus + buffAtk) * (1 + eb.atkPct) * ownerSkillMul
+    local atk = (base.atk * mul + (u.absorbAtk or 0)) * typeMul * self.globalAtk * (self.waveAtk + forgeBonus + buffAtk) * (1 + eb.atkPct) * ownerSkillMul
     if u.suit == "S" then atk = atk * (1 + Config.SUIT_ATK * suitMul(self, u)) end
-    local hp = base.hp * mul * (1 + eb.hpPct) * ownerSkillMul
+    local hp = (base.hp * mul + (u.absorbHp or 0)) * (1 + eb.hpPct) * ownerSkillMul
     return hp, atk
 end
 
@@ -285,7 +324,19 @@ end
 
 local function absorbEquips(self, keep, removed)
     keep.equips = keep.equips or {}
-    if not removed or not removed.equips then return end
+    if not removed then return end
+    -- 合星继承：吸收属性 / 吸收等级 / 印记（最多 3 个）/ 晋升
+    keep.absorbHp = (keep.absorbHp or 0) + (removed.absorbHp or 0)
+    keep.absorbAtk = (keep.absorbAtk or 0) + (removed.absorbAtk or 0)
+    keep.absorbLv = (keep.absorbLv or 0) + (removed.absorbLv or 0)
+    keep.imprints = keep.imprints or {}
+    for _, iid in ipairs(removed.imprints or {}) do
+        local has = false
+        for _, k in ipairs(keep.imprints) do if k == iid then has = true break end end
+        if not has and #keep.imprints < (Config.MAX_IMPRINTS or 3) then keep.imprints[#keep.imprints + 1] = iid end
+    end
+    if removed.promo and not keep.promo then keep.promo = removed.promo end
+    if not removed.equips then return end
     local maxSlots = Config.MAX_UNIT_EQUIPS or 2
     for _, eid in ipairs(removed.equips) do
         if #keep.equips < maxSlots then
@@ -294,6 +345,90 @@ local function absorbEquips(self, keep, removed)
             self.game.equipInventory[#self.game.equipInventory + 1] = eid
         end
     end
+end
+
+--- 升到 3★ 且尚未晋升：通知 Game 排队弹出「晋升二选一」
+local function checkPromotion(self, u)
+    if (u.star or 1) >= 3 and not u.promo and not u.promoPending and Config.PROMOTIONS[u.type] then
+        u.promoPending = true
+        if self.game and self.game.QueuePromotion then self.game.QueuePromotion(u) end
+    end
+end
+Battle.CheckPromotion = checkPromotion
+
+--- 重新统计阵营羁绊与同花色人数（召唤 / 合星 / 吸收 / 读档 / 开战时调用）
+function Battle:RecalcSynergy()
+    for k in pairs(TEAM) do TEAM[k] = nil end
+    for k in pairs(SUIT_COUNT) do SUIT_COUNT[k] = 0 end
+    self.factionCount = self.factionCount or {}
+    self.factionTier = self.factionTier or {}
+    for fk in pairs(Config.FACTIONS) do self.factionCount[fk] = 0; self.factionTier[fk] = 0 end
+    for _, u in ipairs(self.units) do
+        local fk = Config.UNIT_FACTION[u.type]
+        if fk then self.factionCount[fk] = self.factionCount[fk] + 1 end
+        if u.suit and SUIT_COUNT[u.suit] then SUIT_COUNT[u.suit] = SUIT_COUNT[u.suit] + 1 end
+    end
+    for fk, f in pairs(Config.FACTIONS) do
+        local n = self.factionCount[fk]
+        local best
+        for ti, tier in ipairs(f.tiers) do
+            if n >= tier.need then best = tier; self.factionTier[fk] = ti end
+        end
+        if best then
+            for key, v in pairs(best) do
+                if type(v) == "number" and key ~= "need" then
+                    if key == "critMul" then TEAM.critMul = math.max(TEAM.critMul or 0, v)
+                    else TEAM[key] = (TEAM[key] or 0) + v end
+                end
+            end
+        end
+    end
+    self.suitCount = SUIT_COUNT
+end
+
+function Battle:SuitSynergyActive(suit)
+    return (SUIT_COUNT[suit] or 0) >= (Config.SUIT_SYNERGY_NEED or 3)
+end
+
+--- 吸收献祭：donor 献祭给 host，返回 ok, msg, needImprint
+function Battle:Absorb(donorIdx, hostIdx)
+    local donor, host = self.units[donorIdx], self.units[hostIdx]
+    if not donor or not host or donor == host then return false, "请选择另一名英雄作为宿主" end
+    local base = Config.UNITS[donor.type]
+    local mul = Config.STAR_MUL[donor.star or 1] or 1
+    local ratio = Config.ABSORB_RATIO or 0.4
+    local gainHp = (base.hp * mul + (donor.absorbHp or 0)) * ratio
+    local gainAtk = (base.atk * mul + (donor.absorbAtk or 0)) * ratio
+    local oldMax = math.max(1, host.maxHp or 1)
+    local hpRatio = math.max(0, math.min(1, (host.hp or oldMax) / oldMax))
+    host.absorbHp = (host.absorbHp or 0) + gainHp
+    host.absorbAtk = (host.absorbAtk or 0) + gainAtk
+    host.absorbLv = (host.absorbLv or 0) + 1
+    -- 献祭者装备转交宿主（满了进行囊），印记不转移
+    local maxSlots = Config.MAX_UNIT_EQUIPS or 2
+    host.equips = host.equips or {}
+    for _, eid in ipairs(donor.equips or {}) do
+        if #host.equips < maxSlots then host.equips[#host.equips + 1] = eid
+        elseif self.game and self.game.equipInventory then self.game.equipInventory[#self.game.equipInventory + 1] = eid end
+    end
+    table.remove(self.units, donorIdx)
+    for i = #self.minions, 1, -1 do
+        if self.minions[i].owner == donor then table.remove(self.minions, i) end
+    end
+    local newMax = unitStats(self, host)
+    host.maxHp = newMax
+    host.hp = math.max(1, math.floor(newMax * hpRatio + 0.5))
+    self:RecalcSynergy()
+    -- 演出：献祭者化作能量流向宿主
+    local dc = Config.FACES[donor.type] and Config.FACES[donor.type].color or Config.PAL.luck
+    self:Particle("dash_trail", donor.x, donor.y - Battle.CARD_H * 0.5, 0, 0, 0.4, 12, dc, host.x, host.y - Battle.CARD_H * 0.5)
+    self:Vfx("death_puff", donor.x, donor.y - Battle.CARD_H * 0.5, { scale = 0.8, silent = true })
+    self:Vfx("level_up", host.x, host.y - Battle.CARD_H * 0.6, { scale = 1.0, delay = 0.15 })
+    self:Burst(host.x, host.y - Battle.CARD_H * 0.5, 16, dc, 110, 3)
+    self:Float(host.x, host.y - Battle.CARD_H - 8, "吸收 Lv" .. host.absorbLv, Config.PAL.luck, 14)
+    if self.game and self.game.Emit then self.game.Emit("merge") end
+    local needImprint = Config.IMPRINT_LEVELS[host.absorbLv] == true and #(host.imprints or {}) < (Config.MAX_IMPRINTS or 3)
+    return true, "吸收成功", needImprint
 end
 
 function Battle:GetUnitStats(u)
@@ -374,6 +509,8 @@ function Battle:Summon(type, star, suit, divine)
         if keep.star < 3 and self:CountUnits(type, keep.star) >= Config.MERGE_COUNT then
             self:MergeChain(type, keep.star)
         end
+        checkPromotion(self, keep)
+        self:RecalcSynergy()
         return "merge"
     end
 
@@ -399,6 +536,8 @@ function Battle:Summon(type, star, suit, divine)
         if star < 3 and self:CountUnits(type, star) >= Config.MERGE_COUNT then
             self:MergeChain(type, star)
         end
+        checkPromotion(self, u)
+        self:RecalcSynergy()
         return "summon"
     end
 
@@ -424,8 +563,10 @@ function Battle:MergeChain(type, star)
         keep.star = star + 1
         refreshUnit(self, keep)
         self:StarUpFx(keep)
+        checkPromotion(self, keep)
         star = keep.star
     end
+    self:RecalcSynergy()
 end
 
 function Battle:HealWall(n)
@@ -464,7 +605,15 @@ function Battle:StartWave(n)
     self.pendingDoomPips = 0
     self.pendingThunder = self.waveThunder or 0
     self.thunderTimer = 1.6
+    self:RecalcSynergy()
     self:ApplyWaveShield()
+    -- 印记 / 晋升 / 羁绊带来的开战护盾
+    for _, u in ipairs(self.units) do
+        local eb = equipBonuses(u)
+        if eb.startShield > 0 and not u.dead then
+            u.shield = math.max(u.shield or 0, math.floor(u.maxHp * eb.startShield))
+        end
+    end
     print(string.format("[Battle] Wave %d start, %d enemies (doomBuff=%.2f)", n, #self.queue, self.doomBuff))
 end
 
@@ -520,17 +669,34 @@ end
 function Battle:DamageEnemy(e, dmg, src, quiet)
     if e.dead then return end
     local isCrit = false
-    if src and src.type and not quiet then
-        local eb = equipBonuses(src)
-        if eb.critChance > 0 and math.random() < eb.critChance then
-            dmg = dmg * (eb.critMul or 2.0)
+    local sb = (src and src.type) and equipBonuses(src) or nil
+    if sb and not quiet then
+        if sb.critChance > 0 and math.random() < sb.critChance then
+            dmg = dmg * (sb.critMul or 2.0)
             isCrit = true
         end
+        if e.isBoss and sb.bossDmg > 0 then dmg = dmg * (1 + sb.bossDmg) end
     end
     e.hp = e.hp - dmg
     if isCrit then
         self:Vfx("crit_burst", e.x, e.y, { scale = 0.8, rot = randRot(1.2) })
     end
+    -- 印记 / 晋升：命中减速 + 溅射（溅射伤害走 quiet，不再二次触发）
+    if sb and not quiet then
+        if sb.slowOnHit < 1 then
+            e.slowT = math.max(e.slowT or 0, 1.0)
+            e.slowMul = math.min(e.slowMul or 1, sb.slowOnHit)
+        end
+        if sb.splashPct > 0 then
+            for _, o in ipairs(self.enemies) do
+                if o ~= e and not o.dead then
+                    local ox, oy = o.x - e.x, o.y - e.y
+                    if ox * ox + oy * oy <= 46 * 46 then self:DamageEnemy(o, dmg * sb.splashPct, src, true) end
+                end
+            end
+        end
+    end
+    local eb = sb
     if src and src.type and not quiet and not src.dead then
         local eb = equipBonuses(src)
         if eb.lifesteal > 0 and src.hp < src.maxHp then
@@ -568,6 +734,13 @@ function Battle:DamageEnemy(e, dmg, src, quiet)
         local g = Config.ENEMIES[e.kind].gold
         if src and src.suit == "D" then g = g + Config.SUIT_GOLD * suitMul(self, src) end
         self.game.AddGold(g, e.x, e.y)
+        if eb and eb.killHeal > 0 and src and not src.dead and src.maxHp then
+            local heal = math.min(src.maxHp - src.hp, src.maxHp * eb.killHeal)
+            if heal > 0 then
+                src.hp = src.hp + heal
+                self:Float(src.x, src.y - Battle.CARD_H * 0.72, "+" .. math.floor(heal + 0.5), Config.PAL.good, 11)
+            end
+        end
         if e.isBoss then
             self:Vfx("fire_explosion", e.x, e.y, { scale = 1.6 })
             self:Vfx("shockwave_ring", e.x, e.y, { scale = 1.8, delay = 0.08, silent = true })
@@ -609,6 +782,10 @@ local function damageUnit(self, u, dmg, attacker)
         local cy = u.y - Battle.CARD_H * 0.5
         self:Burst(u.x, cy, 10, Config.PAL.textDim, 80, 2.5)
         self:Vfx("death_puff", u.x, cy, { scale = 0.8, silent = true })
+        if (eb.deathSummon or 0) > 0 and u.type ~= "minion" and self.spawnMinionFor then
+            for _ = 1, eb.deathSummon do self:spawnMinionFor(u) end
+            self:Float(u.x, cy - 30, "亡语!", Config.FACES.necro.color, 13)
+        end
         if eb.deathBlastPct > 0 and (u.maxHp or 0) > 0 then
             local blastDmg = u.maxHp * eb.deathBlastPct
             self:Particle("ring", u.x, cy, 0, 0, 0.4, 130, Config.PAL.doom)
@@ -650,7 +827,7 @@ local function pickBlocker(self, e)
         for _, u in ipairs(self.units) do
             if not u.dead and u.row == row then
                 local d = math.abs(u.x - e.x) + math.max(0, u.y - e.y) * 0.35
-                if Config.UNITS[u.type].taunt then d = d - 90 end
+                if Config.UNITS[u.type].taunt or (u.promo and Config.PROMO_BY_ID[u.promo] and Config.PROMO_BY_ID[u.promo].taunt) then d = d - 90 end
                 if d < bestD then best, bestD = u, d end
             end
         end
@@ -665,7 +842,8 @@ local function pickRangedAllyTarget(self, e)
         local dx, dy = u.x - e.x, uy - e.y
         local d = math.sqrt(dx * dx + dy * dy)
         if d <= e.range then
-            local score = d - (Config.UNITS[u.type].taunt and 80 or 0)
+            local isTaunt = Config.UNITS[u.type].taunt or (u.promo and Config.PROMO_BY_ID[u.promo] and Config.PROMO_BY_ID[u.promo].taunt)
+            local score = d - (isTaunt and 80 or 0)
             if score < bestD then best, bestD = u, score end
         end
     end)
@@ -722,6 +900,7 @@ local function countOwnerMinions(self, owner)
 end
 
 local function spawnMinion(self, owner)
+    if #(self.minions or {}) >= 16 then return end
     local star = owner.star or 1
     local eb = equipBonuses(owner)
     local offX = ((countOwnerMinions(self, owner) % 2 == 0) and -1 or 1) * 18
@@ -742,6 +921,11 @@ local function spawnMinion(self, owner)
     self:Particle("pillar", m.x, m.y, 0, 0, 0.5, 22, Config.FACES.necro.color)
     self:Burst(m.x, m.y - 12, 8, Config.FACES.necro.color, 80, 2.2)
     self:Vfx("summon_portal", m.x, m.y - 14, { scale = 0.75, ground = true })
+end
+
+--- 亡语印记：任意英雄阵亡时以其为主人召唤古墓骸卫
+function Battle:spawnMinionFor(owner)
+    spawnMinion(self, owner)
 end
 
 -- 未配置职业预设时，按弹道类型兜底的精灵与命中特效
@@ -813,6 +997,9 @@ local function updateAllyUnit(self, u, dt)
     if u.suit == "H" and u.hp < u.maxHp then
         u.hp = math.min(u.maxHp, u.hp + u.maxHp * Config.SUIT_REGEN * suitMul(self, u) * dt)
     end
+    if eb.regenPct > 0 and u.hp < u.maxHp then
+        u.hp = math.min(u.maxHp, u.hp + u.maxHp * eb.regenPct * dt)
+    end
 
     -- 主动迎敌（近战 / 坦克 / 刺客卡牌往前方交锋位置移动）
     if isMeleeKind(def.kind) then
@@ -858,7 +1045,7 @@ local function updateAllyUnit(self, u, dt)
     if def.kind == "summon" and self.active then
         u.summonCdT = (u.summonCdT or 0) - dt * spd
         if u.summonCdT <= 0 then
-            local maxMinions = (def.maxMinions or 2) + math.max(0, (u.star or 1) - 1)
+            local maxMinions = (def.maxMinions or 2) + math.max(0, (u.star or 1) - 1) + (eb.minionCap or 0)
             if countOwnerMinions(self, u) < maxMinions and #(self.minions or {}) < 14 then
                 spawnMinion(self, u)
                 u.atkAnim = 0.2
@@ -989,6 +1176,27 @@ end
 
 function Battle:Update(dt)
     self.time = self.time + dt
+    -- 光环攻速（战歌印记 / 战争指挥官）：每帧按距离给周围友军挂加成
+    for _, u in ipairs(self.units) do u.auraSpdBonus = 0 end
+    for _, src in ipairs(self.units) do
+        if not src.dead and (src.imprints or src.promo) then
+            local aura = 0
+            for _, iid in ipairs(src.imprints or {}) do
+                local im = Config.IMPRINTS[iid]
+                if im and im.auraSpd then aura = aura + im.auraSpd end
+            end
+            local pr = src.promo and Config.PROMO_BY_ID[src.promo]
+            if pr and pr.auraSpd then aura = aura + pr.auraSpd end
+            if aura > 0 then
+                for _, a in ipairs(self.units) do
+                    if a ~= src and not a.dead then
+                        local dx, dy = a.x - src.x, a.y - src.y
+                        if dx * dx + dy * dy <= 150 * 150 then a.auraSpdBonus = a.auraSpdBonus + aura end
+                    end
+                end
+            end
+        end
+    end
     if self.flash > 0 then self.flash = self.flash - dt end
     if self.shake > 0 then self.shake = self.shake - dt end
 

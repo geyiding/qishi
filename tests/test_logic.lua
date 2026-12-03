@@ -703,5 +703,75 @@ do
     check("summon units land after second tap fade-out", Game.resolveT < 0 and #Game.battle.units > 0)
 end
 
+-- 16. 流派系统：吸收献祭 / 印记 / 阵营羁绊 / 同花色翻倍 / 3★ 晋升 / 存档往返
+do
+    local Battle = require("game/Battle")
+    Game.Init()
+    Game.Reset({ skipTutorial = true })
+    local b = Game.battle
+    b:Summon("sword", 1, "S")
+    b:Summon("bow", 1, "C")
+    local host = b.units[1]
+    local hp0, atk0 = b:GetUnitStats(host)
+    local ok, _, needImprint = Game.AbsorbUnit(2, 1)
+    local hp1, atk1 = b:GetUnitStats(host)
+    check("absorb removes donor and grows host by ~40% of donor stats",
+        ok and #b.units == 1 and host.absorbLv == 1 and hp1 > hp0 and atk1 > atk0
+        and math.abs((hp1 - hp0) - Config.UNITS.bow.hp * 0.4) < 2)
+    check("first absorb offers 3 imprints led by donor class",
+        needImprint and Game.pendingImprint and #Game.pendingImprint.offers == 3
+        and Game.pendingImprint.offers[1] == Config.CLASS_IMPRINTS.bow[1])
+    Game.PickImprint(1)
+    check("picked imprint attaches to host", host.imprints and host.imprints[1] == "rapid" and Game.pendingImprint == nil)
+    local eb = Battle.UnitBonuses(host)
+    check("imprint bonus flows into unit bonuses", eb.spdPct >= 0.2 - 1e-6)
+
+    -- 献祭需要备战阶段
+    Game.state = "battle"
+    local okB = Game.AbsorbUnit(1, 1)
+    check("absorb blocked outside prep", not okB)
+    Game.state = "prep"
+
+    -- 阵营羁绊：骑士团 2 名 → 受伤 -8%
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle
+    b:Summon("sword", 1, "S")
+    b:Summon("shield", 1, "S")
+    b:Summon("bard", 1, "S")
+    check("royal faction counts 3 and reaches tier 1", b.factionCount.royal == 3 and b.factionTier.royal == 1)
+    check("faction bonus applies team-wide", Battle.UnitBonuses(b.units[1]).dmgRed >= 0.08 - 1e-6)
+    check("3 same-suit units activate suit synergy", b:SuitSynergyActive("S"))
+
+    -- 3★ 晋升：直接召唤 3★ 进入待晋升队列，选择后获得加成
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle
+    b:Summon("mage", 3, "H")
+    local m = b.units[1]
+    check("3-star unit queues promotion", m.promoPending and Game.NextPendingPromotion() == m)
+    local atkBefore = select(2, b:GetUnitStats(m))
+    Game.PromoteUnit(m, 2)
+    local atkAfter = select(2, b:GetUnitStats(m))
+    check("promotion applies and leaves queue", m.promo == "mage_star" and atkAfter > atkBefore * 1.5 and Game.NextPendingPromotion() == nil)
+
+    -- 合星继承吸收与印记
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle
+    b:Summon("sword", 1, "S")
+    b:Summon("priest", 1, "H")
+    Game.AbsorbUnit(2, 1)
+    Game.PickImprint(1)
+    b:Summon("sword", 1, "D")
+    b:Summon("sword", 1, "C")
+    local merged = b.units[1]
+    check("merge keeps absorb level and imprints", #b.units == 1 and merged.star == 2 and merged.absorbLv == 1 and merged.imprints[1] == "mending")
+
+    -- 存档往返
+    local run = Game.ExportRun()
+    Game.ImportRun(run)
+    local r = Game.battle.units[1]
+    check("save/load preserves absorb, imprints and promo fields",
+        r and r.absorbLv == 1 and r.imprints[1] == "mending" and (r.absorbHp or 0) > 0)
+end
+
 realPrint(string.format("test_logic: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end

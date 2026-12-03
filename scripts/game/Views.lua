@@ -141,6 +141,7 @@ function BattleView:Render(nvg)
     for _, u in ipairs(allies) do
         Art.DrawUnit(nvg, u, ox + u.x * sx, oy + u.y * sy, s, t, rally, skinId)
     end
+    if Game.absorbDonor then Art.DrawAbsorbTargets(nvg, b, Game.absorbDonor, ox, oy, sx, sy, s, t) end
     for _, e in ipairs(b.enemies) do
         if e.flying then
             Art.DrawEnemy(nvg, e, ox + e.x * sx, oy + e.y * sy, s, t)
@@ -216,6 +217,7 @@ function BattleView:Render(nvg)
         Art.HpBar(nvg, l.x + l.w / 2, by, l.w * 0.7, 10, b.boss.hp / b.boss.maxHp, Config.PAL.bad)
         Art.Text(nvg, l.x + l.w / 2, by + 20, Config.ENEMIES.boss.name, 13, Config.PAL.text, 1)
     end
+    Art.DrawSynergyChips(nvg, b, ox, oy, sx, sy, s)
 
     if Game.tray then TableArt.DrawBanner(nvg, Game.tray, l.x + l.w / 2, l.y + l.h * 0.4, s) end
 

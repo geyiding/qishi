@@ -439,7 +439,7 @@ end
 local function OpenBagModal(mode)
     refs.bagMode = mode or "prep"
     local isDel = refs.bagMode == "reward_delete"
-    refs.bagTitle:SetText(isDel and "精简袋子" or "我的骰袋")
+    refs.bagTitle:SetText(isDel and "精简卡组" or "我的卡组")
 
     local cards, dice, coins, curses = 0, 0, 0, 0
     for i, slot in ipairs(refs.bagSlots) do
@@ -546,7 +546,7 @@ local function BuildReward()
     refs.rewardDetailScroll = detailScroll
     refs.rewardTitle = UI.Label { text = "幸运奖励", fontSize = 20, fontWeight = "bold", fontColor = PAL.luck }
 
-    refs.rewardDelBtn = GameButton { text = "精简袋子", variant = "secondary", grow = 1, height = 46, fontSize = 15,
+    refs.rewardDelBtn = GameButton { text = "精简卡组", variant = "secondary", grow = 1, height = 46, fontSize = 15,
         onClick = function() OpenBagModal("reward_delete") end }
     refs.rewardBtn = GameButton { text = "确认选择", variant = "primary", grow = 2, height = 46, fontSize = 17,
         onClick = function(w)
@@ -583,7 +583,7 @@ local function OpenReward()
 end
 
 ---------------------------------------------------------------------------
--- 2. 骰袋 / 净化 / 精简弹窗（预建 36 格，固定详情区）
+-- 2. 卡组 / 净化 / 精简弹窗（预建 36 格，固定详情区）
 ---------------------------------------------------------------------------
 local MAX_BAG_SLOTS = 36
 local bagSel = 1
@@ -681,7 +681,7 @@ local function BuildBagModal()
         cells[i] = panel
     end
 
-    refs.bagTitle = UI.Label { text = "我的骰袋", fontSize = 20, fontWeight = "bold", fontColor = PAL.luck }
+    refs.bagTitle = UI.Label { text = "我的卡组", fontSize = 20, fontWeight = "bold", fontColor = PAL.luck }
     refs.bagSummary = UI.Label { text = "", fontSize = 13, fontColor = PAL.text, width = "100%", textAlign = "center" }
     refs.bagDetailIcon = Views.Icon { kind = "bag", fill = true, width = "100%", height = "100%" }
     refs.bagDetailName = UI.Label { text = "", fontSize = 15, fontWeight = "bold", fontColor = PAL.luck }
@@ -736,7 +736,7 @@ local function BuildBagModal()
 end
 
 ---------------------------------------------------------------------------
--- 2B. 英雄装备行囊（自走棋式直接佩戴，绝不进牌袋污染抽牌）& 惊喜盲盒
+-- 2B. 英雄装备行囊（自走棋式直接佩戴，绝不进卡组污染抽牌）& 惊喜盲盒
 ---------------------------------------------------------------------------
 local OpenEquipModal, OpenMysteryBox
 local MAX_EQ_SLOTS = 12
@@ -762,7 +762,7 @@ local function refreshEquipModal()
     local hasInv = #inv > 0
     refs.equipEmptyBox:SetVisible(not hasInv)
     refs.equipScroll:SetVisible(hasInv)
-    refs.equipInvTitle:SetText(string.format("1. 装备行囊（共 %d 件，不进牌袋）", #inv))
+    refs.equipInvTitle:SetText(string.format("1. 装备行囊（共 %d 件，不进卡组）", #inv))
 
     for i = 1, MAX_EQ_SLOTS do
         local cell = refs.equipCells[i]
@@ -884,7 +884,7 @@ local function BuildEquipModal()
     refs.equipEmptyBox = FramedBox("ui_cell", SLICE_CELL, 8, {
         width = "100%", height = 110, flexShrink = 0, justifyContent = "center", alignItems = "center", paddingHorizontal = 12,
     }, {
-        UI.Label { text = "装备行囊暂无闲置装备，开启【惊喜盲盒】即可抽取（装备绝不占牌袋！）",
+        UI.Label { text = "装备行囊暂无闲置装备，开启【惊喜盲盒】即可抽取（装备绝不占卡组！）",
             fontSize = 12, fontColor = PAL.textDim, whiteSpace = "normal", textAlign = "center", width = "100%" },
     })
 
@@ -1939,6 +1939,7 @@ end
 local heroDetailKey = "sword"
 local heroDetailStar = 1
 local heroDetailLive = nil
+local heroDetailMode = "codex"
 
 local function heroStarStars(st)
     return st >= 3 and "★★★ 觉醒" or (st == 2 and "★★ 进阶" or "★ 基础")
@@ -1959,26 +1960,48 @@ local function refreshHeroDetail()
     refs.heroDetailStarBadge:SetText(heroStarStars(st))
     refs.heroDetailStarBadge:SetFontColor(st >= 3 and PAL.luck or (st == 2 and { 255, 224, 130, 255 } or PAL.text))
 
-    refs.heroDetailRole:SetText(string.format("%s · %s · %s", s.role, s.rowLabel, u.starter and "初始卡池" or "战后进货"))
+    local fk = Config.UNIT_FACTION[heroDetailKey]
+    local fDef = fk and Config.FACTIONS[fk]
+    refs.heroDetailRole:SetText(string.format("%s · %s · %s", s.role, s.rowLabel, fDef and fDef.name or (u.starter and "初始卡池" or "战后进货")))
     refs.heroDetailLore:SetText(u.lore or u.desc or "")
 
-    if heroDetailLive and heroDetailLive.type == heroDetailKey then
-        local eqCnt = #(heroDetailLive.equips or {})
-        local sDef = Config.SUITS[heroDetailLive.suit or "S"]
-        local liveNote = string.format("场上本尊：%d★ · %s%s · 装备 %d/%d",
-            heroDetailLive.star or 1,
-            sDef and sDef.glyph or "",
-            sDef and sDef.name or "",
-            eqCnt, Config.MAX_UNIT_EQUIPS or 2)
-        if st == (heroDetailLive.star or 1) and Game.battle and Game.battle.GetUnitStats then
-            local liveHp, liveAtk = Game.battle:GetUnitStats(heroDetailLive)
-            liveNote = liveNote .. string.format("（含加成 HP %d / ATK %d）", math.floor(liveHp + 0.5), math.floor(liveAtk + 0.5))
+    local live = heroDetailLive and heroDetailLive.type == heroDetailKey and heroDetailLive or nil
+    if live then
+        local sDef = Config.SUITS[live.suit or "S"]
+        local parts = { string.format("场上 %d★ %s%s", live.star or 1, sDef and sDef.glyph or "", sDef and sDef.name or "") }
+        if (live.absorbLv or 0) > 0 then parts[#parts + 1] = "吸收Lv" .. live.absorbLv end
+        if live.imprints and #live.imprints > 0 then
+            local names = {}
+            for i, iid in ipairs(live.imprints) do names[i] = Config.IMPRINTS[iid] and Config.IMPRINTS[iid].name or iid end
+            parts[#parts + 1] = "印记 " .. table.concat(names, "/")
+        end
+        if live.promo and Config.PROMO_BY_ID[live.promo] then parts[#parts + 1] = "晋升 " .. Config.PROMO_BY_ID[live.promo].name end
+        local liveNote = table.concat(parts, " · ")
+        if st == (live.star or 1) and Game.battle and Game.battle.GetUnitStats then
+            local liveHp, liveAtk = Game.battle:GetUnitStats(live)
+            liveNote = liveNote .. string.format("（实战 HP %d / ATK %d）", math.floor(liveHp + 0.5), math.floor(liveAtk + 0.5))
         end
         refs.heroDetailLiveLbl:SetText(liveNote)
         refs.heroDetailLiveLbl:SetFontColor(PAL.good)
     else
-        refs.heroDetailLiveLbl:SetText("合成规则：3 名同兵种同星自动升星（最高 3★）")
+        refs.heroDetailLiveLbl:SetText("3 名同兵种同星自动升星；可献祭给其他英雄吸收养成")
         refs.heroDetailLiveLbl:SetFontColor(PAL.luck)
+    end
+    -- 底部按钮：场上本尊 = 献祭吸收 / 确定；图鉴浏览 = 上一位 / 下一位
+    heroDetailMode = live and "live" or "codex"
+    if refs.heroNavPrev then
+        if live then
+            local can = Game.CanAbsorb()
+            refs.heroNavPrev:SetText(can and "献祭吸收" or "备战可吸收")
+            refs.heroNavPrev:SetDisabled(not can)
+            applyBtnVariant(refs.heroNavPrev, "danger")
+            refs.heroNavNext:SetText("确定")
+        else
+            refs.heroNavPrev:SetText("‹ 上一位")
+            refs.heroNavPrev:SetDisabled(false)
+            applyBtnVariant(refs.heroNavPrev, "secondary")
+            refs.heroNavNext:SetText("下一位 ›")
+        end
     end
 
     for i = 1, 3 do
@@ -1994,7 +2017,15 @@ local function refreshHeroDetail()
     refs.heroSkillScaleTag:SetText(mulTxt)
     refs.heroSkillMechLbl:SetText("【核心机制】" .. (u.skillDesc or u.desc or ""))
     refs.heroStarEffectLbl:SetText("【" .. st .. "★ 效果】" .. (s.starEffect or ""))
-    refs.heroScaleNoteLbl:SetText("【升星倍率】1★×1.0 → 2★×3.4(+15%速) → 3★×11.2(+35%速)")
+    local promoTxt, impTxt = {}, {}
+    for i, p in ipairs(Config.PROMOTIONS[heroDetailKey] or {}) do promoTxt[i] = p.name .. "：" .. p.desc end
+    for i, iid in ipairs(Config.CLASS_IMPRINTS[heroDetailKey] or {}) do
+        local im = Config.IMPRINTS[iid]
+        impTxt[i] = im and (im.name .. "：" .. im.desc) or iid
+    end
+    refs.heroScaleNoteLbl:SetText("【3★ 晋升二选一】" .. table.concat(promoTxt, "／")
+        .. "\n【献祭可得印记】" .. table.concat(impTxt, "／")
+        .. "\n【升星倍率】1★×1.0 → 2★×3.4(+15%速) → 3★×11.2(+35%速)")
     if refs.heroSkillScroll and refs.heroSkillScroll.ScrollToTop then
         refs.heroSkillScroll:ScrollToTop()
     end
@@ -2089,6 +2120,19 @@ local function BuildHeroDetailModal()
         end
     end
 
+    refs.heroNavPrev = GameButton { text = "‹ 上一位", variant = "secondary", grow = 1, height = 44, fontSize = 14,
+        onClick = function()
+            if heroDetailMode == "live" and heroDetailLive then
+                if refs.beginAbsorb then refs.beginAbsorb(heroDetailLive) end
+            else
+                stepHeroDetail(-1)
+            end
+        end }
+    refs.heroNavNext = GameButton { text = "下一位 ›", variant = "primary", grow = 1, height = 44, fontSize = 14,
+        onClick = function()
+            if heroDetailMode == "live" then close() else stepHeroDetail(1) end
+        end }
+
     local card = ModalCard(580, {
         UI.Row { width = "100%", height = 38, flexShrink = 0, alignItems = "center", gap = 8, children = {
             FramedBox("ui_cell_selected", SLICE_CELL, 8, {
@@ -2132,14 +2176,206 @@ local function BuildHeroDetailModal()
             refs.heroSkillScroll,
         }),
         UI.Row { width = "100%", height = 44, flexShrink = 0, gap = 10, children = {
-            GameButton { text = "‹ 上一位", variant = "secondary", grow = 1, height = 44, fontSize = 14,
-                onClick = function() stepHeroDetail(-1) end },
-            GameButton { text = "下一位 ›", variant = "primary", grow = 1, height = 44, fontSize = 14,
-                onClick = function() stepHeroDetail(1) end },
+            refs.heroNavPrev,
+            refs.heroNavNext,
         } },
     })
     refs.heroDetailOverlay = Overlay(card, close)
     return refs.heroDetailOverlay
+end
+
+---------------------------------------------------------------------------
+-- 6A-3. 流派养成：献祭吸收选择条 / 印记三选一 / 3★ 晋升二选一
+---------------------------------------------------------------------------
+local promoUnit = nil
+
+local function endAbsorbMode(keepPaused)
+    Game.absorbDonor = nil
+    if refs.absorbBar then refs.absorbBar:Hide() end
+    if not keepPaused and (Game.state == "prep" or Game.state == "battle") then
+        Game.paused = false
+        Game.dirty = true
+    end
+end
+
+local function OpenImprintPick()
+    local pi = Game.pendingImprint
+    if not pi or not refs.imprintOverlay then return end
+    local host = pi.host
+    local hDef = Config.UNITS[host.type]
+    refs.imprintHostLbl:SetText(string.format("宿主：%s · 吸收 Lv%d · 已有印记 %d/%d",
+        hDef and hDef.name or "", host.absorbLv or 0, #(host.imprints or {}), Config.MAX_IMPRINTS or 3))
+    for i = 1, 3 do
+        local cell = refs.imprintCells[i]
+        local iid = pi.offers[i]
+        local im = iid and Config.IMPRINTS[iid]
+        cell.panel:SetVisible(im ~= nil)
+        if im then
+            cell.icon.props.kind = im.icon or "star"
+            cell.name:SetText("「" .. im.name .. "」")
+            cell.name:SetFontColor(im.col or PAL.luck)
+            cell.desc:SetText(im.desc)
+        end
+    end
+    Game.paused = true
+    Game.dirty = true
+    refs.imprintOverlay:Show()
+end
+
+local function OpenPromotion(u)
+    if not u or not refs.promoOverlay then return end
+    promoUnit = u
+    local def = Config.UNITS[u.type]
+    refs.promoHostLbl:SetText((def and def.name or "") .. " 已升至 3★ · 选择转职方向（不可更改）")
+    for i = 1, 2 do
+        local p = Config.PROMOTIONS[u.type] and Config.PROMOTIONS[u.type][i]
+        local cell = refs.promoCells[i]
+        if p then
+            local awaken = "unit_" .. u.type .. "_awaken"
+            cell.icon.props.kind = Assets.Path(awaken) and awaken or u.type
+            cell.name:SetText(p.name)
+            cell.desc:SetText(p.desc)
+        end
+    end
+    Game.paused = true
+    Game.dirty = true
+    refs.promoOverlay:Show()
+end
+
+refs.beginAbsorb = function(donor)
+    local ok, why = Game.CanAbsorb()
+    if not ok then Screens.ShowToast(why, false); return end
+    if refs.heroDetailOverlay then refs.heroDetailOverlay:Hide() end
+    Game.absorbDonor = donor
+    local def = Config.UNITS[donor.type]
+    refs.absorbBarLbl:SetText("点选宿主：献祭「" .. (def and def.name or "") .. "」")
+    refs.absorbBar:Show()
+    Game.paused = true
+    Game.dirty = true
+end
+
+--- 战场点击（吸收模式下）：选中宿主执行献祭
+local function tryAbsorbOnto(host)
+    local donor = Game.absorbDonor
+    if not donor or host == donor then return end
+    local di, hi
+    for i, u in ipairs(Game.battle.units) do
+        if u == donor then di = i end
+        if u == host then hi = i end
+    end
+    if not di or not hi then endAbsorbMode(); return end
+    local ok, msg, needImprint = Game.AbsorbUnit(di, hi)
+    if not ok then
+        Screens.ShowToast(msg or "无法吸收", false)
+        return
+    end
+    endAbsorbMode(needImprint)
+    if needImprint then OpenImprintPick() end
+end
+refs.tryAbsorbOnto = tryAbsorbOnto
+
+local function BuildAbsorbBar()
+    refs.absorbBarLbl = UI.Label { text = "", fontSize = 13, fontWeight = "bold", fontColor = PAL.luck }
+    refs.absorbBar = FramedBox("ui_cell_selected", SLICE_CELL, 10, {
+        position = "absolute", top = 50, left = 10, right = 10, height = 46,
+        flexDirection = "row", alignItems = "center", gap = 8, paddingHorizontal = 10,
+    }, {
+        Views.Icon { kind = "skull", size = 22 },
+        UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, overflow = "hidden", children = { refs.absorbBarLbl } },
+        GameButton { text = "取消", variant = "secondary", width = 64, minHeight = 32, height = 32, padH = 6, padV = 2, fontSize = 13,
+            onClick = function() endAbsorbMode() end },
+    })
+    refs.absorbBar:Hide()
+    return refs.absorbBar
+end
+
+local function BuildImprintModal()
+    refs.imprintHostLbl = UI.Label { text = "", fontSize = 12, fontColor = PAL.textDim, width = "100%", height = 20 }
+    refs.imprintCells = {}
+    local rows = {}
+    for i = 1, 3 do
+        local icon = Views.Icon { kind = "sword", fill = true, width = "100%", height = "100%" }
+        local name = UI.Label { text = "", fontSize = 15, fontWeight = "bold", fontColor = PAL.luck, width = "100%", height = 22 }
+        local desc = UI.Label { text = "", fontSize = 12, fontColor = PAL.text, whiteSpace = "normal", lineHeight = 1.25, width = "100%" }
+        local panel = FramedBox("ui_cell", SLICE_CELL, 10, {
+            width = "100%", height = 80, flexShrink = 0, flexDirection = "row", alignItems = "center", gap = 10, paddingHorizontal = 10,
+            onClick = function()
+                clickSfx()
+                refs.imprintOverlay:Hide()
+                Game.PickImprint(i)
+                Game.paused = false
+                Game.dirty = true
+            end,
+        }, {
+            FramedBox("ui_cell_selected", SLICE_CELL, 8, {
+                width = 62, height = 62, flexShrink = 0, justifyContent = "center", alignItems = "center", padding = 4,
+            }, { icon }),
+            UI.Column { flexGrow = 1, flexBasis = 0, minWidth = 0, gap = 2, children = { name, desc } },
+        })
+        refs.imprintCells[i] = { panel = panel, icon = icon, name = name, desc = desc }
+        rows[i] = panel
+    end
+    local card = ModalCard(452, {
+        UI.Row { width = "100%", height = 38, flexShrink = 0, alignItems = "center", gap = 8, children = {
+            Views.Icon { kind = "crown", size = 24 },
+            UI.Label { text = "吸收印记 · 三选一", fontSize = 19, fontWeight = "bold", fontColor = PAL.luck },
+        } },
+        refs.imprintHostLbl,
+        rows[1], rows[2], rows[3],
+        GameButton { text = "放弃印记 · 改为额外属性 +20%", variant = "secondary", width = "100%", height = 44, fontSize = 14,
+            onClick = function()
+                refs.imprintOverlay:Hide()
+                Game.PickImprint("convert")
+                Game.paused = false
+                Game.dirty = true
+            end },
+    })
+    refs.imprintOverlay = Overlay(card, nil)
+    return refs.imprintOverlay
+end
+
+local function BuildPromoModal()
+    refs.promoHostLbl = UI.Label { text = "", fontSize = 12, fontColor = PAL.textDim, width = "100%", height = 20 }
+    refs.promoCells = {}
+    local cards = {}
+    for i = 1, 2 do
+        local icon = Views.Icon { kind = "sword", fill = true, position = "absolute", top = 6, left = 6, right = 6, bottom = 92 }
+        local name = UI.Label { text = "", fontSize = 16, fontWeight = "bold", fontColor = PAL.luck, width = "100%", height = 24, textAlign = "center" }
+        local desc = UI.Label { text = "", fontSize = 12, fontColor = PAL.text, whiteSpace = "normal", lineHeight = 1.25, width = "100%", textAlign = "center" }
+        local panel = UI.Panel {
+            width = "48.6%", height = 250, backgroundColor = TRANSPARENT, borderWidth = 0, overflow = "hidden",
+            onClick = function()
+                clickSfx()
+                refs.promoOverlay:Hide()
+                if promoUnit then Game.PromoteUnit(promoUnit, i) end
+                promoUnit = nil
+                Game.paused = false
+                Game.dirty = true
+            end,
+            children = {
+                CellFrame(12),
+                icon,
+                UI.Column {
+                    position = "absolute", left = 6, right = 6, bottom = 8, height = 82,
+                    backgroundColor = CAPTION_BG, borderRadius = 8, paddingHorizontal = 6, paddingVertical = 6,
+                    alignItems = "center", gap = 2, overflow = "hidden",
+                    children = { name, desc },
+                },
+            },
+        }
+        refs.promoCells[i] = { panel = panel, icon = icon, name = name, desc = desc }
+        cards[i] = panel
+    end
+    local card = ModalCard(386, {
+        UI.Row { width = "100%", height = 38, flexShrink = 0, alignItems = "center", gap = 8, children = {
+            Views.Icon { kind = "crown", size = 24 },
+            UI.Label { text = "3★ 晋升 · 二选一", fontSize = 19, fontWeight = "bold", fontColor = PAL.luck },
+        } },
+        refs.promoHostLbl,
+        UI.Row { width = "100%", height = 250, flexShrink = 0, justifyContent = "space-between", children = cards },
+    })
+    refs.promoOverlay = Overlay(card, nil)
+    return refs.promoOverlay
 end
 
 ---------------------------------------------------------------------------
@@ -2328,13 +2564,19 @@ local function BuildGuideModal()
             UI.Label { text = "4. 四花色被动 & 合星净化", fontSize = 13, fontWeight = "bold", fontColor = PAL.luck },
             suitGrid,
             guideRuleStrip("crown", "相同兵种同星集齐 3 个自动升星（最高 3★）", PAL.text),
-            guideRuleStrip("skull", "4/6/8 波Boss注入骷髅/黑骰诅咒，备战进【袋子】花金币净化", PAL.bad),
+            guideRuleStrip("skull", "4/6/8 波Boss注入骷髅/黑骰诅咒，备战进【卡组】花金币净化", PAL.bad),
         }),
         FramedBox("ui_cell", SLICE_CELL, 10, { width = "100%", flexDirection = "column", gap = 6, padding = 10 }, {
             UI.Label { text = "5. 星级跃迁 · 装备与惊喜盲盒", fontSize = 13, fontWeight = "bold", fontColor = PAL.luck },
             guideRuleStrip("crown", "2★ 大于 3 个 1★（3.4×基础战力 + 15% 攻速），3★ 大于 3 个 2★（11.2×基础战力 + 35% 攻速 + 技能质变）", PAL.text),
-            guideRuleStrip("equip_bag", "装备牌绝不进入牌袋，打开【装备】直接贴给场上英雄（每名最多 2 件），合星自动继承", PAL.good),
+            guideRuleStrip("equip_bag", "装备牌绝不进入卡组，打开【装备】直接贴给场上英雄（每名最多 2 件），合星自动继承", PAL.good),
             guideRuleStrip("mystery_box", "惊喜盲盒：高阶骰型（≥+3抽）或通关 2/4/5/6/8 波必掉，点顶栏盲盒图标开启或金币购盒", PAL.luck),
+        }),
+        FramedBox("ui_cell", SLICE_CELL, 10, { width = "100%", flexDirection = "column", gap = 6, padding = 10 }, {
+            UI.Label { text = "6. 流派养成 · 吸收 / 羁绊 / 晋升", fontSize = 13, fontWeight = "bold", fontColor = PAL.luck },
+            guideRuleStrip("skull", "献祭吸收：备战时点场上英雄 →「献祭吸收」→ 点宿主。宿主永久获得 40% 生命与攻击；第 1/3/5 次吸收可选印记（最多 3 个）", PAL.text),
+            guideRuleStrip("shield", "阵营羁绊：骑士团（罗兰/亚瑟/里奥）、游侠（希尔/凯尔/巴林）、秘社（薇拉/莉丝/艾琳）场上 2/4/6 名激活全队增益", PAL.good),
+            guideRuleStrip("crown", "3★ 晋升：英雄升到 3★ 时二选一转职，例如罗兰 → 狂战剑圣 / 守誓骑士；同花色场上 ≥3 名时花色效果翻倍", PAL.luck),
         }),
     } }
 
@@ -2636,7 +2878,11 @@ local function BuildGamePage()
             end
             if bestU then
                 clickSfx()
-                OpenHeroDetail(bestU.type, bestU.star, bestU)
+                if Game.absorbDonor then
+                    refs.tryAbsorbOnto(bestU)
+                else
+                    OpenHeroDetail(bestU.type, bestU.star, bestU)
+                end
             end
         end,
     }
@@ -2645,7 +2891,7 @@ local function BuildGamePage()
         onClick = function() Game.ToggleSpeed() end }
     refs.autoBtn = GameButton { text = "自动:关", variant = "secondary", grow = 1, minHeight = 34, height = 34, padH = 4, padV = 2, fontSize = 13, minWidth = 0,
         onClick = function() Game.ToggleAuto() end }
-    refs.bagBtn = GameButton { text = "袋子·10", variant = "secondary", grow = 1, minHeight = 34, height = 34, padH = 4, padV = 2, fontSize = 13, minWidth = 0,
+    refs.bagBtn = GameButton { text = "卡组·10", variant = "secondary", grow = 1, minHeight = 34, height = 34, padH = 4, padV = 2, fontSize = 13, minWidth = 0,
         onClick = function() OpenBagModal("prep") end }
     refs.equipBtn = GameButton { text = "装备·0", variant = "secondary", grow = 1, minHeight = 34, height = 34, padH = 4, padV = 2, fontSize = 13, minWidth = 0,
         onClick = function() OpenEquipModal() end }
@@ -2835,6 +3081,9 @@ function Screens.Build()
             BuildGuideModal(),
             BuildUpdateNotes(),
             BuildHeroDetailModal(),
+            BuildImprintModal(),
+            BuildPromoModal(),
+            BuildAbsorbBar(),
             BuildCloudFailModal(),
             refs.toastBar,
         },
@@ -2850,6 +3099,8 @@ function Screens.Build()
     refs.guideOverlay:Hide()
     refs.notesOverlay:Hide()
     refs.heroDetailOverlay:Hide()
+    refs.imprintOverlay:Hide()
+    refs.promoOverlay:Hide()
     refs.overOverlay:Hide()
     refs.cloudFailOverlay:Hide()
 
@@ -3009,6 +3260,9 @@ local function syncTutorialLayer()
     end
 end
 
+local MODAL_KEYS = { "rewardOverlay", "bagOverlay", "equipOverlay", "boxOverlay", "comboOverlay", "codexOverlay",
+    "settingsOverlay", "guideOverlay", "notesOverlay", "heroDetailOverlay", "cloudFailOverlay", "resetConfirmOverlay" }
+
 function Screens.Refresh(dt)
     -- 背景音乐按状态切换：标题 → 酒馆主题；Boss 波（备战/战斗）→ 骰魔主题；其余 → 战斗主题
     local track = "battle"
@@ -3021,6 +3275,24 @@ function Screens.Refresh(dt)
     if shown.musicTrack ~= track then
         shown.musicTrack = track
         Audio.SetMusicTrack(track)
+    end
+
+    -- 流派养成：离开备战自动退出吸收模式；备战空闲时自动弹出 3★ 晋升二选一
+    if Game.absorbDonor and (Game.state ~= "prep" or Game.resolveT >= 0) then
+        Game.absorbDonor = nil
+        if refs.absorbBar then refs.absorbBar:Hide() end
+    end
+    if Game.state == "prep" and Game.resolveT < 0 and not Game.absorbDonor and refs.promoOverlay
+        and not refs.promoOverlay:IsVisible() and not refs.imprintOverlay:IsVisible()
+        and (Game.summonIdx or 1) > #(Game.summonQ or {}) then
+        local busyModal = false
+        for _, key in ipairs(MODAL_KEYS) do
+            if refs[key] and refs[key]:IsVisible() then busyModal = true break end
+        end
+        if not busyModal and not Game.isTutorial then
+            local pu = Game.NextPendingPromotion()
+            if pu then OpenPromotion(pu) end
+        end
     end
 
     -- 结算弹窗显隐（只在状态变化时切换）
@@ -3067,7 +3339,7 @@ function Screens.Refresh(dt)
     setText("speed", refs.speedBtn, Game.speed == 2 and "2×速" or "1×速")
     setText("auto", refs.autoBtn, Game.autoMode and "自动:开" or "自动:关")
     local curses = Game.CountCurses()
-    local bagLabel = curses > 0 and ("袋子·" .. #Game.bag .. "!") or ("袋子·" .. #Game.bag)
+    local bagLabel = curses > 0 and ("卡组·" .. #Game.bag .. "!") or ("卡组·" .. #Game.bag)
     setText("bag", refs.bagBtn, bagLabel)
     local eqCnt = #(Game.equipInventory or {})
     setText("equip", refs.equipBtn, "装备·" .. eqCnt)
@@ -3107,5 +3379,8 @@ Screens.OpenUpdateNotes = OpenUpdateNotes
 Screens.SetCodexTab = function(t) codexTab = t; refreshCodex() end
 Screens.SetCombosTab = function(t) combosTab = t; refreshCombosModal() end
 Screens.OpenHeroDetail = OpenHeroDetail
+Screens.OpenImprintPick = OpenImprintPick
+Screens.OpenPromotion = OpenPromotion
+Screens.BeginAbsorb = function(u) refs.beginAbsorb(u) end
 
 return Screens

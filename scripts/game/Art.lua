@@ -11,6 +11,7 @@ Art.FONT_BOLD = "sans"
 
 local floor, sin, cos, pi, min, max = math.floor, math.sin, math.cos, math.pi, math.min, math.max
 local PAL = Config.PAL
+local ABSORB_TXT = {}          -- 吸收等级徽章文字缓存（"+3"），Render 中零拼串
 local FALLBACK = { 255, 0, 255, 255 }
 
 local function clamp255(v)
@@ -425,6 +426,30 @@ function Art.DrawUnit(nvg, u, x, y, s, t, rally, skinId)
                 nvgBeginPath(nvg); nvgCircle(nvg, ex, ey, er)
                 nvgStrokeColor(nvg, col((eq and eq.col) or PAL.luck)); nvgStrokeWidth(nvg, max(1.1, w * 0.022)); nvgStroke(nvg)
                 Art.DrawIcon(nvg, (eq and eq.icon) or eid, ex, ey, er * 0.80, 1)
+            end
+        end
+        -- 3★ 晋升：紫金双层边框
+        if u.promo and not isMinion then
+            local pp = 0.7 + 0.3 * sin(t * 4 + (u.slot or 1))
+            nvgBeginPath(nvg); nvgRoundedRect(nvg, -w / 2 - 1.5, -h - 1.5, w + 3, h + 3, w * 0.1)
+            nvgStrokeColor(nvg, nvgRGBA(186, 110, 255, floor(230 * pp))); nvgStrokeWidth(nvg, 2.2); nvgStroke(nvg)
+        end
+        -- 吸收等级徽章（卡牌顶边正中，不被相邻卡牌遮挡）+ 两侧印记小圆点
+        if (u.absorbLv or 0) > 0 and not isMinion then
+            local br = max(7, w * 0.16)
+            local bx, by = 0, -h - br * 0.15
+            fillCircle(nvg, bx, by, br, nvgRGBA(96, 40, 150, 245))
+            nvgBeginPath(nvg); nvgCircle(nvg, bx, by, br)
+            nvgStrokeColor(nvg, nvgRGBA(255, 214, 120, 255)); nvgStrokeWidth(nvg, max(1.2, w * 0.024)); nvgStroke(nvg)
+            local lv = min(u.absorbLv, 30)
+            ABSORB_TXT[lv] = ABSORB_TXT[lv] or ("+" .. lv)
+            Art.Text(nvg, bx, by, ABSORB_TXT[lv], br * 1.15, PAL.text, 1)
+            for i, iid in ipairs(u.imprints or {}) do
+                local im = Config.IMPRINTS[iid]
+                local ix = bx + (br + br * 0.55) * ((i % 2 == 1) and -1 or 1) * (i == 3 and 1.9 or 1)
+                fillCircle(nvg, ix, by, br * 0.42, col((im and im.col) or PAL.luck))
+                nvgBeginPath(nvg); nvgCircle(nvg, ix, by, br * 0.42)
+                nvgStrokeColor(nvg, nvgRGBA(255, 240, 200, 230)); nvgStrokeWidth(nvg, 1); nvgStroke(nvg)
             end
         end
     end
@@ -844,50 +869,255 @@ function Art.DrawField(nvg, ox, oy, sx, sy, W, H, t, wallK)
     end
 end
 
-function Art.DrawFieldLayer(nvg, b, ox, oy, sx, sy, s, t)
-    for _, f in ipairs(b.fields or {}) do
-        local ft = f.type
-        if ft == "frost_field" then
-            local y1, y2 = oy + 75 * sy, oy + 265 * sy
-            local fc = Config.FACES.frost_field.color
-            nvgBeginPath(nvg); nvgRect(nvg, ox, y1, 360 * sx, y2 - y1)
-            nvgFillPaint(nvg, nvgLinearGradient(nvg, ox, y1, ox, y2, col(fc, 0.04), col(fc, 0.22)))
-            nvgFill(nvg)
-            nvgBeginPath(nvg); nvgMoveTo(nvg, ox, y1); nvgLineTo(nvg, ox + 360 * sx, y1)
-            nvgMoveTo(nvg, ox, y2); nvgLineTo(nvg, ox + 360 * sx, y2)
-            nvgStrokeColor(nvg, col(fc, 0.55)); nvgStrokeWidth(nvg, 1.5 * s); nvgStroke(nvg)
-            Art.DrawIcon(nvg, "frost_field", ox + 24 * sx, oy + 170 * sy, 18 * s, 0.92)
-        elseif ft == "war_forge" then
-            local y1, y2 = oy + 235 * sy, oy + 392 * sy
-            local fc = Config.FACES.war_forge.color
-            nvgBeginPath(nvg); nvgRect(nvg, ox, y1, 360 * sx, y2 - y1)
-            nvgFillPaint(nvg, nvgLinearGradient(nvg, ox, y1, ox, y2, col(fc, 0.04), col(fc, 0.24)))
-            nvgFill(nvg)
-            nvgBeginPath(nvg); nvgMoveTo(nvg, ox, y1); nvgLineTo(nvg, ox + 360 * sx, y1)
-            nvgStrokeColor(nvg, col(fc, 0.55)); nvgStrokeWidth(nvg, 1.5 * s); nvgStroke(nvg)
-            Art.DrawIcon(nvg, "war_forge", ox + 24 * sx, oy + 356 * sy, 18 * s, 0.92)
-        elseif ft == "spike_trap" then
-            local y1, y2 = oy + 190 * sy, oy + 236 * sy
-            local fc = Config.FACES.spike_trap.color
-            local pulse = (f.anim and f.anim > 0) and (f.anim / 0.35) or 0
-            nvgBeginPath(nvg); nvgRect(nvg, ox + 12 * sx, y1, 336 * sx, y2 - y1)
-            nvgFillColor(nvg, nvgRGBA(40, 36, 46, 115)); nvgFill(nvg)
-            nvgStrokeColor(nvg, col(fc, 0.5 + 0.4 * pulse)); nvgStrokeWidth(nvg, 1.5 * s); nvgStroke(nvg)
-            for i = 1, 5 do
-                local px = ox + (36 + (i - 1) * 72) * sx
-                local py = oy + 213 * sy - pulse * 5 * s
-                Art.DrawIcon(nvg, "spike_trap", px, py, (14 + pulse * 3) * s, 0.95)
+-- 地形牌战场变化：一次性预生成的粒子种子（雪花 / 余烬），渲染时只读，零分配
+local SNOW, EMBER = {}, {}
+do
+    local seed = 7
+    local function rnd()
+        seed = (seed * 1103515245 + 12345) % 2147483648
+        return seed / 2147483648
+    end
+    for i = 1, 42 do SNOW[i] = { x = rnd(), ph = rnd(), sp = 0.55 + rnd() * 0.6, r = 1.2 + rnd() * 1.8, sw = 6 + rnd() * 10 } end
+    for i = 1, 34 do EMBER[i] = { x = rnd(), ph = rnd(), sp = 0.45 + rnd() * 0.7, r = 1.0 + rnd() * 1.8, sw = 4 + rnd() * 8 } end
+end
+local FIELD_CHIP_TEXT = {}   -- [type][level] = "冰原 Lv2"，首次用到时生成一次
+local FIELD_SHORT = { frost_field = "冰原", war_forge = "战阵", spike_trap = "地刺", arrow_tower = "连弩" }
+
+local function fieldChipText(ft, lv)
+    local t = FIELD_CHIP_TEXT[ft]
+    if not t then t = {}; FIELD_CHIP_TEXT[ft] = t end
+    local s = t[lv]
+    if not s then s = (FIELD_SHORT[ft] or "地形") .. " Lv" .. lv; t[lv] = s end
+    return s
+end
+
+--- 寒冰沼泽：全场冷色调 + 冰面车道 + 冰晶边缘 + 飘雪 + 两侧霜冻暗角
+local function drawFrostField(nvg, f, ox, oy, sx, sy, s, t)
+    local W, H = 360, 420
+    local lv = math.min(3, f.level or 1)
+    local k = 0.75 + 0.25 * lv
+    local fc = Config.FACES.frost_field.color
+    -- ① 全场冷色调
+    nvgBeginPath(nvg); nvgRect(nvg, ox, oy, W * sx, H * sy)
+    nvgFillColor(nvg, nvgRGBA(110, 180, 255, floor(34 * k))); nvgFill(nvg)
+    -- ② 冰面车道（敌军必经区）
+    local y1, y2 = oy + 75 * sy, oy + 265 * sy
+    nvgBeginPath(nvg); nvgRect(nvg, ox, y1, W * sx, y2 - y1)
+    nvgFillPaint(nvg, nvgLinearGradient(nvg, ox, y1, ox, y2, nvgRGBA(200, 236, 255, floor(46 * k)), col(fc, 0.30 * k)))
+    nvgFill(nvg)
+    -- 冰面高光斜纹
+    for i = 0, 6 do
+        local x0 = ox + ((i * 62 + t * 8) % 420 - 40) * sx
+        nvgBeginPath(nvg); nvgMoveTo(nvg, x0, y2); nvgLineTo(nvg, x0 + 38 * sx, y1)
+        nvgStrokeColor(nvg, nvgRGBA(235, 248, 255, floor(26 * k))); nvgStrokeWidth(nvg, 6 * s); nvgStroke(nvg)
+    end
+    -- ③ 冰晶锯齿边缘
+    for edge = 0, 1 do
+        local ey = edge == 0 and y1 or y2
+        local dir = edge == 0 and -1 or 1
+        nvgBeginPath(nvg)
+        for i = 0, 24 do
+            local x = ox + i * 15 * sx
+            local hgt = (5 + ((i * 7) % 5) * 2) * s * dir
+            if i == 0 then nvgMoveTo(nvg, x, ey) end
+            nvgLineTo(nvg, x + 7.5 * sx, ey + hgt)
+            nvgLineTo(nvg, x + 15 * sx, ey)
+        end
+        nvgFillColor(nvg, nvgRGBA(225, 245, 255, floor(150 * k))); nvgFill(nvg)
+    end
+    -- ④ 两侧霜冻暗角
+    local vw = 46 * sx
+    nvgBeginPath(nvg); nvgRect(nvg, ox, oy, vw, H * sy)
+    nvgFillPaint(nvg, nvgLinearGradient(nvg, ox, 0, ox + vw, 0, nvgRGBA(230, 246, 255, floor(110 * k)), nvgRGBA(230, 246, 255, 0)))
+    nvgFill(nvg)
+    nvgBeginPath(nvg); nvgRect(nvg, ox + W * sx - vw, oy, vw, H * sy)
+    nvgFillPaint(nvg, nvgLinearGradient(nvg, ox + W * sx, 0, ox + W * sx - vw, 0, nvgRGBA(230, 246, 255, floor(110 * k)), nvgRGBA(230, 246, 255, 0)))
+    nvgFill(nvg)
+    -- ⑤ 飘雪
+    local n = 18 + lv * 8
+    for i = 1, math.min(n, #SNOW) do
+        local p = SNOW[i]
+        local yy = ((p.ph + t * p.sp * 0.12) % 1) * H
+        local xx = p.x * W + sin(t * 1.3 + p.ph * 6.28) * p.sw
+        fillCircle(nvg, ox + xx * sx, oy + yy * sy, p.r * s, nvgRGBA(255, 255, 255, 210))
+    end
+end
+
+--- 烈焰战阵：全场暖色调 + 我方阵地火光 + 底部火焰光幕 + 上升余烬
+local function drawWarForge(nvg, f, ox, oy, sx, sy, s, t)
+    local W, H = 360, 420
+    local lv = math.min(3, f.level or 1)
+    local k = 0.75 + 0.25 * lv
+    local fc = Config.FACES.war_forge.color
+    local flick = 0.85 + 0.15 * sin(t * 9) * sin(t * 5.3)
+    -- ① 全场暖色调
+    nvgBeginPath(nvg); nvgRect(nvg, ox, oy, W * sx, H * sy)
+    nvgFillColor(nvg, nvgRGBA(255, 120, 40, floor(26 * k))); nvgFill(nvg)
+    -- ② 我方阵地火光
+    local y1, y2 = oy + 225 * sy, oy + 392 * sy
+    nvgBeginPath(nvg); nvgRect(nvg, ox, y1, W * sx, y2 - y1)
+    nvgFillPaint(nvg, nvgLinearGradient(nvg, ox, y1, ox, y2, col(fc, 0.0), col(fc, 0.36 * k * flick)))
+    nvgFill(nvg)
+    -- ③ 底部火焰光幕（波浪火舌）
+    local by = oy + 392 * sy
+    nvgBeginPath(nvg); nvgMoveTo(nvg, ox, by)
+    for i = 0, 24 do
+        local x = ox + i * 15 * sx
+        local hgt = (16 + 10 * sin(t * 6 + i * 1.7) + 6 * sin(t * 3.1 + i)) * s * k
+        nvgLineTo(nvg, x + 7.5 * sx, by - hgt)
+        nvgLineTo(nvg, x + 15 * sx, by - hgt * 0.35)
+    end
+    nvgLineTo(nvg, ox + W * sx, by); nvgClosePath(nvg)
+    nvgFillPaint(nvg, nvgLinearGradient(nvg, ox, by - 30 * s, ox, by, nvgRGBA(255, 210, 90, floor(40 * k)), nvgRGBA(255, 96, 30, floor(170 * k))))
+    nvgFill(nvg)
+    -- ④ 上升余烬
+    local n = 14 + lv * 8
+    for i = 1, math.min(n, #EMBER) do
+        local p = EMBER[i]
+        local prog = (p.ph + t * p.sp * 0.16) % 1
+        local yy = 392 - prog * 260
+        local xx = p.x * W + sin(t * 2 + p.ph * 6.28) * p.sw
+        local a = floor(230 * (1 - prog))
+        fillCircle(nvg, ox + xx * sx, oy + yy * sy, p.r * s * (1.2 - prog * 0.5), nvgRGBA(255, 180 - floor(prog * 90), 60, a))
+    end
+end
+
+--- 穿刺地刺：铁板机关带 + 铆钉 + 周期弹刺
+local function drawSpikeTrap(nvg, f, b, ox, oy, sx, sy, s, t)
+    local fc = Config.FACES.spike_trap.color
+    local pulse = (f.anim and f.anim > 0) and (f.anim / 0.35) or 0
+    local y1, y2 = oy + 190 * sy, oy + 236 * sy
+    nvgBeginPath(nvg); nvgRoundedRect(nvg, ox + 8 * sx, y1, 344 * sx, y2 - y1, 4 * s)
+    nvgFillPaint(nvg, nvgLinearGradient(nvg, ox, y1, ox, y2, nvgRGBA(96, 92, 104, 200), nvgRGBA(48, 44, 56, 210)))
+    nvgFill(nvg)
+    nvgStrokeColor(nvg, col(fc, 0.6 + 0.4 * pulse)); nvgStrokeWidth(nvg, 2 * s); nvgStroke(nvg)
+    for i = 0, 17 do
+        local rx = ox + (18 + i * 19) * sx
+        fillCircle(nvg, rx, y1 + 5 * sy, 1.6 * s, nvgRGBA(200, 204, 214, 220))
+        fillCircle(nvg, rx, y2 - 5 * sy, 1.6 * s, nvgRGBA(200, 204, 214, 220))
+    end
+    if pulse > 0 then
+        nvgBeginPath(nvg); nvgRect(nvg, ox + 8 * sx, y1 - 10 * s, 344 * sx, (y2 - y1) + 20 * s)
+        nvgFillColor(nvg, nvgRGBA(255, 255, 255, floor(60 * pulse))); nvgFill(nvg)
+    end
+    for i = 1, 5 do
+        local px = ox + (36 + (i - 1) * 72) * sx
+        local py = oy + 213 * sy - pulse * 7 * s
+        Art.DrawIcon(nvg, "spike_trap", px, py, (15 + pulse * 4) * s, 1)
+    end
+end
+
+--- 齿轮连弩：右侧机关塔 + 光环 + 瞄准扫描线
+local function drawArrowTower(nvg, f, b, ox, oy, sx, sy, s, t)
+    local tx = ox + (360 - 22) * sx
+    local ty = oy + (b.BACK_Y - 14) * sy
+    local rec = (f.anim and f.anim > 0) and (f.anim / 0.18) or 0
+    local sweep = sin(t * 1.4) * 0.6 - 1.57
+    nvgBeginPath(nvg); nvgMoveTo(nvg, tx, ty)
+    nvgLineTo(nvg, tx + cos(sweep - 0.08) * 230 * s, ty + sin(sweep - 0.08) * 230 * s)
+    nvgLineTo(nvg, tx + cos(sweep + 0.08) * 230 * s, ty + sin(sweep + 0.08) * 230 * s)
+    nvgClosePath(nvg)
+    nvgFillPaint(nvg, nvgRadialGradient(nvg, tx, ty, 10 * s, 230 * s, col(PAL.luck, 0.22), col(PAL.luck, 0)))
+    nvgFill(nvg)
+    nvgBeginPath(nvg); nvgCircle(nvg, tx, ty, 24 * s)
+    nvgFillPaint(nvg, nvgRadialGradient(nvg, tx, ty, 4 * s, 24 * s, col(PAL.luck, 0.45), col(PAL.luck, 0)))
+    nvgFill(nvg)
+    Art.DrawIcon(nvg, "arrow_tower", tx, ty + rec * 3 * s, 22 * s, 1)
+end
+
+--- 左上角「生效中的地形」状态胶囊（图标 + 名称 + 等级）
+local function drawFieldChips(nvg, b, ox, oy, sx, sy, s)
+    local n = #(b.fields or {})
+    if n == 0 then return end
+    local cx, cy = ox + 6 * s, oy + 46 * sy
+    for i, f in ipairs(b.fields) do
+        local fc = (Config.FACES[f.type] and Config.FACES[f.type].color) or PAL.luck
+        local w, h = 70 * s, 20 * s
+        local y = cy + (i - 1) * (h + 4 * s)
+        nvgBeginPath(nvg); nvgRoundedRect(nvg, cx, y, w, h, h / 2)
+        nvgFillColor(nvg, nvgRGBA(28, 18, 12, 205)); nvgFill(nvg)
+        nvgStrokeColor(nvg, col(fc, 0.95)); nvgStrokeWidth(nvg, 1.4 * s); nvgStroke(nvg)
+        Art.DrawIcon(nvg, f.type, cx + h / 2 + 1 * s, y + h / 2, 7.5 * s, 1)
+        Art.Text(nvg, cx + w / 2 + 8 * s, y + h / 2, fieldChipText(f.type, f.level or 1), 9.5 * s, PAL.text, 1)
+    end
+end
+
+--- 战场右上角：阵营羁绊进度 + 同花色翻倍提示（文字按 [阵营][人数] 缓存）
+local SYN_TXT, SUIT_SYN_TXT = {}, {}
+local SYN_SUITS = { "S", "H", "C", "D" }
+function Art.DrawSynergyChips(nvg, b, ox, oy, sx, sy, s)
+    local counts = b.factionCount
+    if not counts then return end
+    local W = 360
+    local w, h = 86 * s, 20 * s
+    local x = ox + W * sx - w - 6 * s
+    local y = oy + 46 * sy
+    for _, fk in ipairs(Config.FACTION_ORDER) do
+        local n = counts[fk] or 0
+        if n > 0 then
+            local f = Config.FACTIONS[fk]
+            local tier = (b.factionTier and b.factionTier[fk]) or 0
+            local nextNeed
+            for _, tr in ipairs(f.tiers) do if n < tr.need then nextNeed = tr.need break end end
+            SYN_TXT[fk] = SYN_TXT[fk] or {}
+            local txt = SYN_TXT[fk][n]
+            if not txt then
+                txt = f.short .. " " .. n .. "/" .. (nextNeed or f.tiers[#f.tiers].need) .. (nextNeed and "" or " 满")
+                SYN_TXT[fk][n] = txt
             end
-        elseif ft == "arrow_tower" then
-            local tx = ox + (360 - 22) * sx
-            local ty = oy + (b.BACK_Y - 14) * sy
-            local rec = (f.anim and f.anim > 0) and (f.anim / 0.18) or 0
-            nvgBeginPath(nvg); nvgCircle(nvg, tx, ty, 20 * s)
-            nvgFillPaint(nvg, nvgRadialGradient(nvg, tx, ty, 4 * s, 20 * s, col(PAL.luck, 0.35), col(PAL.luck, 0)))
-            nvgFill(nvg)
-            Art.DrawIcon(nvg, "arrow_tower", tx, ty + rec * 3 * s, 20 * s, 1)
+            local on = tier > 0
+            nvgBeginPath(nvg); nvgRoundedRect(nvg, x, y, w, h, h / 2)
+            nvgFillColor(nvg, on and col(f.col, 0.88, 0.55) or nvgRGBA(28, 18, 12, 190)); nvgFill(nvg)
+            nvgStrokeColor(nvg, col(f.col, on and 1 or 0.55)); nvgStrokeWidth(nvg, (on and 1.8 or 1.2) * s); nvgStroke(nvg)
+            Art.DrawIcon(nvg, f.icon, x + h / 2 + 1 * s, y + h / 2, 7.5 * s, on and 1 or 0.6)
+            Art.Text(nvg, x + w / 2 + 8 * s, y + h / 2, txt, 9.5 * s, on and PAL.text or PAL.textDim, 1)
+            y = y + h + 4 * s
         end
     end
+    for _, sk in ipairs(SYN_SUITS) do
+        if b.SuitSynergyActive and b:SuitSynergyActive(sk) then
+            local sd = Config.SUITS[sk]
+            SUIT_SYN_TXT[sk] = SUIT_SYN_TXT[sk] or (sd.name .. " ×2")
+            nvgBeginPath(nvg); nvgRoundedRect(nvg, x, y, w, h, h / 2)
+            nvgFillColor(nvg, nvgRGBA(70, 46, 20, 220)); nvgFill(nvg)
+            nvgStrokeColor(nvg, col(PAL.luck)); nvgStrokeWidth(nvg, 1.6 * s); nvgStroke(nvg)
+            Art.Suit(nvg, sk, x + h / 2 + 1 * s, y + h / 2, 6 * s, 1)
+            Art.Text(nvg, x + w / 2 + 8 * s, y + h / 2, SUIT_SYN_TXT[sk], 9.5 * s, PAL.luck, 1)
+            y = y + h + 4 * s
+        end
+    end
+end
+
+--- 吸收模式：献祭者红圈、可选宿主绿圈呼吸提示
+function Art.DrawAbsorbTargets(nvg, b, donor, ox, oy, sx, sy, s, t)
+    local p = 0.55 + 0.45 * sin(t * 7)
+    for _, u in ipairs(b.units) do
+        local x, y = ox + u.x * sx, oy + u.y * sy
+        local isDonor = u == donor
+        nvgBeginPath(nvg); nvgEllipse(nvg, x, y, 30 * s, 10 * s)
+        nvgStrokeColor(nvg, isDonor and nvgRGBA(240, 70, 70, floor(255 * p)) or nvgRGBA(110, 240, 130, floor(255 * p)))
+        nvgStrokeWidth(nvg, 3 * s); nvgStroke(nvg)
+        if not isDonor then
+            local ay = y - (Art.CARD_H or 72) * s - 10 * s - p * 4 * s
+            nvgBeginPath(nvg); nvgMoveTo(nvg, x, ay + 8 * s); nvgLineTo(nvg, x - 7 * s, ay - 2 * s); nvgLineTo(nvg, x + 7 * s, ay - 2 * s); nvgClosePath(nvg)
+            nvgFillColor(nvg, nvgRGBA(110, 240, 130, 240)); nvgFill(nvg)
+        end
+    end
+end
+
+function Art.DrawFieldLayer(nvg, b, ox, oy, sx, sy, s, t)
+    -- 先画全场氛围（冰 / 焰），再画机关，最后叠状态胶囊
+    for _, f in ipairs(b.fields or {}) do
+        if f.type == "frost_field" then drawFrostField(nvg, f, ox, oy, sx, sy, s, t) end
+    end
+    for _, f in ipairs(b.fields or {}) do
+        if f.type == "war_forge" then drawWarForge(nvg, f, ox, oy, sx, sy, s, t) end
+    end
+    for _, f in ipairs(b.fields or {}) do
+        if f.type == "spike_trap" then drawSpikeTrap(nvg, f, b, ox, oy, sx, sy, s, t)
+        elseif f.type == "arrow_tower" then drawArrowTower(nvg, f, b, ox, oy, sx, sy, s, t) end
+    end
+    drawFieldChips(nvg, b, ox, oy, sx, sy, s)
 end
 
 function Art.Banner(nvg, cx, cy, w, h, text, c, scale, a)
