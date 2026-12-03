@@ -16,16 +16,16 @@ local Game = {}
 local RESOLVE_AT = { coins = 0.0, pair = 1e9 }
 Game.RESOLVE_AT = RESOLVE_AT
 
--- 结算弹窗节奏（秒）：牌 → 骰 → 奖励明细 → 抽数 → 老虎机 → 硬币 → 召唤
+-- 结算弹窗节奏（秒）：牌 → 骰 → 奖励明细 → 抽数 → 老虎机 → 硬币 → 完整总览 → 召唤
 local REVEAL = {
-    cardStep = 0.14,  cardHold = 0.35,
-    dieStep = 0.14,   dieHold = 0.3,
-    lineStep = 0.32,  totalHold = 0.6,
-    spinFirst = 0.35, spinMin = 0.16, spinMax = 0.55, spinBudget = 2.6, slotTail = 0.3,
-    emptySlot = 1.0,
-    coinStep = 0.55,
-    summonHold = 0.9,
-    autoRate = 1.6,   -- 自动模式下弹窗播放更快
+    cardStep = 0.24,  cardHold = 0.65,
+    dieStep = 0.24,   dieHold = 0.55,
+    lineStep = 0.65,  totalHold = 1.25,
+    spinFirst = 0.50, spinMin = 0.22, spinMax = 0.65, spinBudget = 3.0, slotTail = 0.50,
+    emptySlot = 1.4,
+    coinStep = 0.90,
+    summonHold = 2.8,
+    autoRate = 1.8,   -- 自动模式下弹窗播放更快
 }
 Game.REVEAL = REVEAL
 
@@ -433,12 +433,18 @@ local function beginResolve()
         #out.pool, #out.dice, out.draws, out.total, #out.coins))
 end
 
---- 点击弹窗：直接跳到召唤
+--- 两段式点击弹窗：演出中点击看完整总览；总览中再点击淡出并召唤
 function Game.SkipReveal()
-    if Game.resolveT >= 0 and Game.reveal and Game.resolveT < Game.reveal.summon then
-        Game.resolveT = Game.reveal.summon
-        Game.dirty = true
-        return true
+    if Game.resolveT >= 0 and Game.reveal then
+        if Game.resolveT < Game.reveal.summon then
+            Game.resolveT = Game.reveal.summon
+            Game.dirty = true
+            return true
+        elseif Game.resolveT < Game.reveal.close - 0.35 then
+            Game.resolveT = Game.reveal.close - 0.35
+            Game.dirty = true
+            return true
+        end
     end
     return false
 end

@@ -13,7 +13,7 @@ TutorialScript.STEPS = {
         target = "tray_and_throw",
         bubblePos = "top_of_tray",
         title = "教学 1/4 · 牌进卡池，骰子定抽数",
-        text = "点高亮的【牌桌】或【抓一把】！J 牌把「剑卫」放进卡池，骰子决定抽几次，铜钱正面 +3 金。",
+        text = "点高亮的【牌桌】或【抓一把】！J 牌把「红锋罗兰」放进卡池，骰子决定抽几次，铜钱正面 +3 金。",
         visual = {
             { kind = "card", rank = "J", suit = "S", label = "J·进卡池" },
             { kind = "die", val = 6, label = "骰子+1抽" },
@@ -32,7 +32,7 @@ TutorialScript.STEPS = {
         target = "battle",
         bubblePos = "bottom_of_battle",
         title = "牌定谁 · 骰定抽几次 · 币定花样",
-        text = "每把保底抽 1 次，抓到骰子再 +1，一共抽 2 次：老虎机从卡池里抽出 2 名剑卫；【铜钱正面】再 +3 金币！",
+        text = "每把保底抽 1 次，抓到骰子再 +1，一共抽 2 次：老虎机从卡池里抽出 2 名红锋罗兰；【铜钱正面】再 +3 金币！",
         nextText = "懂了，看下一种组合 →",
     },
     [3] = {
@@ -59,7 +59,7 @@ TutorialScript.STEPS = {
         target = "battle",
         bubblePos = "bottom_of_battle",
         title = "对子多抽！同星三个自动合成",
-        text = "抽 3 次又来 3 名剑卫；场上同兵种同星的棋子凑满 3 个，自动合成 2★！",
+        text = "抽 3 次又来 3 名红锋罗兰；场上同兵种同星的棋子凑满 3 个，自动合成 2★！",
         nextText = "继续，试最后一招 →",
     },
     [5] = {
@@ -86,15 +86,15 @@ TutorialScript.STEPS = {
         mode = "wait_battle",
         target = "throw_btn",
         bubblePos = "top_of_tray",
-        title = "教学 4/4 · 女巫大军集结，点此开战！",
-        text = "保底 1 + 豹子 4 = 抽 5 次，幸运币再 +2，一共 7 名女巫并自动合成 2★！点击高亮的【开战】！",
+        title = "教学 4/4 · 星纱薇拉集结，点此开战！",
+        text = "保底 1 + 豹子 4 = 抽 5 次，幸运币再 +2，一共 7 名星纱薇拉并自动合成 2★！点击高亮的【开战】！",
     },
     [7] = {
         mode = "battle_watch",
         target = nil,
         bubblePos = "top_hud",
         title = "自动战斗演练中",
-        text = "前排剑卫抗伤、后排女巫群法会自动击败来袭敌军！等待敌军全灭即可完成教学。",
+        text = "前排红锋罗兰抗伤、后排星纱薇拉群法会自动击败来袭敌军！等待敌军全灭即可完成教学。",
     },
     [8] = {
         mode = "complete",

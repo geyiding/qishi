@@ -9,6 +9,7 @@
 local UI = require("urhox-libs/UI")
 local Config = require("game/Config")
 local Combo = require("game/Combo")
+local Battle = require("game/Battle")
 local Game = require("game/Game")
 local Views = require("game/Views")
 local RevealView = require("game/RevealView")
@@ -23,6 +24,7 @@ local Screens = {}
 local PAL = Config.PAL
 local refs = {}
 local shown = {}
+local OpenHeroDetail
 
 local OVERLAY_BG = { 16, 10, 24, 120 }
 local TRANSPARENT = { 0, 0, 0, 0 }
@@ -901,7 +903,12 @@ local function BuildEquipModal()
             onClick = function()
                 clickSfx()
                 if eqSelIdx < 1 or not (Game.equipInventory and Game.equipInventory[eqSelIdx]) then
-                    Screens.ShowToast("请先从上方或盲盒获取装备牌", false)
+                    local u = Game.battle and Game.battle.units and Game.battle.units[i]
+                    if u then
+                        OpenHeroDetail(u.type, u.star, u)
+                    else
+                        Screens.ShowToast("请先从上方或盲盒获取装备牌", false)
+                    end
                     return
                 end
                 local ok, msg = Game.EquipFromInventory(eqSelIdx, i)
@@ -1105,17 +1112,47 @@ local function BuildMysteryBoxModal()
 end
 
 ---------------------------------------------------------------------------
--- 3. 组合表（3×3 网格 + 固定详情）
+-- 3. 图鉴百科（双页签：骰型组合 3×3 / 英雄数值 3×3 + 1~3★详情直达）
 ---------------------------------------------------------------------------
-local function SelectCombo(i)
-    local key = Config.COMBO_ORDER[i]
-    for k, cell in ipairs(refs.comboCells) do
-        cell.frame.props.variant = (k == i) and "ui_cell_selected" or "ui_cell"
+local combosTab = "combos"
+local comboSelIdx = 1
+local comboHeroSelIdx = 1
+
+local function refreshCombosModal()
+    if not refs.comboOverlay then return end
+    local isCombos = combosTab == "combos"
+    refs.comboGrid:SetVisible(isCombos)
+    refs.comboHeroGrid:SetVisible(not isCombos)
+    applyBtnVariant(refs.comboTabCombos, isCombos and "primary" or "secondary")
+    applyBtnVariant(refs.comboTabHeroes, isCombos and "secondary" or "primary")
+    refs.comboDetailGlyph:SetVisible(isCombos)
+    refs.comboDetailHeroIcon:SetVisible(not isCombos)
+    refs.comboDetailTag:SetVisible(isCombos)
+    refs.comboHeroMoreBtn:SetVisible(not isCombos)
+
+    if isCombos then
+        local key = Config.COMBO_ORDER[comboSelIdx]
+        for k, cell in ipairs(refs.comboCells) do
+            cell.frame.props.variant = (k == comboSelIdx) and "ui_cell_selected" or "ui_cell"
+        end
+        refs.comboDetailGlyph.props.combo = key
+        refs.comboDetailName:SetText(Config.COMBOS[key].name)
+        refs.comboDetailTag:SetText(Config.COMBOS[key].short)
+        refs.comboDetailDesc:SetText(Config.COMBOS[key].desc)
+    else
+        local rKey = Config.UNIT_RANK_ORDER[comboHeroSelIdx]
+        local rk = Config.RANKS[rKey]
+        local uKey = rk and rk.unit or "sword"
+        local u = Config.UNITS[uKey]
+        local s = Config.HeroStarStats(uKey, 1)
+        for k, cell in ipairs(refs.comboHeroCells) do
+            cell.frame.props.variant = (k == comboHeroSelIdx) and "ui_cell_selected" or "ui_cell"
+        end
+        refs.comboDetailHeroIcon.props.kind = uKey
+        refs.comboDetailName:SetText((u.name or "") .. " · " .. (u.archetype or ""))
+        refs.comboDetailDesc:SetText(string.format("牌 %s · 1★ HP %d / ATK %d / %.2f/s｜%s",
+            rKey, s and s.hp or 0, s and s.atk or 0, s and s.aps or 0, u.skillDesc or u.desc or ""))
     end
-    refs.comboDetailGlyph.props.combo = key
-    refs.comboDetailName:SetText(Config.COMBOS[key].name)
-    refs.comboDetailTag:SetText(Config.COMBOS[key].short)
-    refs.comboDetailDesc:SetText(Config.COMBOS[key].desc)
 end
 
 local function BuildCombos()
@@ -1126,7 +1163,7 @@ local function BuildCombos()
         local frame = CellFrame(10)
         local panel = UI.Panel {
             height = 104, backgroundColor = TRANSPARENT, borderWidth = 0, overflow = "hidden",
-            onClick = function() clickSfx(); SelectCombo(i) end,
+            onClick = function() clickSfx(); comboSelIdx = i; refreshCombosModal() end,
             children = {
                 frame,
                 Views.ComboGlyph { combo = key, position = "absolute", top = 16, left = 6, right = 6, bottom = 24 },
@@ -1148,36 +1185,101 @@ local function BuildCombos()
         refs.comboCells[i] = { panel = panel, frame = frame }
         cells[i] = panel
     end
+    refs.comboGrid = FixedGrid(3, 8, cells)
+
+    refs.comboHeroCells = {}
+    local hCells = {}
+    for i, rKey in ipairs(Config.UNIT_RANK_ORDER) do
+        local rk = Config.RANKS[rKey]
+        local uKey = rk and rk.unit or "sword"
+        local u = Config.UNITS[uKey]
+        local frame = CellFrame(10)
+        local panel = UI.Panel {
+            height = 104, backgroundColor = TRANSPARENT, borderWidth = 0, overflow = "hidden",
+            onClick = function()
+                clickSfx()
+                comboHeroSelIdx = i
+                refreshCombosModal()
+            end,
+            children = {
+                frame,
+                Views.Icon { kind = uKey, fill = true, position = "absolute", top = 5, left = 5, right = 5, bottom = 22 },
+                UI.Panel {
+                    position = "absolute", top = 5, right = 5,
+                    backgroundColor = BADGE_BG, borderRadius = 5, borderWidth = 0,
+                    paddingHorizontal = 5, paddingVertical = 2,
+                    justifyContent = "center", alignItems = "center",
+                    children = { UI.Label { text = rKey, fontSize = 10, fontWeight = "bold", fontColor = PAL.luck, textAlign = "center" } },
+                },
+                UI.Panel {
+                    position = "absolute", left = 4, right = 4, bottom = 4, height = 22,
+                    backgroundColor = CAPTION_BG, borderRadius = 5, borderWidth = 0,
+                    paddingHorizontal = 4, justifyContent = "center", alignItems = "center",
+                    children = { UI.Label { text = u.name, fontSize = 11, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" } },
+                },
+            },
+        }
+        refs.comboHeroCells[i] = { panel = panel, frame = frame }
+        hCells[i] = panel
+    end
+    refs.comboHeroGrid = FixedGrid(3, 8, hCells)
+    refs.comboHeroGrid:Hide()
+
+    refs.comboTabCombos = GameButton { text = "骰型组合", variant = "primary", width = "48.8%", minHeight = 38, height = 40, fontSize = 14,
+        onClick = function() combosTab = "combos"; refreshCombosModal() end }
+    refs.comboTabHeroes = GameButton { text = "英雄数值", variant = "secondary", width = "48.8%", minHeight = 38, height = 40, fontSize = 14,
+        onClick = function() combosTab = "heroes"; refreshCombosModal() end }
+
     refs.comboDetailGlyph = Views.ComboGlyph { combo = "pair", width = "100%", height = "100%" }
-    refs.comboDetailName = UI.Label { text = "", fontSize = 15, fontWeight = "bold", fontColor = PAL.luck }
+    refs.comboDetailHeroIcon = Views.Icon { kind = "sword", fill = true, width = "100%", height = "100%" }
+    refs.comboDetailHeroIcon:Hide()
+    local detailArtWrap = UI.Panel {
+        width = "100%", height = "100%", borderWidth = 0, backgroundColor = TRANSPARENT,
+        justifyContent = "center", alignItems = "center",
+        children = { refs.comboDetailGlyph, refs.comboDetailHeroIcon },
+    }
+    refs.comboDetailName = UI.Label { text = "", fontSize = 14, fontWeight = "bold", fontColor = PAL.luck }
     refs.comboDetailTag = UI.Label { text = "", fontSize = 12, fontWeight = "bold", fontColor = PAL.good, flexShrink = 0 }
-    refs.comboDetailDesc = UI.Label { text = "", fontSize = 12, fontColor = PAL.text, whiteSpace = "normal", lineHeight = 1.32, width = "100%" }
+    refs.comboHeroMoreBtn = GameButton {
+        text = "1~3★详情 ›", variant = "primary", width = 94, minHeight = 26, height = 26, padH = 6, padV = 2, fontSize = 11,
+        onClick = function()
+            local rKey = Config.UNIT_RANK_ORDER[comboHeroSelIdx]
+            local rk = Config.RANKS[rKey]
+            OpenHeroDetail(rk and rk.unit or "sword", 1)
+        end,
+    }
+    refs.comboHeroMoreBtn:Hide()
+    refs.comboDetailDesc = UI.Label { text = "", fontSize = 12, fontColor = PAL.text, whiteSpace = "normal", lineHeight = 1.3, width = "100%" }
 
     local close = function()
         refs.comboOverlay:Hide()
         Game.paused = false
         Game.dirty = true
     end
-    local comboGrid = FixedGrid(3, 8, cells)
-    local comboDetailBox = DetailBox(100, refs.comboDetailGlyph, {
+    local comboDetailBox = DetailBox(112, detailArtWrap, {
         UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, overflow = "hidden", children = { refs.comboDetailName } },
         refs.comboDetailTag,
+        refs.comboHeroMoreBtn,
     }, refs.comboDetailDesc)
-    local card = ModalCard(564, {
+    local card = ModalCard(618, {
         UI.Row { width = "100%", height = 40, flexShrink = 0, alignItems = "center", children = {
-            UI.Label { text = "组合图鉴", fontSize = 20, fontWeight = "bold", fontColor = PAL.luck },
+            UI.Label { text = "图鉴百科", fontSize = 20, fontWeight = "bold", fontColor = PAL.luck },
             UI.Spacer(),
             CloseBtn(close),
         } },
-        comboGrid,
+        UI.Row { width = "100%", height = 40, flexShrink = 0, justifyContent = "space-between", alignItems = "center", children = {
+            refs.comboTabCombos, refs.comboTabHeroes,
+        } },
+        UI.Panel { width = "100%", height = 328, flexShrink = 0, children = { refs.comboGrid, refs.comboHeroGrid } },
         comboDetailBox,
     })
     refs.comboOverlay = Overlay(card, close)
     return refs.comboOverlay
 end
 
-local function OpenCombos()
-    SelectCombo(1)
+local function OpenCombos(tab)
+    combosTab = tab or "combos"
+    refreshCombosModal()
     if Game.state == "prep" or Game.state == "battle" then
         Game.paused = true
         Game.dirty = true
@@ -1186,21 +1288,43 @@ local function OpenCombos()
 end
 
 ---------------------------------------------------------------------------
--- 4. 藏宝阁（硬币图鉴 3×3 + 棋子外观 3 选，同窗尺寸恒定）
+-- 4. 藏宝阁（3 页签：英雄图鉴 3×3 / 硬币图鉴 3×3 / 棋子外观 3 选，同窗尺寸恒定）
 ---------------------------------------------------------------------------
-local codexTab = "coins"
+local codexTab = "heroes"
+local heroCodexSelIdx = 1
 local coinSelIdx = 1
 local skinSelIdx = 1
 
 local function refreshCodex()
     refs.codexMedals:SetText(tostring(Game.meta.medals or 0))
+    local isHeroes = codexTab == "heroes"
     local isCoins = codexTab == "coins"
+    local isSkins = codexTab == "skins"
+    refs.codexHeroesGrid:SetVisible(isHeroes)
     refs.codexCoinsGrid:SetVisible(isCoins)
-    refs.codexSkinsGrid:SetVisible(not isCoins)
+    refs.codexSkinsGrid:SetVisible(isSkins)
+    applyBtnVariant(refs.codexTabHeroes, isHeroes and "primary" or "secondary")
     applyBtnVariant(refs.codexTabCoins, isCoins and "primary" or "secondary")
-    applyBtnVariant(refs.codexTabSkins, isCoins and "secondary" or "primary")
+    applyBtnVariant(refs.codexTabSkins, isSkins and "primary" or "secondary")
 
-    if isCoins then
+    if isHeroes then
+        local rKey = Config.UNIT_RANK_ORDER[heroCodexSelIdx]
+        local rk = Config.RANKS[rKey]
+        local uKey = rk and rk.unit or "sword"
+        local u = Config.UNITS[uKey]
+        local s = Config.HeroStarStats(uKey, 1)
+        for i, c in ipairs(refs.codexHeroCells) do
+            c.frame.props.variant = (i == heroCodexSelIdx) and "ui_cell_selected" or "ui_cell"
+        end
+        refs.codexDetailIcon.props.kind = uKey
+        refs.codexDetailIcon.props.dimmed = false
+        refs.codexDetailName:SetText((u.name or "") .. " · " .. (u.archetype or ""))
+        refs.codexDetailTag:SetText(rKey .. " · " .. (u.starter and "初始" or "进货"))
+        refs.codexDetailDesc:SetText(string.format("1★ HP %d / ATK %d / %.2f/s｜%s",
+            s and s.hp or 0, s and s.atk or 0, s and s.aps or 0, u.skillDesc or u.desc or ""))
+        refs.codexActionBtn:SetText("1★~3★ 数值技能")
+        refs.codexActionBtn:SetDisabled(false)
+    elseif isCoins then
         for i, key in ipairs(Config.COIN_ORDER) do
             local def = Config.COINS[key]
             local unlocked = Game.meta.unlockedCoins[key] == true
@@ -1257,6 +1381,39 @@ local function refreshCodex()
 end
 
 local function BuildCodex()
+    refs.codexHeroCells = {}
+    local hCells = {}
+    for i, rKey in ipairs(Config.UNIT_RANK_ORDER) do
+        local rk = Config.RANKS[rKey]
+        local uKey = rk and rk.unit or "sword"
+        local u = Config.UNITS[uKey]
+        local frame = CellFrame(10)
+        local panel = UI.Panel {
+            height = 102, backgroundColor = TRANSPARENT, borderWidth = 0, overflow = "hidden",
+            onClick = function() clickSfx(); heroCodexSelIdx = i; refreshCodex() end,
+            children = {
+                frame,
+                Views.Icon { kind = uKey, fill = true, position = "absolute", top = 5, left = 5, right = 5, bottom = 22 },
+                UI.Panel {
+                    position = "absolute", top = 5, right = 5,
+                    backgroundColor = BADGE_BG, borderRadius = 5, borderWidth = 0,
+                    paddingHorizontal = 5, paddingVertical = 2,
+                    justifyContent = "center", alignItems = "center",
+                    children = { UI.Label { text = rKey, fontSize = 10, fontWeight = "bold", fontColor = PAL.luck, textAlign = "center" } },
+                },
+                UI.Panel {
+                    position = "absolute", left = 4, right = 4, bottom = 4, height = 22,
+                    backgroundColor = CAPTION_BG, borderRadius = 5, borderWidth = 0,
+                    paddingHorizontal = 4, justifyContent = "center", alignItems = "center",
+                    children = { UI.Label { text = u.name, fontSize = 11, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" } },
+                },
+            },
+        }
+        refs.codexHeroCells[i] = { panel = panel, frame = frame }
+        hCells[i] = panel
+    end
+    refs.codexHeroesGrid = FixedGrid(3, 8, hCells)
+
     refs.coinCells = {}
     local cCells = {}
     for i, key in ipairs(Config.COIN_ORDER) do
@@ -1290,6 +1447,7 @@ local function BuildCodex()
         cCells[i] = panel
     end
     refs.codexCoinsGrid = FixedGrid(3, 8, cCells)
+    refs.codexCoinsGrid:Hide()
 
     refs.skinCells = {}
     local sCells = {}
@@ -1331,19 +1489,26 @@ local function BuildCodex()
     refs.codexSkinsGrid:Hide()
 
     refs.codexMedals = NumLabel(15, PAL.luck)
-    refs.codexTabCoins = GameButton { text = "硬币图鉴", variant = "primary", width = "48.8%", minHeight = 40, height = 42, fontSize = 15,
+    refs.codexTabHeroes = GameButton { text = "英雄图鉴", variant = "primary", width = "31.8%", minHeight = 38, height = 40, padH = 4, fontSize = 13,
+        onClick = function() codexTab = "heroes"; refreshCodex() end }
+    refs.codexTabCoins = GameButton { text = "硬币图鉴", variant = "secondary", width = "31.8%", minHeight = 38, height = 40, padH = 4, fontSize = 13,
         onClick = function() codexTab = "coins"; refreshCodex() end }
-    refs.codexTabSkins = GameButton { text = "棋子外观", variant = "secondary", width = "48.8%", minHeight = 40, height = 42, fontSize = 15,
+    refs.codexTabSkins = GameButton { text = "棋子外观", variant = "secondary", width = "31.8%", minHeight = 38, height = 40, padH = 4, fontSize = 13,
         onClick = function() codexTab = "skins"; refreshCodex() end }
 
-    refs.codexDetailIcon = Views.Icon { kind = "coin_copper", fill = true, width = "100%", height = "100%" }
+    refs.codexDetailIcon = Views.Icon { kind = "sword", fill = true, width = "100%", height = "100%" }
     refs.codexDetailName = UI.Label { text = "", fontSize = 15, fontWeight = "bold", fontColor = PAL.luck }
     refs.codexDetailTag = UI.Label { text = "", fontSize = 12, fontWeight = "bold", fontColor = PAL.good, flexShrink = 0 }
-    refs.codexDetailDesc = UI.Label { text = "", fontSize = 12, fontColor = PAL.text, whiteSpace = "normal", lineHeight = 1.32, width = "100%" }
+    refs.codexDetailDesc = UI.Label { text = "", fontSize = 12, fontColor = PAL.text, whiteSpace = "normal", lineHeight = 1.3, width = "100%" }
 
-    refs.codexActionBtn = GameButton { text = "解锁", variant = "primary", grow = 2, height = 46, fontSize = 15,
+    refs.codexActionBtn = GameButton { text = "1★~3★ 数值技能", variant = "primary", grow = 2, height = 46, fontSize = 14,
         onClick = function()
-            if codexTab == "coins" then
+            if codexTab == "heroes" then
+                local rKey = Config.UNIT_RANK_ORDER[heroCodexSelIdx]
+                local rk = Config.RANKS[rKey]
+                OpenHeroDetail(rk and rk.unit or "sword", 1)
+                return
+            elseif codexTab == "coins" then
                 local ok, msg = Game.UnlockCoin(Config.COIN_ORDER[coinSelIdx])
                 Screens.ShowToast(msg, ok)
             else
@@ -1354,7 +1519,7 @@ local function BuildCodex()
         end }
 
     local close = function() refs.codexOverlay:Hide() end
-    local codexDetailBox = DetailBox(100, refs.codexDetailIcon, {
+    local codexDetailBox = DetailBox(102, refs.codexDetailIcon, {
         UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, overflow = "hidden", children = { refs.codexDetailName } },
         refs.codexDetailTag,
     }, refs.codexDetailDesc)
@@ -1367,8 +1532,12 @@ local function BuildCodex()
             }),
             CloseBtn(close),
         } },
-        UI.Row { width = "100%", height = 44, flexShrink = 0, justifyContent = "space-between", alignItems = "center", children = { refs.codexTabCoins, refs.codexTabSkins } },
-        UI.Panel { width = "100%", height = 322, flexShrink = 0, children = { refs.codexCoinsGrid, refs.codexSkinsGrid } },
+        UI.Row { width = "100%", height = 42, flexShrink = 0, justifyContent = "space-between", alignItems = "center", children = {
+            refs.codexTabHeroes, refs.codexTabCoins, refs.codexTabSkins,
+        } },
+        UI.Panel { width = "100%", height = 322, flexShrink = 0, children = {
+            refs.codexHeroesGrid, refs.codexCoinsGrid, refs.codexSkinsGrid,
+        } },
         codexDetailBox,
         UI.Row { width = "100%", height = 46, flexShrink = 0, gap = 10, children = {
             GameButton { text = "返回", variant = "secondary", grow = 1, height = 46, fontSize = 15, onClick = close },
@@ -1379,7 +1548,8 @@ local function BuildCodex()
     return refs.codexOverlay
 end
 
-local function OpenCodex()
+local function OpenCodex(tab)
+    if tab then codexTab = tab end
     refreshCodex()
     refs.codexOverlay:Show()
 end
@@ -1764,6 +1934,215 @@ local function BuildResetConfirmModal()
 end
 
 ---------------------------------------------------------------------------
+-- 6A-2. 英雄全星级数值与技能详情弹窗（1★ / 2★ / 3★ 切换 + 上/下一位）
+---------------------------------------------------------------------------
+local heroDetailKey = "sword"
+local heroDetailStar = 1
+local heroDetailLive = nil
+
+local function heroStarStars(st)
+    return st >= 3 and "★★★ 觉醒" or (st == 2 and "★★ 进阶" or "★ 基础")
+end
+
+local function refreshHeroDetail()
+    local u = Config.UNITS[heroDetailKey]
+    if not u or not refs.heroDetailOverlay then return end
+    local st = math.max(1, math.min(3, math.floor(tonumber(heroDetailStar) or 1)))
+    heroDetailStar = st
+    local s = Config.HeroStarStats(heroDetailKey, st)
+    if not s then return end
+
+    refs.heroDetailRankLbl:SetText(u.rank or "?")
+    refs.heroDetailTitle:SetText(string.format("%s · %s", u.name or "", u.archetype or u.role or ""))
+    local useAwaken = st >= 3 and Assets.Path("unit_" .. heroDetailKey .. "_awaken") ~= nil
+    refs.heroDetailArt.props.kind = useAwaken and ("unit_" .. heroDetailKey .. "_awaken") or heroDetailKey
+    refs.heroDetailStarBadge:SetText(heroStarStars(st))
+    refs.heroDetailStarBadge:SetFontColor(st >= 3 and PAL.luck or (st == 2 and { 255, 224, 130, 255 } or PAL.text))
+
+    refs.heroDetailRole:SetText(string.format("%s · %s · %s", s.role, s.rowLabel, u.starter and "初始卡池" or "战后进货"))
+    refs.heroDetailLore:SetText(u.lore or u.desc or "")
+
+    if heroDetailLive and heroDetailLive.type == heroDetailKey then
+        local eqCnt = #(heroDetailLive.equips or {})
+        local sDef = Config.SUITS[heroDetailLive.suit or "S"]
+        local liveNote = string.format("场上本尊：%d★ · %s%s · 装备 %d/%d",
+            heroDetailLive.star or 1,
+            sDef and sDef.glyph or "",
+            sDef and sDef.name or "",
+            eqCnt, Config.MAX_UNIT_EQUIPS or 2)
+        if st == (heroDetailLive.star or 1) and Game.battle and Game.battle.GetUnitStats then
+            local liveHp, liveAtk = Game.battle:GetUnitStats(heroDetailLive)
+            liveNote = liveNote .. string.format("（含加成 HP %d / ATK %d）", math.floor(liveHp + 0.5), math.floor(liveAtk + 0.5))
+        end
+        refs.heroDetailLiveLbl:SetText(liveNote)
+        refs.heroDetailLiveLbl:SetFontColor(PAL.good)
+    else
+        refs.heroDetailLiveLbl:SetText("合成规则：3 名同兵种同星自动升星（最高 3★）")
+        refs.heroDetailLiveLbl:SetFontColor(PAL.luck)
+    end
+
+    for i = 1, 3 do
+        applyBtnVariant(refs.heroStarTabs[i], i == st and "primary" or "secondary")
+    end
+
+    refs.heroStatVals[1]:SetText(tostring(s.hp))
+    refs.heroStatVals[2]:SetText(tostring(s.atk))
+    refs.heroStatVals[3]:SetText(string.format("%.2f/s", s.aps))
+    refs.heroStatVals[4]:SetText(tostring(s.range))
+
+    local mulTxt = st >= 3 and "×11.2 · +35%攻速" or (st == 2 and "×3.4 · +15%攻速" or "×1.0 基础面板")
+    refs.heroSkillScaleTag:SetText(mulTxt)
+    refs.heroSkillMechLbl:SetText("【核心机制】" .. (u.skillDesc or u.desc or ""))
+    refs.heroStarEffectLbl:SetText("【" .. st .. "★ 效果】" .. (s.starEffect or ""))
+    refs.heroScaleNoteLbl:SetText("【升星倍率】1★×1.0 → 2★×3.4(+15%速) → 3★×11.2(+35%速)")
+    if refs.heroSkillScroll and refs.heroSkillScroll.ScrollToTop then
+        refs.heroSkillScroll:ScrollToTop()
+    end
+end
+
+local function stepHeroDetail(delta)
+    local order = Config.UNIT_RANK_ORDER
+    local curIdx = 1
+    for i, rKey in ipairs(order) do
+        local rk = Config.RANKS[rKey]
+        if rk and rk.unit == heroDetailKey then curIdx = i break end
+    end
+    local nextIdx = ((curIdx - 1 + delta) % #order) + 1
+    local rk = Config.RANKS[order[nextIdx]]
+    if rk and rk.unit then
+        heroDetailKey = rk.unit
+        heroDetailLive = nil
+        refreshHeroDetail()
+    end
+end
+
+OpenHeroDetail = function(unitKey, star, liveUnit)
+    if not refs.heroDetailOverlay then return end
+    heroDetailKey = (unitKey and Config.UNITS[unitKey]) and unitKey or "sword"
+    heroDetailStar = star or 1
+    heroDetailLive = liveUnit
+    refreshHeroDetail()
+    if Game.state == "prep" or Game.state == "battle" then
+        Game.paused = true
+        Game.dirty = true
+    end
+    refs.heroDetailOverlay:Show()
+end
+
+local function BuildHeroDetailModal()
+    refs.heroDetailRankLbl = UI.Label { text = "J", fontSize = 14, fontWeight = "bold", fontColor = PAL.luck, textAlign = "center" }
+    refs.heroDetailTitle = UI.Label { text = "红锋罗兰 · 剑卫", fontSize = 18, fontWeight = "bold", fontColor = PAL.luck }
+    refs.heroDetailArt = Views.Icon { kind = "sword", fill = true, position = "absolute", top = 4, left = 4, right = 4, bottom = 22 }
+    refs.heroDetailStarBadge = UI.Label { text = "★ 基础", fontSize = 11, fontWeight = "bold", fontColor = PAL.text, textAlign = "center" }
+    refs.heroDetailRole = UI.Label { text = "", fontSize = 12, fontWeight = "bold", fontColor = PAL.good, width = "100%" }
+    refs.heroDetailLore = UI.Label { text = "", fontSize = 11, fontColor = PAL.text, whiteSpace = "normal", lineHeight = 1.26, width = "100%" }
+    refs.heroDetailLiveLbl = UI.Label { text = "", fontSize = 10, fontColor = PAL.luck, whiteSpace = "normal", lineHeight = 1.2, width = "100%" }
+
+    refs.heroStarTabs = {
+        GameButton { text = "1★ 基础", variant = "primary", width = "31.8%", minHeight = 36, height = 38, padH = 4, fontSize = 13,
+            onClick = function() heroDetailStar = 1; refreshHeroDetail() end },
+        GameButton { text = "2★ 进阶", variant = "secondary", width = "31.8%", minHeight = 36, height = 38, padH = 4, fontSize = 13,
+            onClick = function() heroDetailStar = 2; refreshHeroDetail() end },
+        GameButton { text = "3★ 觉醒", variant = "secondary", width = "31.8%", minHeight = 36, height = 38, padH = 4, fontSize = 13,
+            onClick = function() heroDetailStar = 3; refreshHeroDetail() end },
+    }
+
+    refs.heroStatVals = {}
+    local statLabels = { "生命 HP", "攻击 ATK", "攻速", "射程" }
+    local statBoxes = {}
+    for i = 1, 4 do
+        local val = UI.Label { text = "0", fontSize = 14, fontWeight = "bold", fontColor = i == 2 and PAL.luck or PAL.text, width = "100%", height = 20, textAlign = "center" }
+        refs.heroStatVals[i] = val
+        statBoxes[i] = FramedBox("ui_cell", SLICE_CELL, 8, {
+            width = "23.8%", height = 56, flexDirection = "column", alignItems = "center", justifyContent = "center", gap = 2, padding = 4,
+        }, {
+            UI.Label { text = statLabels[i], fontSize = 10, fontColor = PAL.textDim, width = "100%", height = 16, textAlign = "center" },
+            val,
+        })
+    end
+
+    refs.heroSkillScaleTag = UI.Label { text = "", fontSize = 11, fontWeight = "bold", fontColor = PAL.good, flexShrink = 0 }
+    refs.heroSkillMechLbl = UI.Label { text = "", fontSize = 12, fontColor = PAL.text, whiteSpace = "normal", lineHeight = 1.28, width = "100%" }
+    refs.heroStarEffectLbl = UI.Label { text = "", fontSize = 12, fontColor = PAL.luck, whiteSpace = "normal", lineHeight = 1.28, width = "100%" }
+    refs.heroScaleNoteLbl = UI.Label { text = "", fontSize = 11, fontColor = PAL.textDim, whiteSpace = "normal", lineHeight = 1.24, width = "100%" }
+    refs.heroSkillScroll = UI.ScrollView {
+        width = "100%", height = 100, flexShrink = 0, scrollY = true, overflow = "hidden",
+        children = {
+            UI.Column { width = "100%", flexShrink = 0, allowOverflow = true, gap = 4, children = {
+                refs.heroSkillMechLbl,
+                refs.heroStarEffectLbl,
+                refs.heroScaleNoteLbl,
+            } },
+        },
+    }
+
+    local close = function()
+        refs.heroDetailOverlay:Hide()
+        local anyParent = (refs.comboOverlay and refs.comboOverlay:IsVisible())
+            or (refs.codexOverlay and refs.codexOverlay:IsVisible())
+            or (refs.guideOverlay and refs.guideOverlay:IsVisible())
+            or (refs.equipOverlay and refs.equipOverlay:IsVisible())
+            or (refs.settingsOverlay and refs.settingsOverlay:IsVisible())
+        if not anyParent and (Game.state == "prep" or Game.state == "battle") then
+            Game.paused = false
+            Game.dirty = true
+        end
+    end
+
+    local card = ModalCard(580, {
+        UI.Row { width = "100%", height = 38, flexShrink = 0, alignItems = "center", gap = 8, children = {
+            FramedBox("ui_cell_selected", SLICE_CELL, 8, {
+                width = 30, height = 30, flexShrink = 0, justifyContent = "center", alignItems = "center",
+            }, { refs.heroDetailRankLbl }),
+            UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, overflow = "hidden", children = { refs.heroDetailTitle } },
+            CloseBtn(close),
+        } },
+        FramedBox("ui_cell_selected", SLICE_CELL, 12, {
+            width = "100%", height = 152, flexShrink = 0, flexDirection = "row", alignItems = "center", gap = 10, padding = 10,
+        }, {
+            FramedBox("ui_cell", SLICE_CELL, 10, {
+                width = 108, height = 132, flexShrink = 0, overflow = "hidden",
+            }, {
+                refs.heroDetailArt,
+                UI.Panel {
+                    position = "absolute", left = 4, right = 4, bottom = 3, height = 24,
+                    backgroundColor = CAPTION_BG, borderRadius = 5, borderWidth = 0,
+                    justifyContent = "center", alignItems = "center", paddingHorizontal = 4,
+                    children = { refs.heroDetailStarBadge },
+                },
+            }),
+            UI.Column {
+                flexGrow = 1, flexBasis = 0, minWidth = 0, height = 132, justifyContent = "space-between",
+                children = {
+                    refs.heroDetailRole,
+                    refs.heroDetailLore,
+                    refs.heroDetailLiveLbl,
+                },
+            },
+        }),
+        UI.Row { width = "100%", height = 38, flexShrink = 0, justifyContent = "space-between", alignItems = "center", children = refs.heroStarTabs },
+        UI.Row { width = "100%", height = 56, flexShrink = 0, justifyContent = "space-between", alignItems = "center", children = statBoxes },
+        FramedBox("ui_cell", SLICE_CELL, 10, {
+            width = "100%", height = 150, flexShrink = 0, flexDirection = "column", gap = 4, padding = 10, overflow = "hidden",
+        }, {
+            UI.Row { width = "100%", height = 26, flexShrink = 0, alignItems = "center", justifyContent = "space-between", children = {
+                UI.Label { text = "技能机制与星级效果", fontSize = 13, fontWeight = "bold", fontColor = PAL.luck },
+                refs.heroSkillScaleTag,
+            } },
+            refs.heroSkillScroll,
+        }),
+        UI.Row { width = "100%", height = 44, flexShrink = 0, gap = 10, children = {
+            GameButton { text = "‹ 上一位", variant = "secondary", grow = 1, height = 44, fontSize = 14,
+                onClick = function() stepHeroDetail(-1) end },
+            GameButton { text = "下一位 ›", variant = "primary", grow = 1, height = 44, fontSize = 14,
+                onClick = function() stepHeroDetail(1) end },
+        } },
+    })
+    refs.heroDetailOverlay = Overlay(card, close)
+    return refs.heroDetailOverlay
+end
+
+---------------------------------------------------------------------------
 -- 6B. 图文教程弹窗（3页签：牌骰规则 / 牌型组合 / 硬币图解）
 ---------------------------------------------------------------------------
 local guideTab = "rules"
@@ -1796,30 +2175,23 @@ end
 refs.openGuide = OpenGuide
 
 local function BuildGuideModal()
-    -- 页签 1：牌骰规则（大图标占主视觉 + 右上角标 + 底部说明条）
+    -- 页签 1：牌骰规则（大图标占主视觉 + 右上角标 + 底部说明条 + 点击直达英雄星级详情）
     local cardCells = {}
-    local rankRoles = {
-        { r = "J", name = "剑卫·横扫", starter = true },
-        { r = "K", name = "骑士·嘲讽", starter = true },
-        { r = "A", name = "神射·连矢", starter = true },
-        { r = "Q", name = "女巫·减速", starter = false },
-        { r = "S", name = "刺客·暴击", starter = false },
-        { r = "G", name = "炮手·击退", starter = false },
-        { r = "N", name = "唤灵·骸骨", starter = false },
-        { r = "P", name = "牧师·护盾", starter = false },
-        { r = "B", name = "乐手·鼓舞", starter = false },
-    }
-    for i, info in ipairs(rankRoles) do
+    for i, rKey in ipairs(Config.UNIT_RANK_ORDER) do
+        local rk = Config.RANKS[rKey]
+        local uKey = rk and rk.unit or "sword"
+        local u = Config.UNITS[uKey]
         cardCells[i] = FramedBox("ui_cell", SLICE_CELL, 8, {
             height = 108, justifyContent = "center", alignItems = "center", padding = 4, overflow = "hidden",
+            onClick = function() clickSfx(); OpenHeroDetail(uKey, 1) end,
         }, {
-            Views.MiniCard { width = 62, height = 84, rank = info.r, suit = "S", marginBottom = 14 },
+            Views.MiniCard { width = 62, height = 84, rank = rKey, suit = "S", marginBottom = 14 },
             UI.Panel {
                 position = "absolute", top = 4, right = 4, height = 18,
                 paddingHorizontal = 5, paddingVertical = 1, borderRadius = 5, borderWidth = 0,
                 backgroundColor = BADGE_BG, justifyContent = "center", alignItems = "center",
                 children = {
-                    UI.Label { text = info.starter and "初始" or "进货", fontSize = 10, fontWeight = "bold", fontColor = info.starter and PAL.good or PAL.luck },
+                    UI.Label { text = u.starter and "初始" or "进货", fontSize = 10, fontWeight = "bold", fontColor = u.starter and PAL.good or PAL.luck },
                 },
             },
             UI.Panel {
@@ -1827,7 +2199,7 @@ local function BuildGuideModal()
                 borderRadius = 5, borderWidth = 0, backgroundColor = CAPTION_BG,
                 justifyContent = "center", alignItems = "center", paddingHorizontal = 2,
                 children = {
-                    UI.Label { text = info.name, fontSize = 11, fontWeight = "bold", fontColor = PAL.text, textAlign = "center" },
+                    UI.Label { text = u.name, fontSize = 11, fontWeight = "bold", fontColor = PAL.text, textAlign = "center" },
                 },
             },
         })
@@ -1933,7 +2305,7 @@ local function BuildGuideModal()
 
     refs.guidePageRules = UI.Column { width = "100%", flexShrink = 0, allowOverflow = true, gap = 8, paddingVertical = 2, children = {
         FramedBox("ui_cell", SLICE_CELL, 10, { width = "100%", flexDirection = "column", gap = 6, padding = 10 }, {
-            UI.Label { text = "1. 牌 = 卡池 · 初始 3 兵种 + 3 选 1 拓展（9 种）", fontSize = 13, fontWeight = "bold", fontColor = PAL.luck },
+            UI.Label { text = "1. 英雄卡池 · 点选可查 1★~3★ 数值技能", fontSize = 13, fontWeight = "bold", fontColor = PAL.luck },
             rankGrid,
             UI.Row { width = "100%", minHeight = 64, alignItems = "center", children = {
                 Views.MiniCard { width = 44, height = 62, rank = "W", suit = "S", marginRight = 10, flexShrink = 0 },
@@ -2245,7 +2617,29 @@ local function BuildGamePage()
         },
     }
 
-    refs.battle = Views.BattleView { width = "100%", flexGrow = 1, flexBasis = 0 }
+    refs.battle = Views.BattleView {
+        width = "100%", flexGrow = 1, flexBasis = 0,
+        onClick = function(w, e)
+            if not e or not e.x or not e.y then return end
+            if Game.resolveT >= 0 or (Game.state ~= "prep" and Game.state ~= "battle") then return end
+            local l = w:GetAbsoluteLayout()
+            if not l or l.w <= 0 or l.h <= 0 then return end
+            local bx = (e.x - l.x) * (Battle.W / l.w)
+            local by = (e.y - l.y) * (Battle.H / l.h)
+            local bestU, bestD = nil, 1e9
+            for _, u in ipairs(Game.battle.units or {}) do
+                local cy = u.y - Battle.CARD_H * 0.5
+                if math.abs(bx - u.x) <= 28 and math.abs(by - cy) <= 40 then
+                    local d = (bx - u.x) ^ 2 + (by - cy) ^ 2
+                    if d < bestD then bestU, bestD = u, d end
+                end
+            end
+            if bestU then
+                clickSfx()
+                OpenHeroDetail(bestU.type, bestU.star, bestU)
+            end
+        end,
+    }
 
     refs.speedBtn = GameButton { text = "1×速", variant = "secondary", grow = 1, minHeight = 34, height = 34, padH = 4, padV = 2, fontSize = 13, minWidth = 0,
         onClick = function() Game.ToggleSpeed() end }
@@ -2270,7 +2664,7 @@ local function BuildGamePage()
         end }
     refs.raiseBtn = GameButton { text = "增援·" .. Config.RAISE_COST, grow = 1, minHeight = 46, fontSize = 15,
         onClick = function() Game.Raise() end }
-    local comboBtn = GameButton { text = "组合", grow = 1, minHeight = 46, fontSize = 15, onClick = OpenCombos }
+    local comboBtn = GameButton { text = "图鉴", grow = 1, minHeight = 46, fontSize = 15, onClick = OpenCombos }
 
     refs.actionRow = UI.Row { width = "100%", gap = 8, children = { comboBtn, refs.raiseBtn, refs.throwBtn } }
     local bottom = UI.Panel {
@@ -2440,6 +2834,7 @@ function Screens.Build()
             BuildResetConfirmModal(),
             BuildGuideModal(),
             BuildUpdateNotes(),
+            BuildHeroDetailModal(),
             BuildCloudFailModal(),
             refs.toastBar,
         },
@@ -2454,6 +2849,7 @@ function Screens.Build()
     refs.resetConfirmOverlay:Hide()
     refs.guideOverlay:Hide()
     refs.notesOverlay:Hide()
+    refs.heroDetailOverlay:Hide()
     refs.overOverlay:Hide()
     refs.cloudFailOverlay:Hide()
 
@@ -2508,6 +2904,7 @@ function Screens.OnState()
         refs.overOverlay:Hide()
         if refs.equipOverlay then refs.equipOverlay:Hide() end
         if refs.boxOverlay then refs.boxOverlay:Hide() end
+        if refs.heroDetailOverlay then refs.heroDetailOverlay:Hide() end
         local hasRun = Game.HasActiveRun()
         refs.titleStartBtn:SetText(hasRun and ("继续征战 · 第" .. Game.wave .. "波") or "开始冒险")
         refs.titleNewRunBtn:SetVisible(hasRun)
@@ -2530,6 +2927,7 @@ function Screens.OnState()
         refs.rewardOverlay:Hide()
         if refs.equipOverlay then refs.equipOverlay:Hide() end
         if refs.boxOverlay then refs.boxOverlay:Hide() end
+        if refs.heroDetailOverlay then refs.heroDetailOverlay:Hide() end
         refs.overOverlay:Show()
     else
         refs.rewardOverlay:Hide()
@@ -2612,6 +3010,19 @@ local function syncTutorialLayer()
 end
 
 function Screens.Refresh(dt)
+    -- 背景音乐按状态切换：标题 → 酒馆主题；Boss 波（备战/战斗）→ 骰魔主题；其余 → 战斗主题
+    local track = "battle"
+    if Game.state == "title" then
+        track = "title"
+    elseif not Game.isTutorial and Config.BOSS_EVERY and Game.wave > 0 and Game.wave % Config.BOSS_EVERY == 0
+        and (Game.state == "battle" or Game.state == "prep") then
+        track = "boss"
+    end
+    if shown.musicTrack ~= track then
+        shown.musicTrack = track
+        Audio.SetMusicTrack(track)
+    end
+
     -- 结算弹窗显隐（只在状态变化时切换）
     local revealOn = Game.resolveT >= 0 and Game.outcome ~= nil and Game.state == "prep"
     if refs.reveal and shown.revealOn ~= revealOn then
@@ -2694,5 +3105,7 @@ Screens.OpenResetConfirm = function() if refs.resetConfirmOverlay then refs.rese
 Screens.OpenGuide = OpenGuide
 Screens.OpenUpdateNotes = OpenUpdateNotes
 Screens.SetCodexTab = function(t) codexTab = t; refreshCodex() end
+Screens.SetCombosTab = function(t) combosTab = t; refreshCombosModal() end
+Screens.OpenHeroDetail = OpenHeroDetail
 
 return Screens

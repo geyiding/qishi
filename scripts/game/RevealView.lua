@@ -43,8 +43,8 @@ local L = {
     res      = { perRow = 6, cell = 33, gap = 5, row1 = AY(0.658), row2 = AY(0.742) },
     coinRib  = { cx = AX(0.50), cy = AY(0.818) },
     coins    = { x0 = AX(0.105), x1 = AX(0.705), cy = AY(0.888), pillX = AX(0.805), pillW = ALTAR.w * 0.175 },
-    skip     = { cx = 180, cy = 456, w = 116, h = 24 },
-    banner   = { cx = 180, cy = 248, w = 310 },
+    skip     = { cx = 180, cy = 456, w = 132, h = 24 },
+    banner   = { cx = 180, cy = AY(0.472), w = 304 },
 }
 
 function RevealView:Init(props)
@@ -266,7 +266,7 @@ function RevealView:Render(nvg)
     if l.w <= 0 or l.h <= 0 then return end
 
     local fade = min(1, t / 0.2)
-    if t > S.summon + 0.3 then fade = max(0, 1 - (t - S.summon - 0.3) / (S.close - S.summon - 0.3)) end
+    if t > S.close - 0.45 then fade = max(0, (S.close - t) / 0.45) end
     if fade <= 0 then return end
 
     nvgSave(nvg)
@@ -374,7 +374,7 @@ function RevealView:Render(nvg)
     end
 
     -- ① 卡池标题与牌列
-    Art.Text(nvg, L.poolRib.cx, L.poolRib.cy, "本次英雄卡池", 8.4, PAL.ivory, min(1, t / 0.2), RIBBON_INK)
+    Art.Text(nvg, L.poolRib.cx, L.poolRib.cy, "① 牌定卡池", 8.4, PAL.ivory, min(1, t / 0.2), RIBBON_INK)
     local nPool = #out.pool
     local nFieldC = #(out.fieldCards or {})
     local nCards = nPool + nFieldC + #out.curseIdx
@@ -420,7 +420,7 @@ function RevealView:Render(nvg)
 
     -- ② 骰子区
     local diceA = (t >= S.dice - 0.1) and min(1, (t - S.dice + 0.1) / 0.2) or 0
-    Art.Text(nvg, L.diceRib.cx, L.diceRib.cy, "骰子结果", 9.5, PAL.ivory, max(0.4, diceA), RIBBON_INK)
+    Art.Text(nvg, L.diceRib.cx, L.diceRib.cy, "② 骰定抽数", 9.5, PAL.ivory, max(0.4, diceA), RIBBON_INK)
     local db = L.diceBox
     if diceA > 0 then
         local nd = #out.dice
@@ -489,7 +489,7 @@ function RevealView:Render(nvg)
     end
 
     -- ③ 木雕匾额文字与 2×6 召唤结果托盘
-    Art.Text(nvg, L.slotRib.cx, L.slotRib.cy, "幸运召唤", 10.5, GOLD_TEXT, 1, { 70, 28, 8, 255 })
+    Art.Text(nvg, L.slotRib.cx, L.slotRib.cy, "③ 老虎机抽兵", 10.5, GOLD_TEXT, 1, { 70, 28, 8, 255 })
     Art.Text(nvg, L.resRib.cx, L.resRib.cy, "召唤结果", 10.5, GOLD_TEXT, 1, { 70, 28, 8, 255 })
     local R = L.res
     if P.noPool then
@@ -540,7 +540,7 @@ function RevealView:Render(nvg)
     end
 
     -- ④ 底部幸运金币加成木架
-    Art.Text(nvg, L.coinRib.cx, L.coinRib.cy, "幸运金币加成", 10, GOLD_TEXT, 1, { 70, 28, 8, 255 })
+    Art.Text(nvg, L.coinRib.cx, L.coinRib.cy, "④ 硬币修正", 10, GOLD_TEXT, 1, { 70, 28, 8, 255 })
     local co = L.coins
     if #out.coinOrder > 0 and t >= S.coins - 0.1 then
         local ca = min(1, (t - S.coins + 0.1) / 0.2)
@@ -586,7 +586,7 @@ function RevealView:Render(nvg)
         nvgFillColor(nvg, col(PAL.woodDark)); nvgFill(nvg)
         nvgStrokeColor(nvg, col(PAL.brass)); nvgStrokeWidth(nvg, 1.5); nvgStroke(nvg)
     end
-    label(nvg, sk.cx, sk.cy, "◆ 点击跳过 ◆", 9.5, PAL.ivory, pulse, NVG_ALIGN_CENTER)
+    label(nvg, sk.cx, sk.cy, t >= S.summon and "◆ 点击立即召唤 ◆" or "◆ 点击看总览 ◆", 9.5, PAL.ivory, pulse, NVG_ALIGN_CENTER)
 
     ---------------- 层 5：召唤庆典绶带 ----------------
     local fsc = pop(t - S.summon)

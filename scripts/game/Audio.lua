@@ -4,21 +4,26 @@
 
 local Audio = {}
 
-Audio.MUSIC_PATH = "audio/bgm_tabletop.wav"
+Audio.MUSIC = {
+    title  = "audio/bgm_title.mp3",    -- 四叶草酒馆 · 标题主题
+    battle = "audio/bgm_battle.mp3",   -- 幸运骰战斗主题（备战 / 普通波次）
+    boss   = "audio/bgm_boss.mp3",     -- 厄运骰魔 Boss 主题
+}
+Audio.MUSIC_GAIN = 0.42
 Audio.SFX = {
-    click    = "audio/sfx_click.wav",
-    throw    = "audio/sfx_throw.wav",
-    bounce   = "audio/sfx_bounce.wav",
-    coin     = "audio/sfx_coin.wav",
-    combo    = "audio/sfx_combo.wav",
-    summon   = "audio/sfx_summon.wav",
-    merge    = "audio/sfx_merge.wav",
-    hit      = "audio/sfx_hit.wav",
-    wall_hit = "audio/sfx_wall_hit.wav",
-    curse    = "audio/sfx_curse.wav",
-    purify   = "audio/sfx_purify.wav",
-    win      = "audio/sfx_win.wav",
-    lose     = "audio/sfx_lose.wav",
+    click    = "audio/sfx/core_click.mp3",
+    throw    = "audio/sfx/core_throw.mp3",
+    bounce   = "audio/sfx/core_bounce.mp3",
+    coin     = "audio/sfx/core_coin.mp3",
+    combo    = "audio/sfx/core_combo.mp3",
+    summon   = "audio/sfx/core_summon.mp3",
+    merge    = "audio/sfx/core_merge.mp3",
+    hit      = "audio/sfx/core_hit.mp3",
+    wall_hit = "audio/sfx/core_wall_hit.mp3",
+    curse    = "audio/sfx/core_curse.mp3",
+    purify   = "audio/sfx/core_purify.mp3",
+    win      = "audio/sfx/core_win.mp3",
+    lose     = "audio/sfx/core_lose.mp3",
 }
 
 local scene_ = nil
@@ -33,6 +38,12 @@ local settings_ = { music = true, sfx = true, vibrate = true }
 local unlocked_ = false
 local lastPlayAt_ = {}
 local now_ = 0
+local musicKey_ = "title"          -- 期望播放的曲目
+local playingKey_ = nil            -- 当前实际在播的曲目
+local musicGain_ = 0               -- 当前音乐增益（用于淡入淡出）
+local fadeDir_ = 0                 -- -1 淡出旧曲 / +1 淡入新曲 / 0 稳定
+local musicPaused_ = false
+local FADE_OUT, FADE_IN = 0.6, 0.9
 
 local THROTTLE = {
     hit      = 0.065,
@@ -44,8 +55,13 @@ local THROTTLE = {
 
 local function ensureSources()
     if scene_ then return true end
-    if type(Scene) ~= "function" then return false end
-    local ok, s = pcall(Scene)
+    -- UrhoX 中 Scene 是可调用的类表（table + __call），旧代码只认 function 导致音频节点从未创建、全程无声
+    local st = type(Scene)
+    if st ~= "function" and st ~= "table" and st ~= "userdata" then return false end
+    local ok, s = pcall(function() return Scene() end)
+    if (not ok or not s) and st == "table" and Scene.new then
+        ok, s = pcall(function() return Scene:new() end)
+    end
     if not ok or not s then return false end
     scene_ = s
     local musicNode = scene_:CreateChild("DiceKnightMusic")
@@ -62,6 +78,26 @@ local function ensureSources()
     return true
 end
 
+local function applyMusicGain()
+    if not musicSource_ or not musicSource_.SetGain then return end
+    local g = (settings_.music and not musicPaused_) and musicGain_ or 0
+    pcall(function() musicSource_:SetGain(g) end)
+end
+
+--- 立即开始播放 key 对应曲目（从 startGain 起），循环播放
+local function startTrack(key, startGain)
+    local c = cache
+    if not c or not ensureSources() or not musicSource_ then return false end
+    local path = Audio.MUSIC[key] or Audio.MUSIC.title
+    local sound = c:GetResource("Sound", path)
+    if not sound then return false end
+    if sound.SetLooped then sound:SetLooped(true) end
+    musicGain_ = startGain or Audio.MUSIC_GAIN
+    musicSource_:Play(sound, 0, (settings_.music and not musicPaused_) and musicGain_ or 0)
+    playingKey_ = key
+    return true
+end
+
 function Audio.ApplySettings(prefs)
     if prefs then
         settings_.music = prefs.music ~= false
@@ -73,11 +109,10 @@ function Audio.ApplySettings(prefs)
         if SOUND_MUSIC then a:SetMasterGain(SOUND_MUSIC, settings_.music and 1.0 or 0.0) end
         if SOUND_EFFECT then a:SetMasterGain(SOUND_EFFECT, settings_.sfx and 1.0 or 0.0) end
     end
-    if not settings_.music and musicSource_ then
-        pcall(function() musicSource_:SetGain(0.0) end)
-    elseif settings_.music and musicSource_ then
-        pcall(function() musicSource_:SetGain(0.42) end)
-        if unlocked_ and musicSource_.IsPlaying and not musicSource_:IsPlaying() then
+    if musicSource_ then
+        if settings_.music and fadeDir_ == 0 then musicGain_ = Audio.MUSIC_GAIN end
+        applyMusicGain()
+        if settings_.music and unlocked_ and musicSource_.IsPlaying and not musicSource_:IsPlaying() then
             Audio.PlayMusic()
         end
     end
@@ -95,31 +130,40 @@ function Audio.Unlock()
     end
 end
 
+--- 播放当前期望曲目（已在播同一首则保持）
 function Audio.PlayMusic()
     if not settings_.music then return false end
-    local c = cache
-    if not c or not ensureSources() then return false end
-    local sound = c:GetResource("Sound", Audio.MUSIC_PATH)
-    if not sound then return false end
-    if sound.SetLooped then sound:SetLooped(true) end
-    if musicSource_ then
-        if musicSource_.IsPlaying and musicSource_:IsPlaying() then return true end
-        musicSource_:Play(sound, 0, 0.42)
+    if musicSource_ and playingKey_ == musicKey_ and musicSource_.IsPlaying and musicSource_:IsPlaying() then
         return true
     end
-    return false
+    fadeDir_ = 1
+    return startTrack(musicKey_, 0)
+end
+
+--- 按游戏状态切换曲目（title / battle / boss），带淡出淡入；同曲重复调用零开销
+function Audio.SetMusicTrack(key)
+    if not Audio.MUSIC[key] or musicKey_ == key then return end
+    musicKey_ = key
+    if not unlocked_ or not settings_.music then return end
+    if playingKey_ and musicSource_ and musicSource_.IsPlaying and musicSource_:IsPlaying() then
+        fadeDir_ = -1
+    else
+        Audio.PlayMusic()
+    end
+end
+
+function Audio.CurrentTrack()
+    return musicKey_, playingKey_, fadeDir_, musicGain_, now_
 end
 
 function Audio.PauseMusic()
-    if musicSource_ and musicSource_.SetGain then
-        pcall(function() musicSource_:SetGain(0.0) end)
-    end
+    musicPaused_ = true
+    applyMusicGain()
 end
 
 function Audio.ResumeMusic()
-    if settings_.music and musicSource_ and musicSource_.SetGain then
-        pcall(function() musicSource_:SetGain(0.42) end)
-    end
+    musicPaused_ = false
+    applyMusicGain()
 end
 
 function Audio.Play(kind, gain)
@@ -183,7 +227,22 @@ function Audio.Vibrate(ms)
 end
 
 function Audio.Update(dt)
-    now_ = now_ + (dt or 0)
+    dt = dt or 0
+    now_ = now_ + dt
+    if fadeDir_ == -1 then
+        musicGain_ = musicGain_ - Audio.MUSIC_GAIN * dt / FADE_OUT
+        if musicGain_ <= 0 then
+            musicGain_ = 0
+            fadeDir_ = 1
+            if not startTrack(musicKey_, 0) then fadeDir_ = 0 end
+        else
+            applyMusicGain()
+        end
+    elseif fadeDir_ == 1 then
+        musicGain_ = math.min(Audio.MUSIC_GAIN, musicGain_ + Audio.MUSIC_GAIN * dt / FADE_IN)
+        applyMusicGain()
+        if musicGain_ >= Audio.MUSIC_GAIN then fadeDir_ = 0 end
+    end
 end
 
 function Audio.Shutdown()
@@ -196,6 +255,7 @@ function Audio.Shutdown()
     musicSource_, effectSource_ = nil, nil
     if scene_ then pcall(function() scene_:Dispose() end); scene_ = nil end
     unlocked_ = false
+    playingKey_, fadeDir_, musicGain_ = nil, 0, 0
 end
 
 return Audio

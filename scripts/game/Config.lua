@@ -60,18 +60,91 @@ Config.FACES = {
     star        = { name = "星", color = { 232, 84, 160, 255 } },
 }
 
--- 9 大我方兵种（开局默认 3 种：剑卫 / 骑士 / 神射手；其余 6 种通过战后 3 选 1 构筑）+ 召唤物骸骨小卫
+-- 9 大我方英雄（开局默认 3 种：红锋罗兰 J / 晨盾亚瑟 K / 风语希尔 A；其余 6 种通过战后 3 选 1 构筑）+ 古墓骸卫
 Config.UNITS = {
-    sword    = { name = "剑卫",     role = "近战", starter = true,  row = "front", hp = 78,  atk = 14, cd = 0.82, range = 46,  aggroRange = 340, moveSpd = 76, cleaveR = 44, maxTargets = 3, kind = "melee_cleave", desc = "前排横扫剑士，主动迎敌最多顺劈 3 名敌人" },
-    shield   = { name = "圣盾骑士", role = "坦克", starter = true,  row = "front", hp = 195, atk = 8,  cd = 1.05, range = 42,  aggroRange = 340, moveSpd = 66, taunt = true, knockback = 14, thorns = 0.25, kind = "tank_bash", desc = "重甲嘲讽坦克，盾击击退并反弹 25% 伤害" },
-    bow      = { name = "神射手",   role = "远程", starter = true,  row = "back",  hp = 38,  atk = 12, cd = 0.58, range = 290, kind = "arrow", desc = "高攻速远距弓手，优先点射最靠近防线的敌军" },
-    mage     = { name = "秘法女巫", role = "远程", starter = false, row = "back",  hp = 34,  atk = 17, cd = 1.35, range = 250, kind = "orb", splash = 46, slowT = 1.2, slowMul = 0.75, desc = "奥术爆裂范围法术，附带短暂减速" },
-    assassin = { name = "暗影刺客", role = "近战", starter = false, row = "front", hp = 56,  atk = 20, cd = 0.72, range = 44,  aggroRange = 360, moveSpd = 104, leapRange = 280, leapCd = 2.8, critMul = 1.7, kind = "assassin_leap", desc = "闪袭突进高威胁或后排敌军，首击必暴击" },
-    cannon   = { name = "矮人炮手", role = "远程", starter = false, row = "back",  hp = 46,  atk = 24, cd = 1.75, range = 265, kind = "cannon", splash = 52, knockback = 20, desc = "重型轰炸爆破大片敌军并击退冲击" },
-    necro    = { name = "唤灵术士", role = "召唤", starter = false, row = "back",  hp = 42,  atk = 9,  cd = 1.25, range = 240, kind = "summon", summonCd = 3.2, maxMinions = 2, desc = "持续召唤骸骨小卫前线参战，并射出暗影箭" },
-    priest   = { name = "圣光牧师", role = "辅助", starter = false, row = "back",  hp = 44,  atk = 10, cd = 1.15, range = 260, kind = "heal", healAmt = 22, desc = "治疗重伤友军（溢出转护盾），其余时间释放圣光弹" },
-    bard     = { name = "战旗乐手", role = "辅助", starter = false, row = "back",  hp = 46,  atk = 10, cd = 1.20, range = 260, kind = "buff", buffCd = 2.6, buffDur = 3.2, buffAtk = 0.28, buffSpd = 0.25, buffR = 160, desc = "号角振奋周围友军攻击与攻速，并投射音符冲击" },
-    minion   = { name = "骸骨小卫", role = "召唤物", starter = false, row = "front", hp = 38, atk = 8,  cd = 0.90, range = 38,  aggroRange = 360, moveSpd = 84, cleaveR = 24, maxTargets = 1, kind = "melee_cleave", isMinion = true, desc = "唤灵术士召唤出的前线骷髅士兵" },
+    sword    = { name = "红锋罗兰", shortName = "罗兰", archetype = "剑卫",     rank = "J", role = "近战",   starter = true,  row = "front", hp = 78,  atk = 14, cd = 0.82, range = 46,  aggroRange = 340, moveSpd = 76, cleaveR = 44, maxTargets = 3, kind = "melee_cleave",
+        desc = "前排横扫剑士，主动迎敌最多顺劈 3 名敌人",
+        lore = "四叶草酒馆最热血的见习剑士，掷出幸运骰便拔剑冲锋，誓守王国第一道防线。",
+        skillDesc = "主动迎敌近战横扫，副目标承受 65% 溅射伤害",
+        starDesc = {
+            [1] = "顺劈主目标 + 2 名副目标（共 3 名）",
+            [2] = "战力 ×3.4、攻速 +15%，顺劈增至共 4 名敌人",
+            [3] = "战力 ×11.2、攻速 +35%，觉醒形态，顺劈增至共 5 名敌人",
+        } },
+    shield   = { name = "晨盾亚瑟", shortName = "亚瑟", archetype = "圣盾骑士", rank = "K", role = "坦克",   starter = true,  row = "front", hp = 195, atk = 8,  cd = 1.05, range = 42,  aggroRange = 340, moveSpd = 66, taunt = true, knockback = 14, thorns = 0.25, kind = "tank_bash",
+        desc = "重甲嘲讽坦克，盾击击退并反弹 25% 伤害",
+        lore = "王城皇家卫队年轻队长，手握镀金四叶草大盾，以身躯挡下厄运军团重击。",
+        skillDesc = "重甲嘲讽吸引仇恨，盾击击退（14 距）并反弹 25% 伤害",
+        starDesc = {
+            [1] = "前排高血嘲讽反伤 25%，盾击击退近身敌人",
+            [2] = "战力 ×3.4（高额坦度）、攻速 +15%，反伤与击退压制更稳",
+            [3] = "战力 ×11.2、攻速 +35%，觉醒形态，城墙级铁壁盾阵",
+        } },
+    bow      = { name = "风语希尔", shortName = "希尔", archetype = "神射手",   rank = "A", role = "远程",   starter = true,  row = "back",  hp = 38,  atk = 12, cd = 0.58, range = 290, kind = "arrow",
+        desc = "高攻速远距弓手，优先点射最靠近防线的敌军",
+        lore = "来自翡翠林地的精灵神射手，箭羽轻快如风，专挑最逼近城墙的敌人点射。",
+        skillDesc = "超远射程 290 高频速射，优先狙杀最接近城墙的目标",
+        starDesc = {
+            [1] = "基础高频点射（约 1.72 次/秒），精准拦截防线前敌军",
+            [2] = "战力 ×3.4、攻速 +15%（约 1.98 次/秒），火力骤增",
+            [3] = "战力 ×11.2、攻速 +35%（约 2.33 次/秒），觉醒连珠狙杀",
+        } },
+    mage     = { name = "星纱薇拉", shortName = "薇拉", archetype = "秘法女巫", rank = "Q", role = "远程",   starter = false, row = "back",  hp = 34,  atk = 17, cd = 1.35, range = 250, kind = "orb", splash = 46, slowT = 1.2, slowMul = 0.75,
+        desc = "奥术爆裂范围法术，附带短暂减速",
+        lore = "皇家星象塔天才学徒，把星尘与幸运咒语揉进法球，炸裂并迟缓成群敌人。",
+        skillDesc = "奥术法球范围爆裂（半径 46），命中减速 25% 持续 1.2 秒",
+        starDesc = {
+            [1] = "范围奥术爆裂 + 25% 减速（1.2 秒）",
+            [2] = "战力 ×3.4、攻速 +15%，群体减速覆盖更密集",
+            [3] = "战力 ×11.2、攻速 +35%，觉醒形态，毁灭级范围法术清场",
+        } },
+    assassin = { name = "夜影凯尔", shortName = "凯尔", archetype = "暗影刺客", rank = "S", role = "近战",   starter = false, row = "front", hp = 56,  atk = 20, cd = 0.72, range = 44,  aggroRange = 360, moveSpd = 104, leapRange = 280, leapCd = 2.8, critMul = 1.7, kind = "assassin_leap",
+        desc = "闪袭突进高威胁或后排敌军，首击必暴击",
+        lore = "行走于王城屋檐间的暗影密探，专猎厄运军团后排火魔与空中噩梦蝠。",
+        skillDesc = "每 2.8 秒闪袭切入后排/飞行目标（射程 280），首击必打 1.7× 暴击",
+        starDesc = {
+            [1] = "闪袭突进高威胁目标，首击 1.7× 暴击",
+            [2] = "战力 ×3.4、攻速与闪袭冷却 +15%，切后频率显著提升",
+            [3] = "战力 ×11.2、攻速与闪袭冷却 +35%，觉醒形态，一击斩杀后排",
+        } },
+    cannon   = { name = "焰须巴林", shortName = "巴林", archetype = "矮人炮手", rank = "G", role = "远程",   starter = false, row = "back",  hp = 46,  atk = 24, cd = 1.75, range = 265, kind = "cannon", splash = 52, knockback = 20,
+        desc = "重型轰炸爆破大片敌军并击退冲击",
+        lore = "铁炉山谷的传奇矮人火炮大师，扛着自制幸运加农炮一发轰飞厄运魔潮。",
+        skillDesc = "重型榴弹大范围轰炸（半径 52）并强力击退（20 距）",
+        starDesc = {
+            [1] = "大范围高伤爆破 + 强力击退（20 距）",
+            [2] = "战力 ×3.4、攻速 +15%，重炮持续压退敌阵",
+            [3] = "战力 ×11.2、攻速 +35%，觉醒形态，炮火洗地轰碎敌群",
+        } },
+    necro    = { name = "幽灯莉丝", shortName = "莉丝", archetype = "唤灵术士", rank = "N", role = "召唤",   starter = false, row = "back",  hp = 42,  atk = 9,  cd = 1.25, range = 240, kind = "summon", summonCd = 3.2, maxMinions = 2,
+        desc = "持续召唤古墓骸卫前线参战，并射出暗影箭",
+        lore = "曾掌管王室古墓的守夜术士，能唤醒沉睡的古墓骸卫重披战甲护卫城邦。",
+        skillDesc = "每 3.2 秒召唤同星「古墓骸卫」前线作战，并射出暗影箭",
+        starDesc = {
+            [1] = "召唤 1★ 古墓骸卫（HP 38 / ATK 8），最多同时存在 2 名",
+            [2] = "战力 ×3.4、攻速 +15%，召唤 2★ 古墓骸卫（HP 129 / ATK 27），上限增至 3 名",
+            [3] = "战力 ×11.2、攻速 +35%，觉醒形态，召唤 3★ 古墓骸卫（HP 426 / ATK 90），上限增至 4 名",
+        } },
+    priest   = { name = "圣咏艾琳", shortName = "艾琳", archetype = "圣光牧师", rank = "P", role = "辅助",   starter = false, row = "back",  hp = 44,  atk = 10, cd = 1.15, range = 260, kind = "heal", healAmt = 22,
+        desc = "治疗重伤友军（溢出转护盾），其余时间释放圣光弹",
+        lore = "幸运大教堂的祈福圣女，圣光既能愈合伤痛，溢出光芒还会化作金色护盾。",
+        skillDesc = "优先治疗血量 <85% 友军（溢出 80% 转护盾，上限 35% 血量），否则放圣光弹",
+        starDesc = {
+            [1] = "单次治疗 22（溢出转护盾），维持前排续航",
+            [2] = "战力与治疗 ×3.4（单次治疗 75）、施法 +15%",
+            [3] = "战力与治疗 ×11.2（单次治疗 246）、施法 +35%，觉醒圣辉护盾",
+        } },
+    bard     = { name = "金号里奥", shortName = "里奥", archetype = "战旗乐手", rank = "B", role = "辅助",   starter = false, row = "back",  hp = 46,  atk = 10, cd = 1.20, range = 260, kind = "buff", buffCd = 2.6, buffDur = 3.2, buffAtk = 0.28, buffSpd = 0.25, buffR = 160,
+        desc = "号角振奋周围友军攻击与攻速，并投射音符冲击",
+        lore = "走遍王国酒馆的吟游诗人，吹响四叶草战号便能点燃全军攻速与战意。",
+        skillDesc = "每 2.6 秒鼓舞半径 160 内友军（持续 3.2 秒），并投射音符冲击",
+        starDesc = {
+            [1] = "鼓舞周围友军：攻击 +28%、攻速 +25%（持续 3.2 秒）",
+            [2] = "战力 ×3.4、攻速 +15%，鼓舞倍率 ×1.45（攻击 +41%、攻速 +36%）",
+            [3] = "战力 ×11.2、攻速 +35%，觉醒形态，鼓舞倍率 ×1.90（攻击 +53%、攻速 +48%）",
+        } },
+    minion   = { name = "古墓骸卫", shortName = "骸卫", archetype = "召唤物", role = "召唤物", starter = false, row = "front", hp = 38, atk = 8,  cd = 0.90, range = 38,  aggroRange = 360, moveSpd = 84, cleaveR = 24, maxTargets = 1, kind = "melee_cleave", isMinion = true,
+        desc = "幽灯莉丝召唤出的前线古墓骷髅卫士" },
 }
 
 -- 职业特效预设（定义见 data/VfxCatalog.lua 的 PRESETS，共 32 套）：
@@ -103,6 +176,29 @@ Config.STAR_SPD_MUL = { 1.0, 1.15, 1.35 }
 Config.MERGE_COUNT = 3
 Config.ROW_SLOTS = 6
 Config.FIELD_X = { 35, 93, 151, 209, 267, 325 }
+
+function Config.HeroStarStats(unitKey, star)
+    local u = Config.UNITS[unitKey]
+    if not u then return nil end
+    local st = math.max(1, math.min(3, math.floor(tonumber(star) or 1)))
+    local mul = Config.STAR_MUL[st] or 1
+    local spdMul = (Config.STAR_SPD_MUL and Config.STAR_SPD_MUL[st]) or 1
+    local cd = u.cd or 1
+    local aps = spdMul / cd
+    return {
+        star = st,
+        hp = math.floor((u.hp or 0) * mul + 0.5),
+        atk = math.floor((u.atk or 0) * mul + 0.5),
+        cd = cd,
+        aps = math.floor(aps * 100 + 0.5) / 100,
+        range = u.range or 0,
+        role = u.role or "",
+        rowLabel = u.row == "front" and "前排" or "后排",
+        starMul = mul,
+        spdMul = spdMul,
+        starEffect = (u.starDesc and u.starDesc[st]) or u.desc or "",
+    }
+end
 
 -- 装备牌（自走棋式直接佩戴在场上角色牌上，不进入牌袋避免污染抽牌）
 Config.MAX_UNIT_EQUIPS = 2
@@ -160,15 +256,15 @@ Config.BOX_BUY_STEP = 5
 -- 人头牌、地形/机关牌与诅咒牌
 ---------------------------------------------------------------------------
 Config.RANKS = {
-    J  = { unit = "sword",    label = "J",  name = "剑卫牌" },
-    K  = { unit = "shield",   label = "K",  name = "骑士牌" },
-    A  = { unit = "bow",      label = "A",  name = "神射手牌" },
-    Q  = { unit = "mage",     label = "Q",  name = "女巫牌" },
-    S  = { unit = "assassin", label = "S",  name = "刺客牌" },
-    G  = { unit = "cannon",   label = "G",  name = "炮手牌" },
-    N  = { unit = "necro",    label = "N",  name = "唤灵牌" },
-    P  = { unit = "priest",   label = "P",  name = "牧师牌" },
-    B  = { unit = "bard",     label = "B",  name = "乐手牌" },
+    J  = { unit = "sword",    label = "J",  name = "红锋罗兰" },
+    K  = { unit = "shield",   label = "K",  name = "晨盾亚瑟" },
+    A  = { unit = "bow",      label = "A",  name = "风语希尔" },
+    Q  = { unit = "mage",     label = "Q",  name = "星纱薇拉" },
+    S  = { unit = "assassin", label = "S",  name = "夜影凯尔" },
+    G  = { unit = "cannon",   label = "G",  name = "焰须巴林" },
+    N  = { unit = "necro",    label = "N",  name = "幽灯莉丝" },
+    P  = { unit = "priest",   label = "P",  name = "圣咏艾琳" },
+    B  = { unit = "bard",     label = "B",  name = "金号里奥" },
     TF = { field = "frost_field", label = "冰", name = "寒冰沼泽" },
     TW = { field = "war_forge",   label = "焰", name = "烈焰战阵" },
     TS = { field = "spike_trap",  label = "刺", name = "穿刺地刺" },
@@ -330,15 +426,15 @@ end
 ---------------------------------------------------------------------------
 Config.REWARDS = {
     -- 9 大兵种卡牌
-    { id = "cardJ",       name = "剑卫牌",     tag = "近战·J",  slot = "unit",  icon = "sword",       desc = "袋子 +1 张 J：主动迎敌横扫最多 3 名敌人", item = { kind = "card", rank = "J" } },
-    { id = "cardK",       name = "骑士牌",     tag = "坦克·K",  slot = "unit",  icon = "shield",      desc = "袋子 +1 张 K：重甲嘲讽盾击击退并反伤", item = { kind = "card", rank = "K" } },
-    { id = "cardA",       name = "神射手牌",   tag = "远程·A",  slot = "unit",  icon = "bow",         desc = "袋子 +1 张 A：高攻速远距狙击射手", item = { kind = "card", rank = "A" } },
-    { id = "cardQ",       name = "女巫牌",     tag = "远程·Q",  slot = "unit",  icon = "mage",        desc = "袋子 +1 张 Q：范围奥术爆裂并减速敌人", item = { kind = "card", rank = "Q" } },
-    { id = "cardS",       name = "刺客牌",     tag = "近战·S",  slot = "unit",  icon = "assassin",    desc = "袋子 +1 张 S：闪袭切入高威胁目标并暴击", item = { kind = "card", rank = "S" } },
-    { id = "cardG",       name = "炮手牌",     tag = "远程·G",  slot = "unit",  icon = "cannon",      desc = "袋子 +1 张 G：重型榴弹范围轰炸并击退", item = { kind = "card", rank = "G" } },
-    { id = "cardN",       name = "唤灵牌",     tag = "召唤·N",  slot = "unit",  icon = "necro",       desc = "袋子 +1 张 N：持续召唤骸骨小卫参战", item = { kind = "card", rank = "N" } },
-    { id = "cardP",       name = "牧师牌",     tag = "辅助·P",  slot = "unit",  icon = "priest",      desc = "袋子 +1 张 P：治疗友军并将溢出治疗转为护盾", item = { kind = "card", rank = "P" } },
-    { id = "cardB",       name = "乐手牌",     tag = "辅助·B",  slot = "unit",  icon = "bard",        desc = "袋子 +1 张 B：战旗号角提升周围友军攻速与攻击", item = { kind = "card", rank = "B" } },
+    { id = "cardJ",       name = "红锋罗兰",   tag = "近战·J",  slot = "unit",  icon = "sword",       desc = "袋子 +1 张 J（剑卫）：主动迎敌横扫最多 3 名敌人", item = { kind = "card", rank = "J" } },
+    { id = "cardK",       name = "晨盾亚瑟",   tag = "坦克·K",  slot = "unit",  icon = "shield",      desc = "袋子 +1 张 K（圣盾骑士）：重甲嘲讽盾击击退并反伤", item = { kind = "card", rank = "K" } },
+    { id = "cardA",       name = "风语希尔",   tag = "远程·A",  slot = "unit",  icon = "bow",         desc = "袋子 +1 张 A（神射手）：高攻速远距狙击射手", item = { kind = "card", rank = "A" } },
+    { id = "cardQ",       name = "星纱薇拉",   tag = "远程·Q",  slot = "unit",  icon = "mage",        desc = "袋子 +1 张 Q（秘法女巫）：范围奥术爆裂并减速敌人", item = { kind = "card", rank = "Q" } },
+    { id = "cardS",       name = "夜影凯尔",   tag = "近战·S",  slot = "unit",  icon = "assassin",    desc = "袋子 +1 张 S（暗影刺客）：闪袭切入高威胁目标并暴击", item = { kind = "card", rank = "S" } },
+    { id = "cardG",       name = "焰须巴林",   tag = "远程·G",  slot = "unit",  icon = "cannon",      desc = "袋子 +1 张 G（矮人炮手）：重型榴弹范围轰炸并击退", item = { kind = "card", rank = "G" } },
+    { id = "cardN",       name = "幽灯莉丝",   tag = "召唤·N",  slot = "unit",  icon = "necro",       desc = "袋子 +1 张 N（唤灵术士）：持续召唤古墓骸卫参战", item = { kind = "card", rank = "N" } },
+    { id = "cardP",       name = "圣咏艾琳",   tag = "辅助·P",  slot = "unit",  icon = "priest",      desc = "袋子 +1 张 P（圣光牧师）：治疗友军并将溢出治疗转为护盾", item = { kind = "card", rank = "P" } },
+    { id = "cardB",       name = "金号里奥",   tag = "辅助·B",  slot = "unit",  icon = "bard",        desc = "袋子 +1 张 B（战旗乐手）：战旗号角提升周围友军攻速与攻击", item = { kind = "card", rank = "B" } },
     { id = "joker",       name = "大王",       tag = "万能",    slot = "unit",  icon = "star",        desc = "袋子 +1 张大王：自动变成本把最多的兵种牌", item = { kind = "card", rank = "W", suit = "S" } },
     -- 4 张地形 / 机关牌
     { id = "fieldFrost",  name = "寒冰沼泽",   tag = "地形·冰", slot = "field", icon = "field_frost", desc = "袋子 +1 张地形牌：部署冰原使敌军移速 -42% 并持续霜伤", item = { kind = "card", rank = "TF", suit = "C" } },

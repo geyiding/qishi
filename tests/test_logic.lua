@@ -653,5 +653,55 @@ do
         and Game.mysteryBoxes == 0 and not Game.HasActiveRun())
 end
 
+-- 15. 英雄专属命名、全星级数值与两段式结算跳过
+do
+    local seenNames = {}
+    for _, rKey in ipairs(Config.UNIT_RANK_ORDER) do
+        local rk = Config.RANKS[rKey]
+        local uKey = rk and rk.unit
+        local u = uKey and Config.UNITS[uKey]
+        check("hero " .. rKey .. " has lore name, skillDesc, and 1-3 starDesc",
+            u ~= nil and type(u.name) == "string" and u.name ~= ""
+            and not seenNames[u.name] and type(u.lore) == "string" and u.lore ~= ""
+            and type(u.skillDesc) == "string" and u.skillDesc ~= ""
+            and type(u.starDesc) == "table" and u.starDesc[1] and u.starDesc[2] and u.starDesc[3])
+        if u and u.name then seenNames[u.name] = true end
+        local s1 = Config.HeroStarStats(uKey, 1)
+        local s2 = Config.HeroStarStats(uKey, 2)
+        local s3 = Config.HeroStarStats(uKey, 3)
+        check("HeroStarStats " .. uKey .. " scales with STAR_MUL & STAR_SPD_MUL",
+            s1 and s2 and s3
+            and s2.hp == math.floor(u.hp * Config.STAR_MUL[2] + 0.5)
+            and s3.atk == math.floor(u.atk * Config.STAR_MUL[3] + 0.5)
+            and s3.aps > s2.aps and s2.aps > s1.aps)
+    end
+
+    Game.Init()
+    Game.Reset({ skipTutorial = true })
+    local orig = Combo.Grab
+    Combo.Grab = function() return {
+        { kind = "card", rank = "J", suit = "S" },
+        { kind = "die", type = "normal" },
+        { kind = "die", type = "normal" },
+        { kind = "coin", type = "copper" },
+    } end
+    Game.throwsLeft = 1
+    assert(Game.Throw())
+    Combo.Grab = orig
+    for _ = 1, 60 * 3 do
+        Game.Update(1 / 60)
+        if Game.resolveT >= 0 then break end
+    end
+    assert(Game.resolveT >= 0 and Game.reveal)
+    local jumped1 = Game.SkipReveal()
+    check("first SkipReveal pauses at summon overview instead of closing",
+        jumped1 and math.abs(Game.resolveT - Game.reveal.summon) < 0.05 and #Game.battle.units == 0)
+    local jumped2 = Game.SkipReveal()
+    check("second SkipReveal advances into close fade-out",
+        jumped2 and Game.resolveT >= Game.reveal.close - 0.4)
+    for _ = 1, 60 do Game.Update(1 / 60) end
+    check("summon units land after second tap fade-out", Game.resolveT < 0 and #Game.battle.units > 0)
+end
+
 realPrint(string.format("test_logic: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end
