@@ -635,5 +635,23 @@ do
     check("units are summoned only after the result overlay fades", everSummoned and not summonedDuringReveal)
 end
 
+-- 14. 全量重置游戏进度 Game.ResetAllProgress()
+do
+    Game.Init()
+    Game.Reset({ skipTutorial = true })
+    Game.meta.best = 7
+    Game.meta.medals = 45
+    Game.meta.tutorialDone = true
+    Game.meta.unlockedCoins.gold_curse = true
+    Game.gold = 99
+    Game.wave = 5
+    Game.mysteryBoxes = 2
+    Game.ResetAllProgress()
+    check("ResetAllProgress clears meta and run back to fresh title",
+        Game.state == "title" and Game.meta.best == 0 and Game.meta.medals == 0
+        and not Game.meta.tutorialDone and Game.wave == 1 and Game.gold == 0
+        and Game.mysteryBoxes == 0 and not Game.HasActiveRun())
+end
+
 realPrint(string.format("test_logic: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end

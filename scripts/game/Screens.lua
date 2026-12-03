@@ -370,8 +370,6 @@ local function syncSettingsViews()
     if refs.toggleMusic then refs.toggleMusic:SetValue(Save.prefs.music) end
     if refs.toggleSfx then refs.toggleSfx:SetValue(Save.prefs.sfx) end
     if refs.toggleVib then refs.toggleVib:SetValue(Save.prefs.vibrate) end
-    if refs.titleMusicBtn and refs.titleMusicBtn.SetMuted then refs.titleMusicBtn:SetMuted(not Save.prefs.music) end
-    if refs.titleSfxBtn and refs.titleSfxBtn.SetMuted then refs.titleSfxBtn:SetMuted(not Save.prefs.sfx) end
 
     if refs.saveLocalStatus then
         if Save.localFail then
@@ -993,7 +991,7 @@ local function refreshBoxModal()
     if not refs.boxOverlay then return end
     local cnt = Game.mysteryBoxes or 0
     local cost = Game.BoxBuyCost()
-    refs.boxSummary:SetText(string.format("待开启盲盒：%d 个   |   高阶组合(≥+3抽) / 2·4·5·6·8波必掉", cnt))
+    refs.boxSummary:SetText(string.format("待开盲盒：%d 个", cnt))
     local prize = Game.lastBoxPrize
     if prize then
         refs.boxStageIcon.props.kind = prize.icon or "mystery_box_open"
@@ -1002,20 +1000,22 @@ local function refreshBoxModal()
         refs.boxStageTag:SetText("【" .. (prize.tag or "惊喜奖励") .. "】")
         refs.boxStageTag:SetFontColor(prize.col or PAL.luck)
         refs.boxStageTitle:SetText(prize.title or "")
-        refs.boxStageDesc:SetText((prize.sub or "") .. "\n" .. (prize.note or ""))
+        local noteTxt = (prize.note and prize.note ~= "") and ("\n" .. prize.note) or ""
+        refs.boxStageDesc:SetText((prize.sub or "") .. noteTxt)
     else
         refs.boxStageIcon.props.kind = "mystery_box"
         refs.boxStageBadge:SetVisible(false)
-        refs.boxStageTag:SetText(cnt > 0 and "盲盒蓄势待发 · 点击开启抽惊喜！" or "盲盒已清空 · 打出高阶骰型或购买获取")
+        refs.boxStageTag:SetText(cnt > 0 and "盲盒已就绪 · 点击右侧开启" or "高阶组合 / 特定波次必掉盲盒")
         refs.boxStageTag:SetFontColor(cnt > 0 and PAL.luck or PAL.textDim)
-        refs.boxStageTitle:SetText("55% 装备牌 · 20% 稀有英雄 · 15% 地形 · 10% 暴富")
-        refs.boxStageDesc:SetText("装备牌自动进「装备行囊」（绝不占牌袋），可直接贴在场上英雄身上；英雄/地形牌进入卡组扩充战力！")
+        refs.boxStageTitle:SetText("55%装备 · 20%英雄 · 15%地形 · 10%金币")
+        refs.boxStageDesc:SetText("装备自动入行囊随时佩戴；英雄/地形直接进卡组扩充战力")
     end
-    refs.boxOpenBtn:SetText(cnt > 0 and ("开启盲盒 ×1 (剩" .. cnt .. ")") or "暂无待开盲盒")
+    if refs.boxDescScroll then refs.boxDescScroll:ScrollToTop() end
+    refs.boxOpenBtn:SetText(cnt > 0 and ("开启盲盒 (" .. cnt .. ")") or "暂无盲盒")
     refs.boxOpenBtn:SetDisabled(cnt < 1)
-    refs.boxBuyBtn:SetText(Game.isTutorial and "教学禁用" or ("金币购盒 · " .. cost .. "G"))
+    refs.boxBuyBtn:SetText(Game.isTutorial and "教学禁用" or ("购盒 · " .. cost .. "G"))
     refs.boxBuyBtn:SetDisabled(not Game.CanBuyMysteryBox())
-    refs.boxGoEquipBtn:SetText("装备行囊·" .. tostring(#(Game.equipInventory or {})))
+    refs.boxGoEquipBtn:SetText("行囊·" .. tostring(#(Game.equipInventory or {})) .. " ›")
 end
 
 OpenMysteryBox = function(keepLastPrize)
@@ -1026,25 +1026,21 @@ OpenMysteryBox = function(keepLastPrize)
 end
 
 local function BuildMysteryBoxModal()
-    refs.boxSummary = UI.Label { text = "", fontSize = 12, fontColor = PAL.text, width = "100%", textAlign = "center" }
-    refs.boxStageIcon = Views.Icon { kind = "mystery_box", fill = true, size = 118 }
-    refs.boxStageBadge = Views.Icon { kind = "mystery_box_open", size = 30, position = "absolute", top = 2, right = 6 }
-    refs.boxStageTag = UI.Label { text = "", fontSize = 14, fontWeight = "bold", fontColor = PAL.luck, width = "100%", textAlign = "center" }
-    refs.boxStageTitle = UI.Label { text = "", fontSize = 15, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center", whiteSpace = "normal" }
-    refs.boxStageDesc = UI.Label { text = "", fontSize = 12, fontColor = PAL.textDim, width = "100%", textAlign = "center", whiteSpace = "normal", lineHeight = 1.28 }
+    refs.boxSummary = UI.Label { text = "", fontSize = 13, fontWeight = "bold", fontColor = PAL.text }
+    refs.boxStageIcon = Views.Icon { kind = "mystery_box", fill = true, size = 136 }
+    refs.boxStageBadge = Views.Icon { kind = "mystery_box_open", size = 30, position = "absolute", top = 4, right = 8 }
+    refs.boxStageTag = UI.Label { text = "", fontSize = 13, fontWeight = "bold", fontColor = PAL.luck, width = "100%", height = 20, textAlign = "center" }
+    refs.boxStageTitle = UI.Label { text = "", fontSize = 14, fontWeight = "bold", fontColor = PAL.text, width = "100%", height = 22, textAlign = "center" }
+    refs.boxStageDesc = UI.Label { text = "", fontSize = 11, fontColor = PAL.textDim, width = "100%", textAlign = "center", whiteSpace = "normal", lineHeight = 1.24 }
+    refs.boxDescScroll = UI.ScrollView {
+        width = "100%", height = 60, flexShrink = 0, scrollY = true, overflow = "hidden",
+        children = { refs.boxStageDesc },
+    }
 
     local close = function() refs.boxOverlay:Hide() end
-    refs.boxOpenBtn = GameButton { text = "开启盲盒 ×1", variant = "primary", grow = 2, height = 46, fontSize = 15,
-        onClick = function()
-            local ok, res = Game.OpenMysteryBox()
-            if ok then
-                Audio.Play("combo")
-                refreshBoxModal()
-            else
-                Screens.ShowToast(res, false)
-            end
-        end }
-    refs.boxBuyBtn = GameButton { text = "金币购盒 · 15G", variant = "green", grow = 1, height = 46, fontSize = 13,
+    refs.boxGoEquipBtn = GameButton { text = "行囊·0 ›", variant = "secondary", width = 104, minHeight = 30, height = 30, padH = 8, padV = 2, fontSize = 12,
+        onClick = function() close(); OpenEquipModal() end }
+    refs.boxBuyBtn = GameButton { text = "购盒 · 15G", variant = "green", grow = 1, height = 46, padH = 6, fontSize = 14,
         onClick = function()
             local ok, msg = Game.BuyMysteryBox()
             if ok then
@@ -1054,49 +1050,54 @@ local function BuildMysteryBoxModal()
                 Screens.ShowToast(msg, false)
             end
         end }
-    refs.boxGoEquipBtn = GameButton { text = "装备行囊·0", variant = "secondary", grow = 1, height = 44, fontSize = 14,
-        onClick = function() close(); OpenEquipModal() end }
+    refs.boxOpenBtn = GameButton { text = "开启盲盒 (1)", variant = "primary", grow = 1, height = 46, padH = 6, fontSize = 14,
+        onClick = function()
+            local ok, res = Game.OpenMysteryBox()
+            if ok then
+                Audio.Play("combo")
+                refreshBoxModal()
+            else
+                Screens.ShowToast(res, false)
+            end
+        end }
 
-    local card = ModalCard(578, {
+    local card = ModalCard(498, {
         UI.Row { width = "100%", height = 38, flexShrink = 0, alignItems = "center", gap = 8, children = {
             Views.Icon { kind = "mystery_box", size = 26 },
             UI.Label { text = "惊喜盲盒 · 随机开宝", fontSize = 19, fontWeight = "bold", fontColor = PAL.luck },
             UI.Spacer(),
             CloseBtn(close),
         } },
-        FramedBox("ui_cell", SLICE_CELL, 10, { width = "100%", height = 34, flexShrink = 0, justifyContent = "center", alignItems = "center", paddingHorizontal = 10 }, {
+        FramedBox("ui_cell", SLICE_CELL, 10, {
+            width = "100%", height = 42, flexShrink = 0,
+            flexDirection = "row", alignItems = "center", justifyContent = "space-between", paddingHorizontal = 10,
+        }, {
             refs.boxSummary,
+            refs.boxGoEquipBtn,
         }),
         FramedBox("ui_cell_selected", SLICE_CELL, 12, {
-            width = "100%", height = 290, flexShrink = 0,
-            flexDirection = "column", alignItems = "center", justifyContent = "space-between", gap = 6, paddingHorizontal = 10, paddingVertical = 10,
+            width = "100%", height = 292, flexShrink = 0,
+            flexDirection = "column", alignItems = "center", justifyContent = "space-between", gap = 6, paddingHorizontal = 8, paddingVertical = 8, overflow = "hidden",
         }, {
             UI.Panel {
-                width = "100%", height = 122, flexShrink = 0,
+                width = "100%", height = 146, flexShrink = 0,
                 justifyContent = "center", alignItems = "center", backgroundColor = TRANSPARENT, borderWidth = 0,
                 children = { refs.boxStageIcon, refs.boxStageBadge },
             },
             UI.Column {
-                width = "100%", height = 140, flexShrink = 0,
-                backgroundColor = CAPTION_BG, borderRadius = 8, paddingHorizontal = 10, paddingVertical = 8,
+                width = "100%", height = 122, flexShrink = 0,
+                backgroundColor = CAPTION_BG, borderRadius = 8, paddingHorizontal = 10, paddingVertical = 7,
                 justifyContent = "flex-start", alignItems = "center", gap = 3, overflow = "hidden",
                 children = {
                     refs.boxStageTag,
                     refs.boxStageTitle,
-                    UI.ScrollView {
-                        width = "100%", height = 72, flexShrink = 0, scrollY = true, overflow = "hidden",
-                        children = { refs.boxStageDesc },
-                    },
+                    refs.boxDescScroll,
                 },
             },
         }),
-        UI.Row { width = "100%", height = 46, flexShrink = 0, gap = 8, children = {
-            refs.boxOpenBtn,
+        UI.Row { width = "100%", height = 46, flexShrink = 0, gap = 10, children = {
             refs.boxBuyBtn,
-        } },
-        UI.Row { width = "100%", height = 44, flexShrink = 0, gap = 10, children = {
-            GameButton { text = "关闭", variant = "secondary", grow = 1, height = 44, fontSize = 14, onClick = close },
-            refs.boxGoEquipBtn,
+            refs.boxOpenBtn,
         } },
     })
     refs.boxOverlay = Overlay(card, close)
@@ -1586,6 +1587,13 @@ local function BuildSettings()
             Game.EnterTitle()
         end,
     }
+    refs.resetGameBtn = IconActionBtn {
+        icon = "skull", iconSize = 17, text = "重置游戏进度", variant = "danger",
+        width = "100%", height = 38, fontSize = 13, padH = 8,
+        onClick = function()
+            if refs.resetConfirmOverlay then refs.resetConfirmOverlay:Show() end
+        end,
+    }
 
     local close = function()
         refs.settingsOverlay:Hide()
@@ -1663,13 +1671,14 @@ local function BuildSettings()
             redeemBtn,
         }),
         UI.Row { width = "100%", height = 40, flexShrink = 0, justifyContent = "space-between", overflow = "visible", children = { notesBtn, refs.backTitleBtn } },
+        refs.resetGameBtn,
     } }
 
     local closeBtn = CloseBtn(close)
     closeBtn:SetStyle({ position = "absolute", top = 16, right = 12 })
 
     local card = UI.Panel {
-        width = "92%", maxWidth = 368, height = 556,
+        width = "92%", maxWidth = 368, height = 584,
         borderWidth = 0, backgroundColor = TRANSPARENT,
         position = "relative", overflow = "visible",
         onClick = function() end,
@@ -1720,6 +1729,40 @@ local function OpenSettings()
     refs.settingsOverlay:Show()
 end
 
+local function BuildResetConfirmModal()
+    local cancel = function() refs.resetConfirmOverlay:Hide() end
+    local card = ModalCard(246, {
+        UI.Row { width = "100%", height = 38, flexShrink = 0, alignItems = "center", gap = 8, children = {
+            Views.Icon { kind = "skull", size = 24 },
+            UI.Label { text = "重置游戏进度", fontSize = 18, fontWeight = "bold", fontColor = PAL.bad },
+            UI.Spacer(),
+            CloseBtn(cancel),
+        } },
+        FramedBox("ui_cell", SLICE_CELL, 10, {
+            width = "100%", height = 104, flexShrink = 0,
+            justifyContent = "center", alignItems = "center", paddingHorizontal = 12, paddingVertical = 8,
+        }, {
+            UI.Label {
+                text = "确认清空全部进度并重新开始？\n将重置当前战局、最高波次、幸运徽章、图鉴解锁与教学进度。",
+                fontSize = 13, fontColor = PAL.text, width = "100%", textAlign = "center", whiteSpace = "normal", lineHeight = 1.35,
+            },
+        }),
+        UI.Row { width = "100%", height = 44, flexShrink = 0, gap = 10, children = {
+            GameButton { text = "取消", variant = "secondary", grow = 1, height = 44, fontSize = 15, onClick = cancel },
+            GameButton { text = "确认重置", variant = "danger", grow = 1, height = 44, fontSize = 15,
+                onClick = function()
+                    refs.resetConfirmOverlay:Hide()
+                    refs.settingsOverlay:Hide()
+                    Game.ResetAllProgress()
+                    syncSettingsViews()
+                    triggerSave(true)
+                end },
+        } },
+    })
+    refs.resetConfirmOverlay = Overlay(card, cancel)
+    return refs.resetConfirmOverlay
+end
+
 ---------------------------------------------------------------------------
 -- 6B. 图文教程弹窗（3页签：牌骰规则 / 牌型组合 / 硬币图解）
 ---------------------------------------------------------------------------
@@ -1753,26 +1796,40 @@ end
 refs.openGuide = OpenGuide
 
 local function BuildGuideModal()
-    -- 页签 1：牌骰规则（图文卡片：3 初始 + 6 进阶兵种 + 4 地形/机关牌）
+    -- 页签 1：牌骰规则（大图标占主视觉 + 右上角标 + 底部说明条）
     local cardCells = {}
     local rankRoles = {
-        { r = "J",  name = "剑卫", role = "近战横扫·初始" },
-        { r = "K",  name = "骑士", role = "重甲嘲讽·初始" },
-        { r = "A",  name = "神射", role = "远距快射·初始" },
-        { r = "Q",  name = "女巫", role = "群法减速·进货" },
-        { r = "S",  name = "刺客", role = "闪袭暴击·进货" },
-        { r = "G",  name = "炮手", role = "重炮击退·进货" },
-        { r = "N",  name = "唤灵", role = "召唤骸骨·进货" },
-        { r = "P",  name = "牧师", role = "治疗护盾·进货" },
-        { r = "B",  name = "乐手", role = "全队鼓舞·进货" },
+        { r = "J", name = "剑卫·横扫", starter = true },
+        { r = "K", name = "骑士·嘲讽", starter = true },
+        { r = "A", name = "神射·连矢", starter = true },
+        { r = "Q", name = "女巫·减速", starter = false },
+        { r = "S", name = "刺客·暴击", starter = false },
+        { r = "G", name = "炮手·击退", starter = false },
+        { r = "N", name = "唤灵·骸骨", starter = false },
+        { r = "P", name = "牧师·护盾", starter = false },
+        { r = "B", name = "乐手·鼓舞", starter = false },
     }
     for i, info in ipairs(rankRoles) do
         cardCells[i] = FramedBox("ui_cell", SLICE_CELL, 8, {
-            height = 96, flexDirection = "column", alignItems = "center", justifyContent = "center", gap = 2, padding = 4,
+            height = 108, justifyContent = "center", alignItems = "center", padding = 4, overflow = "hidden",
         }, {
-            Views.MiniCard { width = 32, height = 44, rank = info.r, suit = "S" },
-            UI.Label { text = info.name, fontSize = 12, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" },
-            UI.Label { text = info.role, fontSize = 10, fontColor = info.role:find("初始") and PAL.good or PAL.luck, width = "100%", textAlign = "center" },
+            Views.MiniCard { width = 62, height = 84, rank = info.r, suit = "S", marginBottom = 14 },
+            UI.Panel {
+                position = "absolute", top = 4, right = 4, height = 18,
+                paddingHorizontal = 5, paddingVertical = 1, borderRadius = 5, borderWidth = 0,
+                backgroundColor = BADGE_BG, justifyContent = "center", alignItems = "center",
+                children = {
+                    UI.Label { text = info.starter and "初始" or "进货", fontSize = 10, fontWeight = "bold", fontColor = info.starter and PAL.good or PAL.luck },
+                },
+            },
+            UI.Panel {
+                position = "absolute", bottom = 3, left = 3, right = 3, height = 22,
+                borderRadius = 5, borderWidth = 0, backgroundColor = CAPTION_BG,
+                justifyContent = "center", alignItems = "center", paddingHorizontal = 2,
+                children = {
+                    UI.Label { text = info.name, fontSize = 11, fontWeight = "bold", fontColor = PAL.text, textAlign = "center" },
+                },
+            },
         })
     end
     local rankGrid = FixedGrid(3, 6, cardCells)
@@ -1782,45 +1839,62 @@ local function BuildGuideModal()
         local rk = Config.RANKS[rKey]
         local fd = Config.FIELDS[rk.field]
         fieldCells[i] = FramedBox("ui_cell", SLICE_CELL, 8, {
-            height = 58, flexDirection = "row", alignItems = "center", gap = 6, paddingHorizontal = 8,
+            height = 108, justifyContent = "center", alignItems = "center", padding = 4, overflow = "hidden",
         }, {
-            Views.Icon { kind = rk.field, size = 32, flexShrink = 0 },
-            UI.Column { flexGrow = 1, flexBasis = 0, minWidth = 0, gap = 1, children = {
-                UI.Label { text = fd.name, fontSize = 12, fontWeight = "bold", fontColor = PAL.text, width = "100%" },
-                UI.Label { text = fd.category == "terrain" and "地形·当波生效" or "机关·自动攻击", fontSize = 10, fontColor = PAL.luck, width = "100%" },
-            } },
+            Views.Icon { kind = rk.field, size = 76, marginBottom = 14 },
+            UI.Panel {
+                position = "absolute", top = 5, right = 5, height = 18,
+                paddingHorizontal = 6, paddingVertical = 1, borderRadius = 5, borderWidth = 0,
+                backgroundColor = BADGE_BG, justifyContent = "center", alignItems = "center",
+                children = {
+                    UI.Label { text = fd.category == "terrain" and "地形" or "机关", fontSize = 10, fontWeight = "bold", fontColor = PAL.luck },
+                },
+            },
+            UI.Panel {
+                position = "absolute", bottom = 4, left = 4, right = 4, height = 22,
+                borderRadius = 5, borderWidth = 0, backgroundColor = CAPTION_BG,
+                justifyContent = "center", alignItems = "center", paddingHorizontal = 4,
+                children = {
+                    UI.Label { text = fd.name, fontSize = 12, fontWeight = "bold", fontColor = PAL.text, textAlign = "center" },
+                },
+            },
         })
     end
     local fieldGrid = FixedGrid(2, 6, fieldCells)
 
+    local function buildDieCell(title, badge, badgeCol, artWidget)
+        return FramedBox("ui_cell", SLICE_CELL, 8, {
+            height = 104, justifyContent = "center", alignItems = "center", padding = 4, overflow = "hidden",
+        }, {
+            artWidget,
+            UI.Panel {
+                position = "absolute", top = 4, right = 4, height = 18,
+                paddingHorizontal = 5, paddingVertical = 1, borderRadius = 5, borderWidth = 0,
+                backgroundColor = BADGE_BG, justifyContent = "center", alignItems = "center",
+                children = {
+                    UI.Label { text = badge, fontSize = 10, fontWeight = "bold", fontColor = badgeCol },
+                },
+            },
+            UI.Panel {
+                position = "absolute", bottom = 3, left = 3, right = 3, height = 22,
+                borderRadius = 5, borderWidth = 0, backgroundColor = CAPTION_BG,
+                justifyContent = "center", alignItems = "center",
+                children = {
+                    UI.Label { text = title, fontSize = 12, fontWeight = "bold", fontColor = PAL.text, textAlign = "center" },
+                },
+            },
+        })
+    end
+
     local dieCells = {
-        FramedBox("ui_cell", SLICE_CELL, 8, {
-            height = 86, flexDirection = "column", alignItems = "center", justifyContent = "center", gap = 2, padding = 4,
-        }, {
-            Views.MiniDie { width = 36, height = 36, val = 3 },
-            UI.Label { text = "散骰", fontSize = 12, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" },
-            UI.Label { text = "+1 抽", fontSize = 11, fontColor = PAL.good, width = "100%", textAlign = "center" },
+        buildDieCell("散骰", "+1抽", PAL.good, Views.MiniDie { width = 52, height = 52, val = 3, marginBottom = 14 }),
+        buildDieCell("对子", "+2抽", PAL.luck, UI.Row {
+            width = "100%", height = 52, marginBottom = 14, justifyContent = "center", alignItems = "center", gap = 4,
+            children = { Views.MiniDie { width = 38, height = 38, val = 5 }, Views.MiniDie { width = 38, height = 38, val = 5 } },
         }),
-        FramedBox("ui_cell", SLICE_CELL, 8, {
-            height = 86, flexDirection = "column", alignItems = "center", justifyContent = "center", gap = 2, padding = 4,
-        }, {
-            UI.Row { width = "100%", height = 36, justifyContent = "center", alignItems = "center", gap = 4, children = {
-                Views.MiniDie { width = 26, height = 26, val = 5 },
-                Views.MiniDie { width = 26, height = 26, val = 5 },
-            } },
-            UI.Label { text = "对子", fontSize = 12, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" },
-            UI.Label { text = "+2 抽", fontSize = 11, fontColor = PAL.luck, width = "100%", textAlign = "center" },
-        }),
-        FramedBox("ui_cell", SLICE_CELL, 8, {
-            height = 86, flexDirection = "column", alignItems = "center", justifyContent = "center", gap = 2, padding = 4,
-        }, {
-            UI.Row { width = "100%", height = 36, justifyContent = "center", alignItems = "center", gap = 2, children = {
-                Views.MiniDie { width = 22, height = 22, val = 4 },
-                Views.MiniDie { width = 22, height = 22, val = 4 },
-                Views.MiniDie { width = 22, height = 22, val = 4 },
-            } },
-            UI.Label { text = "豹子", fontSize = 12, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" },
-            UI.Label { text = "+4 抽", fontSize = 11, fontColor = PAL.luck, width = "100%", textAlign = "center" },
+        buildDieCell("豹子", "+4抽", PAL.luck, UI.Row {
+            width = "100%", height = 52, marginBottom = 14, justifyContent = "center", alignItems = "center", gap = 2,
+            children = { Views.MiniDie { width = 27, height = 27, val = 4 }, Views.MiniDie { width = 27, height = 27, val = 4 }, Views.MiniDie { width = 27, height = 27, val = 4 } },
         }),
     }
     local dieGrid = FixedGrid(3, 6, dieCells)
@@ -1829,9 +1903,13 @@ local function BuildGuideModal()
     for i, sk in ipairs({ "S", "H", "C", "D" }) do
         local sDef = Config.SUITS[sk]
         suitCells[i] = FramedBox("ui_cell", SLICE_CELL, 8, {
-            height = 50, flexDirection = "row", alignItems = "center", gap = 8, paddingHorizontal = 10,
+            height = 68, flexDirection = "row", alignItems = "center", gap = 8, paddingHorizontal = 8,
         }, {
-            Views.SuitIcon { suit = sk, size = 26, flexShrink = 0 },
+            FramedBox("ui_cell_selected", SLICE_CELL, 8, {
+                width = 46, height = 46, flexShrink = 0, justifyContent = "center", alignItems = "center", padding = 2,
+            }, {
+                Views.SuitIcon { suit = sk, size = 36 },
+            }),
             UI.Column { flexGrow = 1, flexBasis = 0, minWidth = 0, gap = 1, children = {
                 UI.Label { text = sDef.name, fontSize = 13, fontWeight = "bold", fontColor = PAL.text, width = "100%" },
                 UI.Label { text = sDef.desc, fontSize = 11, fontColor = sDef.red and { 255, 146, 128, 255 } or PAL.luck, width = "100%" },
@@ -1840,12 +1918,25 @@ local function BuildGuideModal()
     end
     local suitGrid = FixedGrid(2, 6, suitCells)
 
+    local function guideRuleStrip(iconKind, text, col)
+        return UI.Row { width = "100%", minHeight = 46, alignItems = "center", children = {
+            FramedBox("ui_cell_selected", SLICE_CELL, 8, {
+                width = 42, height = 42, flexShrink = 0, marginRight = 10, justifyContent = "center", alignItems = "center", padding = 4,
+            }, {
+                Views.Icon { kind = iconKind, size = 30 },
+            }),
+            UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, paddingVertical = 2, children = {
+                UI.Label { text = text, fontSize = 12, fontColor = col or PAL.text, whiteSpace = "normal", width = "100%" },
+            } },
+        } }
+    end
+
     refs.guidePageRules = UI.Column { width = "100%", flexShrink = 0, allowOverflow = true, gap = 8, paddingVertical = 2, children = {
         FramedBox("ui_cell", SLICE_CELL, 10, { width = "100%", flexDirection = "column", gap = 6, padding = 10 }, {
             UI.Label { text = "1. 牌 = 卡池 · 初始 3 兵种 + 3 选 1 拓展（9 种）", fontSize = 13, fontWeight = "bold", fontColor = PAL.luck },
             rankGrid,
-            UI.Row { width = "100%", alignItems = "center", children = {
-                Views.MiniCard { width = 26, height = 36, rank = "W", suit = "S", marginRight = 8, flexShrink = 0 },
+            UI.Row { width = "100%", minHeight = 64, alignItems = "center", children = {
+                Views.MiniCard { width = 44, height = 62, rank = "W", suit = "S", marginRight = 10, flexShrink = 0 },
                 UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, children = {
                     UI.Label { text = "大王（万能牌）：自动变成本把数量最多的人头牌", fontSize = 12, fontColor = PAL.text, whiteSpace = "normal", width = "100%" },
                 } },
@@ -1864,39 +1955,14 @@ local function BuildGuideModal()
         FramedBox("ui_cell", SLICE_CELL, 10, { width = "100%", flexDirection = "column", gap = 6, padding = 10 }, {
             UI.Label { text = "4. 四花色被动 & 合星净化", fontSize = 13, fontWeight = "bold", fontColor = PAL.luck },
             suitGrid,
-            UI.Row { width = "100%", minHeight = 28, alignItems = "center", children = {
-                Views.Icon { kind = "crown", size = 22, marginRight = 8, flexShrink = 0 },
-                UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, paddingVertical = 2, children = {
-                    UI.Label { text = "相同兵种同星集齐 3 个自动升星（最高 3★）", fontSize = 12, fontColor = PAL.text, whiteSpace = "normal", width = "100%" },
-                } },
-            } },
-            UI.Row { width = "100%", minHeight = 28, alignItems = "center", children = {
-                Views.Icon { kind = "skull", size = 22, marginRight = 8, flexShrink = 0 },
-                UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, paddingVertical = 2, children = {
-                    UI.Label { text = "4/6/8 波Boss注入骷髅/黑骰诅咒，备战进【袋子】花金币净化", fontSize = 12, fontColor = PAL.bad, whiteSpace = "normal", width = "100%" },
-                } },
-            } },
+            guideRuleStrip("crown", "相同兵种同星集齐 3 个自动升星（最高 3★）", PAL.text),
+            guideRuleStrip("skull", "4/6/8 波Boss注入骷髅/黑骰诅咒，备战进【袋子】花金币净化", PAL.bad),
         }),
         FramedBox("ui_cell", SLICE_CELL, 10, { width = "100%", flexDirection = "column", gap = 6, padding = 10 }, {
             UI.Label { text = "5. 星级跃迁 · 装备与惊喜盲盒", fontSize = 13, fontWeight = "bold", fontColor = PAL.luck },
-            UI.Row { width = "100%", minHeight = 28, alignItems = "center", children = {
-                Views.Icon { kind = "crown", size = 22, marginRight = 8, flexShrink = 0 },
-                UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, paddingVertical = 2, children = {
-                    UI.Label { text = "2★ 大于 3 个 1★（3.4×基础战力 + 15% 攻速），3★ 大于 3 个 2★（11.2×基础战力 + 35% 攻速 + 技能质变）", fontSize = 12, fontColor = PAL.text, whiteSpace = "normal", width = "100%" },
-                } },
-            } },
-            UI.Row { width = "100%", minHeight = 28, alignItems = "center", children = {
-                Views.Icon { kind = "equip_bag", size = 22, marginRight = 8, flexShrink = 0 },
-                UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, paddingVertical = 2, children = {
-                    UI.Label { text = "装备牌绝不进入牌袋，打开【装备】直接贴给场上英雄（每名最多 2 件），合星自动继承", fontSize = 12, fontColor = PAL.good, whiteSpace = "normal", width = "100%" },
-                } },
-            } },
-            UI.Row { width = "100%", minHeight = 28, alignItems = "center", children = {
-                Views.Icon { kind = "mystery_box", size = 22, marginRight = 8, flexShrink = 0 },
-                UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, paddingVertical = 2, children = {
-                    UI.Label { text = "惊喜盲盒：高阶骰型（≥+3抽）或通关 2/4/5/6/8 波必掉，点顶栏盲盒图标开启或金币购盒", fontSize = 12, fontColor = PAL.luck, whiteSpace = "normal", width = "100%" },
-                } },
-            } },
+            guideRuleStrip("crown", "2★ 大于 3 个 1★（3.4×基础战力 + 15% 攻速），3★ 大于 3 个 2★（11.2×基础战力 + 35% 攻速 + 技能质变）", PAL.text),
+            guideRuleStrip("equip_bag", "装备牌绝不进入牌袋，打开【装备】直接贴给场上英雄（每名最多 2 件），合星自动继承", PAL.good),
+            guideRuleStrip("mystery_box", "惊喜盲盒：高阶骰型（≥+3抽）或通关 2/4/5/6/8 波必掉，点顶栏盲盒图标开启或金币购盒", PAL.luck),
         }),
     } }
 
@@ -1908,9 +1974,9 @@ local function BuildGuideModal()
             width = "100%", flexDirection = "row", alignItems = "center", gap = 10, padding = 8,
         }, {
             FramedBox("ui_cell_selected", SLICE_CELL, 8, {
-                width = 94, height = 56, flexShrink = 0, justifyContent = "center", alignItems = "center", padding = 4,
+                width = 108, height = 72, flexShrink = 0, justifyContent = "center", alignItems = "center", padding = 4,
             }, {
-                Views.ComboGlyph { combo = key, width = 84, height = 46 },
+                Views.ComboGlyph { combo = key, width = 96, height = 60 },
             }),
             UI.Column { flexGrow = 1, flexBasis = 0, minWidth = 0, gap = 3, paddingVertical = 2, children = {
                 UI.Row { width = "100%", height = 30, flexShrink = 0, alignItems = "center", justifyContent = "space-between", children = {
@@ -1933,7 +1999,7 @@ local function BuildGuideModal()
             width = "100%", flexDirection = "row", alignItems = "center", gap = 10, padding = 8,
         }, {
             FramedBox("ui_cell_selected", SLICE_CELL, 8, {
-                width = 66, height = 66, flexShrink = 0, justifyContent = "center", alignItems = "center", padding = 4,
+                width = 72, height = 72, flexShrink = 0, justifyContent = "center", alignItems = "center", padding = 4,
             }, {
                 Views.Icon { kind = "coin_" .. key, fill = true, width = "100%", height = "100%" },
             }),
@@ -1958,7 +2024,7 @@ local function BuildGuideModal()
         onClick = function() guideTab = "coins"; refreshGuideTab() end }
 
     refs.guideScroll = UI.ScrollView {
-        width = "100%", height = 466, flexShrink = 0, scrollY = true, overflow = "hidden",
+        width = "100%", height = 408, flexShrink = 0, scrollY = true, overflow = "hidden",
         children = { refs.guidePageRules, refs.guidePageCombos, refs.guidePageCoins },
     }
 
@@ -1970,7 +2036,7 @@ local function BuildGuideModal()
         end
     end
 
-    local card = ModalCard(678, {
+    local card = ModalCard(620, {
         UI.Row { width = "100%", height = 40, flexShrink = 0, alignItems = "center", children = {
             UI.Label { text = "图文教程", fontSize = 20, fontWeight = "bold", fontColor = PAL.luck },
             UI.Spacer(),
@@ -2057,28 +2123,9 @@ end
 -- 9. 标题页 & 主游戏页（严格复刻概念图构图：阳光庭院 + 浮雕金字 + 红金主战钮）
 ---------------------------------------------------------------------------
 local function BuildTitlePage()
-    refs.titleMusicBtn = RoundIconBtn { icon = "music_note", size = 38, iconSize = 22,
-        onClick = function()
-            Save.prefs.music = not Save.prefs.music
-            Save.SavePrefs()
-            Audio.ApplySettings(Save.prefs)
-            syncSettingsViews()
-        end }
-    refs.titleSfxBtn = RoundIconBtn { icon = "sfx_horn", size = 38, iconSize = 22,
-        onClick = function()
-            Save.prefs.sfx = not Save.prefs.sfx
-            Save.SavePrefs()
-            Audio.ApplySettings(Save.prefs)
-            syncSettingsViews()
-        end }
-
     local dot = Views.RedDot { position = "absolute", top = -2, right = -2, size = 12 }
     refs.unreadDots = refs.unreadDots or {}
     refs.unreadDots[#refs.unreadDots + 1] = dot
-    local setBtn = RoundIconBtn {
-        icon = "gear", size = 38, iconSize = 22, overflow = "visible", extra = dot,
-        onClick = OpenSettings,
-    }
 
     local titleBanner = UI.Panel {
         width = "100%", maxWidth = 420, height = 148, alignSelf = "center",
@@ -2109,8 +2156,8 @@ local function BuildTitlePage()
         end,
     }
     refs.titleNewRunBtn = IconActionBtn {
-        icon = "title_swords", iconSize = 16, text = "新开一局", variant = "secondary",
-        width = "31.8%", height = 42, fontSize = 13, padH = 6, gap = 4,
+        icon = "title_swords", iconSize = 14, text = "新开局", variant = "secondary",
+        width = "23.8%", height = 42, fontSize = 12, padH = 4, gap = 3,
         onClick = function()
             if Save.overwriteBlocked then
                 refs.cloudFailOverlay:Show()
@@ -2120,34 +2167,38 @@ local function BuildTitlePage()
         end,
     }
     refs.titleCodexBtn = IconActionBtn {
-        icon = "mystery_box", iconSize = 16, text = "藏宝阁", variant = "secondary",
-        width = "31.8%", height = 42, fontSize = 13, padH = 6, gap = 4, onClick = OpenCodex,
+        icon = "mystery_box", iconSize = 14, text = "藏宝阁", variant = "secondary",
+        width = "23.8%", height = 42, fontSize = 12, padH = 4, gap = 3, onClick = OpenCodex,
     }
     refs.titleComboBtn = IconActionBtn {
-        icon = "title_cards", iconSize = 16, text = "组合表", variant = "secondary",
-        width = "31.8%", height = 42, fontSize = 13, padH = 6, gap = 4, onClick = OpenCombos,
+        icon = "title_cards", iconSize = 14, text = "组合表", variant = "secondary",
+        width = "23.8%", height = 42, fontSize = 12, padH = 4, gap = 3, onClick = OpenCombos,
+    }
+    refs.titleSetBtn = IconActionBtn {
+        icon = "gear", iconSize = 14, text = "设置", variant = "secondary",
+        width = "23.8%", height = 42, fontSize = 12, padH = 4, gap = 3, overflow = "visible", extra = dot,
+        onClick = OpenSettings,
     }
 
     local bottomCta = UI.Column {
         width = "100%", flexShrink = 0, alignItems = "center", gap = 6,
         children = {
             refs.titleStartBtn,
-            UI.Row { width = "100%", height = 44, flexShrink = 0, justifyContent = "space-between", children = {
+            UI.Row { width = "100%", height = 44, flexShrink = 0, justifyContent = "space-between", overflow = "visible", children = {
                 refs.titleNewRunBtn,
                 refs.titleCodexBtn,
                 refs.titleComboBtn,
+                refs.titleSetBtn,
             } },
         },
     }
 
     refs.titlePage = UI.Panel {
         position = "absolute", top = 0, left = 0, width = "100%", height = "100%",
-        flexDirection = "column", paddingTop = 8, paddingBottom = 14, paddingHorizontal = 8,
+        flexDirection = "column", paddingTop = 26, paddingBottom = 14, paddingHorizontal = 8,
         backgroundColor = PAL.bgDeep,
         children = {
             Views.ImageBackdrop { key = "title_bg", fit = "cover", fallbackColor = PAL.bgDeep },
-            UI.Row { width = "100%", height = 42, flexShrink = 0, alignItems = "center", paddingRight = 84, gap = 6, overflow = "visible",
-                children = { UI.Spacer(), refs.titleMusicBtn, refs.titleSfxBtn, setBtn } },
             titleBanner,
             recordPill,
             UI.Panel { width = "100%", flexGrow = 4.5, flexBasis = 0, backgroundColor = TRANSPARENT, borderWidth = 0, pointerEvents = "none" },
@@ -2163,14 +2214,14 @@ local function BuildGamePage()
     refs.wall = NumLabel(15)
     refs.gold = NumLabel(15, PAL.luck)
 
-    local hudDot = Views.RedDot { position = "absolute", top = -3, right = -3, size = 12 }
+    local hudDot = Views.RedDot { position = "absolute", top = -3, right = -3, size = 11 }
     refs.unreadDots = refs.unreadDots or {}
     refs.unreadDots[#refs.unreadDots + 1] = hudDot
-    local hudSetBtn = UI.Panel {
-        width = 32, height = 32, flexShrink = 0, justifyContent = "center", alignItems = "center",
-        overflow = "visible",
-        onClick = function() clickSfx(); OpenSettings() end,
-        children = { Views.Icon { kind = "gear", size = 24 }, hudDot },
+    local hudSetBtn = GameButton {
+        text = "设置", variant = "secondary",
+        width = 48, minHeight = 28, height = 28, padH = 4, padV = 2, fontSize = 12,
+        overflow = "visible", children = { hudDot },
+        onClick = OpenSettings,
     }
 
     refs.hudBoxLabel = NumLabel(13, PAL.luck)
@@ -2186,7 +2237,7 @@ local function BuildGamePage()
 
     local hud = UI.Row {
         width = "100%", height = 44, flexShrink = 0, alignItems = "center",
-        paddingLeft = 24, paddingRight = 84, gap = 4, overflow = "visible",
+        paddingLeft = 12, paddingRight = 82, gap = 4, overflow = "visible",
         backgroundColor = TRANSPARENT,
         children = {
             Views.NineSliceFrame { variant = "ui_hud_bar", slice = SLICE_HUD, dstSlice = SLICE_HUD_DST, radius = 8 },
@@ -2386,6 +2437,7 @@ function Screens.Build()
             BuildMysteryBoxModal(),
             BuildCodex(),
             BuildSettings(),
+            BuildResetConfirmModal(),
             BuildGuideModal(),
             BuildUpdateNotes(),
             BuildCloudFailModal(),
@@ -2399,6 +2451,7 @@ function Screens.Build()
     refs.comboOverlay:Hide()
     refs.codexOverlay:Hide()
     refs.settingsOverlay:Hide()
+    refs.resetConfirmOverlay:Hide()
     refs.guideOverlay:Hide()
     refs.notesOverlay:Hide()
     refs.overOverlay:Hide()
@@ -2458,9 +2511,11 @@ function Screens.OnState()
         local hasRun = Game.HasActiveRun()
         refs.titleStartBtn:SetText(hasRun and ("继续征战 · 第" .. Game.wave .. "波") or "开始冒险")
         refs.titleNewRunBtn:SetVisible(hasRun)
-        local bw = hasRun and "31.8%" or "48.8%"
+        local bw = hasRun and "23.8%" or "31.8%"
+        refs.titleNewRunBtn:SetStyle({ width = bw })
         refs.titleCodexBtn:SetStyle({ width = bw })
         refs.titleComboBtn:SetStyle({ width = bw })
+        refs.titleSetBtn:SetStyle({ width = bw })
         refs.titleStatLabel:SetText(string.format("最高第 %d 波 · 幸运徽章 %d", Game.meta.best or 0, Game.meta.medals or 0))
     elseif Game.state == "reward" then
         OpenReward()
@@ -2616,9 +2671,11 @@ function Screens.Refresh(dt)
         local hasRun = Game.HasActiveRun()
         setText("tStart", refs.titleStartBtn, hasRun and ("继续征战 · 第" .. Game.wave .. "波") or "开始冒险")
         refs.titleNewRunBtn:SetVisible(hasRun)
-        local bw = hasRun and "31.8%" or "48.8%"
+        local bw = hasRun and "23.8%" or "31.8%"
+        refs.titleNewRunBtn:SetStyle({ width = bw })
         refs.titleCodexBtn:SetStyle({ width = bw })
         refs.titleComboBtn:SetStyle({ width = bw })
+        refs.titleSetBtn:SetStyle({ width = bw })
         setText("tStat", refs.titleStatLabel, string.format("最高第 %d 波 · 幸运徽章 %d", Game.meta.best or 0, Game.meta.medals or 0))
     end
 
@@ -2633,6 +2690,7 @@ Screens.OpenMysteryBox = OpenMysteryBox
 Screens.OpenCombos = OpenCombos
 Screens.OpenCodex = OpenCodex
 Screens.OpenSettings = OpenSettings
+Screens.OpenResetConfirm = function() if refs.resetConfirmOverlay then refs.resetConfirmOverlay:Show() end end
 Screens.OpenGuide = OpenGuide
 Screens.OpenUpdateNotes = OpenUpdateNotes
 Screens.SetCodexTab = function(t) codexTab = t; refreshCodex() end

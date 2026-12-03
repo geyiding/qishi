@@ -74,6 +74,19 @@ function Game.Init()
     Game.Reset()
 end
 
+function Game.ResetAllProgress()
+    Game.meta = defaultMeta()
+    Game.best = 0
+    Game.clock = 0
+    Game.speed = 1
+    Game.autoMode = false
+    Game.isTutorial = false
+    Game.tutorialStep = 0
+    Game.tutorialWaitingResolve = false
+    Game.Reset({ title = true })
+    Game.ShowToast("游戏进度已全部重置", true)
+end
+
 function Game.Emit(evt, a, b)
     local fn = Game.listeners[evt]
     if fn then fn(a, b) end
