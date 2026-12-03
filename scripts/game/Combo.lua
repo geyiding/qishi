@@ -274,13 +274,69 @@ function Combo.Resolve(items, count)
     return out
 end
 
---- 抓一把：成分完全随机（可能一张牌都没有、一颗骰子都没有），不放回
+local function pickOneUnused(lists, used)
+    for _, list in ipairs(lists) do
+        if #list > 0 then
+            local idx = list[math.random(#list)]
+            if not used[idx] then
+                used[idx] = true
+                return idx
+            end
+        end
+    end
+    return nil
+end
+
+--- 抓一把：保底至少 1 张正常牌 + 1 颗正常骰，其余槽位全袋随机不放回
 function Combo.Grab(bag, n)
-    local idx = {}
-    for i = 1, #bag do idx[i] = i end
-    for i = #idx, 2, -1 do local j = math.random(i); idx[i], idx[j] = idx[j], idx[i] end
-    local hand = {}
-    for k = 1, math.min(n, #idx) do hand[k] = bag[idx[k]] end
+    if not bag or #bag == 0 or not n or n <= 0 then return {} end
+    local target = min(n, #bag)
+    local hand, used = {}, {}
+
+    if target >= 2 then
+        local heroCards, normCards, anyCards = {}, {}, {}
+        local normDice, anyDice = {}, {}
+        for i = 1, #bag do
+            local it = bag[i]
+            local isCurse = Combo.IsCurseItem(it)
+            if it.kind == "card" then
+                anyCards[#anyCards + 1] = i
+                if not isCurse then
+                    normCards[#normCards + 1] = i
+                    local rk = Config.RANKS and Config.RANKS[it.rank]
+                    if not (rk and rk.field) then
+                        heroCards[#heroCards + 1] = i
+                    end
+                end
+            elseif it.kind == "die" then
+                anyDice[#anyDice + 1] = i
+                if not isCurse then normDice[#normDice + 1] = i end
+            end
+        end
+        local cIdx = pickOneUnused({ heroCards, normCards, anyCards }, used)
+        if cIdx then hand[#hand + 1] = bag[cIdx] end
+        if #hand < target then
+            local dIdx = pickOneUnused({ normDice, anyDice }, used)
+            if dIdx then hand[#hand + 1] = bag[dIdx] end
+        end
+    end
+
+    local rest = {}
+    for i = 1, #bag do
+        if not used[i] then rest[#rest + 1] = i end
+    end
+    for i = #rest, 2, -1 do
+        local j = math.random(i)
+        rest[i], rest[j] = rest[j], rest[i]
+    end
+    for k = 1, #rest do
+        if #hand >= target then break end
+        hand[#hand + 1] = bag[rest[k]]
+    end
+    for i = #hand, 2, -1 do
+        local j = math.random(i)
+        hand[i], hand[j] = hand[j], hand[i]
+    end
     return hand
 end
 

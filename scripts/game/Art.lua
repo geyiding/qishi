@@ -687,7 +687,8 @@ function Art.DrawEnemy(nvg, e, x, y, s, t)
     nvgRestore(nvg)
 
     if not e.isBoss and e.hp < e.maxHp then
-        Art.HpBar(nvg, x, by + h * 0.09, w * 0.72, 3 * s, e.hp / e.maxHp, PAL.bad)
+        local barH = 3.5 * s
+        Art.HpBar(nvg, x + dx, by + dy - h - barH - 3.5 * s, w * 0.78, barH, e.hp / e.maxHp, PAL.bad)
     end
 end
 

@@ -124,27 +124,62 @@ do
     check("holy shield + thunder + crown star", out.shieldBuff == 1 and out.thunderStrike == 1 and out.squads[1].star == 2, out.squads[1].star)
 end
 
--- 3. 抓一把：成分完全随机、不重复
+-- 3. 抓一把：保底至少 1 张牌 + 1 颗骰，其余槽位全随机不放回
 do
     math.randomseed(3)
     local bag = {}
     for _, it in ipairs(Config.START_BAG) do bag[#bag + 1] = it end
-    local ok, noCard, noDie = true, 0, 0
+    local ok, noCard, noDie, multiDie, hasCoin = true, 0, 0, 0, 0
     for _ = 1, 3000 do
         local hand = Combo.Grab(bag, Config.HAND_SIZE)
-        local c, d, seen = 0, 0, {}
+        local c, d, co, seen = 0, 0, 0, {}
         for _, it in ipairs(hand) do
             if it.kind == "card" then c = c + 1 end
             if it.kind == "die" then d = d + 1 end
+            if it.kind == "coin" then co = co + 1 end
             if seen[it] then ok = false end
             seen[it] = true
         end
         if #hand ~= math.min(Config.HAND_SIZE, #bag) then ok = false end
         if c == 0 then noCard = noCard + 1 end
         if d == 0 then noDie = noDie + 1 end
+        if d >= 2 then multiDie = multiDie + 1 end
+        if co >= 1 then hasCoin = hasCoin + 1 end
     end
     check("grab has no duplicates and right size", ok)
-    check("grab is fully random (some hands have no dice)", noDie > 0, noDie)
+    check("grab guarantees >=1 card and >=1 die while remaining slots stay random",
+        noCard == 0 and noDie == 0 and multiDie > 0 and hasCoin > 0)
+
+    -- 后期卡组膨胀场景：25 张英雄牌 + 2 地形牌 + 2 厄运物 + 5 硬币 + 1 正常骰
+    local bloated = {}
+    for i = 1, 25 do bloated[#bloated + 1] = { kind = "card", rank = (i % 2 == 0) and "J" or "A", suit = "S" } end
+    bloated[#bloated + 1] = { kind = "card", rank = "T1", suit = "H" }
+    bloated[#bloated + 1] = { kind = "card", rank = "T2", suit = "D" }
+    bloated[#bloated + 1] = { kind = "card", rank = "X", curse = true }
+    bloated[#bloated + 1] = { kind = "die", type = "doom" }
+    for _ = 1, 5 do bloated[#bloated + 1] = { kind = "coin", type = "copper" } end
+    bloated[#bloated + 1] = { kind = "die", type = "normal" }
+    local bloatedOk, bCoins, bMultiCards = true, 0, 0
+    for _ = 1, 500 do
+        local hand = Combo.Grab(bloated, Config.HAND_SIZE)
+        local heroC, normD, coins, seen = 0, 0, 0, {}
+        for _, it in ipairs(hand) do
+            if seen[it] then bloatedOk = false end
+            seen[it] = true
+            if it.kind == "card" and not Combo.IsCurseItem(it) and not (Config.RANKS[it.rank] and Config.RANKS[it.rank].field) then
+                heroC = heroC + 1
+            elseif it.kind == "die" and not Combo.IsCurseItem(it) then
+                normD = normD + 1
+            elseif it.kind == "coin" then
+                coins = coins + 1
+            end
+        end
+        if #hand ~= Config.HAND_SIZE or heroC < 1 or normD < 1 then bloatedOk = false end
+        if coins > 0 then bCoins = bCoins + 1 end
+        if heroC >= 2 then bMultiCards = bMultiCards + 1 end
+    end
+    check("bloated 35-item bag still guarantees >=1 hero card and >=1 normal die every grab",
+        bloatedOk and bCoins > 0 and bMultiCards > 0)
 end
 
 -- 4. 净化、精简袋子、藏宝阁解锁与皮肤、2x 倍速
