@@ -26,8 +26,8 @@ end
 --- 敌人身上的持续状态特效（冰缓 / 灼烧 / 中毒），按自身相位循环播放
 local function drawEnemyStatus(nvg, e, x, y, s, t)
     local r = (e.radius or 13) * s
-    if e.slowT and e.slowT > 0 then
-        Vfx.DrawAt(nvg, "slow_frost", t + e.phase, x, y + r * 0.2, r * 3.2, { loop = true, alpha = 0.9, glow = false })
+    if (e.slowT and e.slowT > 0) or (e.freezeT and e.freezeT > 0) then
+        Vfx.DrawAt(nvg, "slow_frost", t + e.phase, x, y + r * 0.2, r * 3.2, { loop = true, alpha = (e.freezeT and e.freezeT > 0) and 1.0 or 0.9, glow = false })
     end
     if e.burnT and e.burnT > 0 then
         Vfx.DrawAt(nvg, "burn_dot", t + e.phase * 0.7, x, y - r * 0.6, r * 2.6, { loop = true, alpha = 0.95, glow = false })
@@ -128,6 +128,7 @@ function BattleView:Render(nvg)
     nvgScissor(nvg, l.x, l.y, l.w, l.h)
     Art.DrawField(nvg, ox, oy, sx, sy, W, H, t, b.wallHp / b.wallMax)
     Art.DrawFieldLayer(nvg, b, ox, oy, sx, sy, s, t)
+    Art.DrawWallBar(nvg, ox, oy, sx, sy, W, H, b.wallHp, b.wallMax)
     drawParticles(nvg, b, ox, oy, sx, sy, s, true)
     drawVfxLayer(nvg, b, ox, oy, sx, sy, s, true)
 
@@ -219,6 +220,9 @@ function BattleView:Render(nvg)
             or (#b.units >= 1 and PREP_TEXT_INSPECT)
             or PREP_TEXT
         Art.Text(nvg, l.x + l.w / 2, l.y + 18, hint, 14, Config.PAL.luck, 0.75 + 0.25 * sin(t * 3))
+        if not Game.isTutorial and #(b.fields or {}) == 0 and Art.DrawWaveThreats then
+            Art.DrawWaveThreats(nvg, Game.wave, ox, oy, sx, sy, s)
+        end
     end
     if b.boss and not b.boss.dead then
         local by = l.y + 26
@@ -316,6 +320,8 @@ function Icon:Render(nvg)
     local a = p.dimmed and 0.42 or 1
     if p.medal then
         Art.Medal(nvg, cx, cy, r * 0.92, p.kind, p.selected, Game.clock or 0)
+    elseif p.emblem then
+        Art.DrawFace(nvg, p.kind, cx, cy, r * 0.88, a)
     else
         local scale = p.fill and 0.98 or 0.94
         Art.DrawIcon(nvg, p.kind, cx, cy, r * scale, a)

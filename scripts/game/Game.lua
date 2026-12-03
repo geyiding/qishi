@@ -124,9 +124,12 @@ function Game.Reset(opts)
     Game.summonQ, Game.summonIdx, Game.summonT = {}, 1, 0
     Game.rewardOptions = {}
     Game.equipInventory = {}
+    Game.mountInventory = {}
     Game.mysteryBoxes = 0
     Game.boxBuys = 0
     Game.lastBoxPrize = nil
+    Game.endless = false
+    Game.canContinueEndless = false
     Game.pendingPromos = {}
     Game.pendingImprint = nil
     Game.battle:Reset()
@@ -173,8 +176,8 @@ function Game.ContinueOrStartRun()
 end
 
 function Game.HasActiveRun()
-    if Game.isTutorial or Game.state == "over" or Game.state == "win" then return false end
-    return Game.wave > 1 or Game.gold > 0 or #Game.battle.units > 0 or Game.throwsLeft < Config.THROWS_PER_WAVE or #Game.rewardOptions > 0
+    if Game.isTutorial or Game.state == "over" or (Game.state == "win" and not Game.canContinueEndless) then return false end
+    return Game.endless or Game.wave > 1 or Game.gold > 0 or #Game.battle.units > 0 or Game.throwsLeft < Config.THROWS_PER_WAVE or #Game.rewardOptions > 0
 end
 
 function Game.MarkDirty() Game.dirty = true end
@@ -709,8 +712,9 @@ function Game.AbsorbUnit(donorIdx, hostIdx)
     local cr = Config.ABSORB_CONVERT_RATIO or 0.2
     local convertHp = (base.hp * mul + (donor.absorbHp or 0)) * cr
     local convertAtk = (base.atk * mul + (donor.absorbAtk or 0)) * cr
+    local donorStar = donor.star or 1
     local donorType = donor.type
-    local okA, msg, needImprint = Game.battle:Absorb(donorIdx, hostIdx)
+    local okA, msg, needImprint, info = Game.battle:Absorb(donorIdx, hostIdx)
     if not okA then return false, msg end
     if needImprint then
         local offers, used = {}, {}
@@ -723,7 +727,12 @@ function Game.AbsorbUnit(donorIdx, hostIdx)
         while #offers < 3 and #pool > 0 do
             offers[#offers + 1] = table.remove(pool, math.random(#pool))
         end
-        Game.pendingImprint = { host = host, offers = offers, convertHp = convertHp, convertAtk = convertAtk, donorType = donorType }
+        Game.pendingImprint = {
+            host = host, offers = offers, convertHp = convertHp, convertAtk = convertAtk,
+            donorType = donorType, donorStar = (info and info.donorStar) or donorStar,
+            tier = (info and info.tier) or donorStar,
+            gainHp = (info and info.gainHp) or 0, gainAtk = (info and info.gainAtk) or 0,
+        }
     end
     Game.dirty = true
     Game.Emit("save")
@@ -748,8 +757,13 @@ function Game.PickImprint(choice)
         local iid = pi.offers[choice]
         if not iid or not Config.IMPRINTS[iid] then return false end
         host.imprints = host.imprints or {}
-        if #host.imprints < (Config.MAX_IMPRINTS or 3) then host.imprints[#host.imprints + 1] = iid end
-        label = "印记·" .. Config.IMPRINTS[iid].name
+        host.imprintTiers = host.imprintTiers or {}
+        if #host.imprints < (Config.MAX_IMPRINTS or 3) then
+            host.imprints[#host.imprints + 1] = iid
+            host.imprintTiers[#host.imprints] = pi.tier or 1
+        end
+        local scIm = Config.ImprintScaled and Config.ImprintScaled(iid, pi.tier or 1)
+        label = "印记·" .. (scIm and scIm.name or Config.IMPRINTS[iid].name)
     end
     local newMax = Game.battle:GetUnitStats(host)
     host.maxHp = newMax
@@ -817,6 +831,128 @@ function Game.EquipFromInventory(invIdx, unitIdx)
     return true
 end
 
+local function findRecipeById(recipeId)
+    for _, r in ipairs(Config.RELIC_RECIPES or {}) do
+        if r.id == recipeId then return r end
+    end
+end
+
+function Game.CanCraftRelic(recipeId)
+    local r = findRecipeById(recipeId)
+    if not r then return false, "未知圣物配方" end
+    local idxA, idxB
+    for i, eid in ipairs(Game.equipInventory or {}) do
+        if not idxA and eid == r.a then idxA = i
+        elseif not idxB and eid == r.b then idxB = i end
+    end
+    if not idxA or not idxB then return false, "缺少锻造材料" end
+    return true, r, idxA, idxB
+end
+
+function Game.CraftRelic(recipeId)
+    if Game.state == "title" or Game.state == "over" or Game.state == "win" then
+        return false, "当前阶段不可锻造"
+    end
+    local ok, r, idxA, idxB = Game.CanCraftRelic(recipeId)
+    if not ok then return false, r end
+    local hi, lo = math.max(idxA, idxB), math.min(idxA, idxB)
+    table.remove(Game.equipInventory, hi)
+    table.remove(Game.equipInventory, lo)
+    table.insert(Game.equipInventory, 1, r.id)
+    local relic = Config.EQUIPS[r.id]
+    Game.dirty = true
+    Game.Emit("merge")
+    Game.Emit("save")
+    Game.ShowToast("锻造成功！获得红装「" .. (relic and relic.name or r.id) .. "」", true)
+    return true, r.id
+end
+
+function Game.EquipMount(invIdx, unitIdx)
+    if Game.state == "title" or Game.state == "over" or Game.state == "win" then
+        return false, "当前阶段不可骑乘坐骑"
+    end
+    local mountId = Game.mountInventory and Game.mountInventory[invIdx]
+    local m = mountId and Config.MOUNTS and Config.MOUNTS[mountId]
+    if not m then return false, "未找到该战魂坐骑" end
+    local ok, err, oldMount = Game.battle:AttachMount(unitIdx, mountId)
+    if not ok then return false, err end
+    table.remove(Game.mountInventory, invIdx)
+    if oldMount and Config.MOUNTS[oldMount] then
+        Game.mountInventory[#Game.mountInventory + 1] = oldMount
+    end
+    Game.dirty = true
+    Game.Emit("equip")
+    Game.Emit("save")
+    Game.ShowToast("已骑乘战魂「" .. m.name .. "」", true)
+    return true
+end
+
+function Game.CanGildUnit(u)
+    if Game.isTutorial then return false, "教学关暂不开放镀金" end
+    if Game.state ~= "prep" then return false, "仅可在备战阶段镀金" end
+    if Game.Busy() then return false, "请等待本把结算完成" end
+    if not u or not unitIndex(u) then return false, "无效目标" end
+    if (u.star or 1) < 3 then return false, "仅 3★ / 4★ 英雄可牌面镀金" end
+    if u.gilded then return false, "该英雄已刻上双花色王冠" end
+    local cost = Config.GILD_COST or 18
+    if Game.gold < cost then return false, "金币不足（需 " .. cost .. "G）" end
+    return true
+end
+
+function Game.GildUnit(u)
+    local ok, why = Game.CanGildUnit(u)
+    if not ok then return false, why end
+    local cost = Config.GILD_COST or 18
+    Game.gold = Game.gold - cost
+    -- 优先挑选场上人数最接近 3 的另一花色，最大化触发同花色 ×2 羁绊
+    local counts = (Game.battle and Game.battle.suitCount) or {}
+    local bestSuit, bestScore = nil, -1
+    for _, sk in ipairs(SUIT_KEYS) do
+        if sk ~= u.suit then
+            local c = counts[sk] or 0
+            local sc = (c == 2 and 100) or (c == 1 and 50) or (c == 0 and 10) or c
+            if sc > bestScore then bestScore = sc; bestSuit = sk end
+        end
+    end
+    u.gilded = true
+    u.suit2 = bestSuit or ((u.suit == "H") and "S" or "H")
+    local oldMax = math.max(1, u.maxHp or 1)
+    local ratio = math.max(0, math.min(1, (u.hp or oldMax) / oldMax))
+    Game.battle:RecalcSynergy()
+    local newMax = Game.battle:GetUnitStats(u)
+    u.maxHp = newMax
+    if not u.dead then u.hp = math.max(1, math.floor(newMax * ratio + 0.5)) end
+    Game.battle:Vfx("gold_burst", u.x, u.y - Battle.CARD_H * 0.5, { scale = 1.05 })
+    local sd = Config.SUITS[u.suit2]
+    Game.battle:Float(u.x, u.y - Battle.CARD_H - 14, "镀金·双花色" .. (sd and sd.glyph or ""), Config.PAL.luck, 14)
+    Game.dirty = true
+    Game.Emit("merge")
+    Game.Emit("save")
+    Game.ShowToast("牌面镀金成功！获得副花色【" .. (sd and sd.name or "") .. "】", true)
+    return true
+end
+
+function Game.FuseMythic(recipeId)
+    if Game.isTutorial then return false, "教学关暂不开放神话融合" end
+    if Game.state ~= "prep" then return false, "仅可在备战阶段融合神话" end
+    if Game.Busy() then return false, "请等待本把结算完成" end
+    local ok, msg = Game.battle:FuseMythic(recipeId)
+    if not ok then return false, msg end
+    Game.dirty = true
+    Game.Emit("merge")
+    Game.Emit("save")
+    Game.ShowToast(msg, true)
+    return true, msg
+end
+
+local function grantRandomMount()
+    local order = Config.MOUNT_ORDER or { "mount_warhorse" }
+    local mid = order[math.random(#order)]
+    Game.mountInventory = Game.mountInventory or {}
+    Game.mountInventory[#Game.mountInventory + 1] = mid
+    return mid, Config.MOUNTS and Config.MOUNTS[mid]
+end
+
 function Game.OpenMysteryBox(forcedRoll)
     if (Game.mysteryBoxes or 0) < 1 then
         return false, "暂无未开启的惊喜盲盒"
@@ -824,7 +960,7 @@ function Game.OpenMysteryBox(forcedRoll)
     Game.mysteryBoxes = Game.mysteryBoxes - 1
     local r = forcedRoll or math.random()
     local prize
-    if r < 0.55 then
+    if r < 0.45 then
         local order = Config.EQUIP_ORDER or { "blood_blade" }
         local eid = order[math.random(#order)]
         local eq = Config.EQUIPS[eid]
@@ -837,7 +973,19 @@ function Game.OpenMysteryBox(forcedRoll)
             sub = eq.desc,
             icon = eq.icon,
             col = eq.col,
-            note = "已放入「装备行囊」（不占卡组），可随时直接贴给场上英雄！",
+            note = "已放入「装备行囊」（不占卡组），可随时直接贴给场上英雄或二合一锻造红装！",
+        }
+    elseif r < 0.57 then
+        local mid, m = grantRandomMount()
+        prize = {
+            kind = "mount",
+            id = mid,
+            title = m.name,
+            tag = "战魂坐骑 · " .. m.tag,
+            sub = m.desc,
+            icon = m.icon,
+            col = m.col,
+            note = "已放入「战魂坐骑栏」（不占装备格），在装备弹窗→战魂坐骑中贴给 3★/4★ 英雄！",
         }
     elseif r < 0.75 then
         local rankKey = RARE_BOX_RANKS[math.random(#RARE_BOX_RANKS)]
@@ -882,15 +1030,20 @@ function Game.OpenMysteryBox(forcedRoll)
         Game.AddGold(15, Battle.W / 2, Battle.FRONT_Y - 40)
         Game.battle.wallMax = Game.battle.wallMax + 4
         Game.battle.wallHp = math.min(Game.battle.wallMax, Game.battle.wallHp + 4)
+        local bonusMsg = ""
+        if (Game.wave or 1) >= 4 then
+            local _, m = grantRandomMount()
+            if m then bonusMsg = " + 坐骑「" .. m.name .. "」" end
+        end
         prize = {
             kind = "jackpot",
             id = eid,
-            title = "传说大奖 · " .. eq.name .. " +15G",
+            title = "传说大奖 · " .. eq.name .. " +15G" .. bonusMsg,
             tag = "天选暴富",
-            sub = eq.desc .. "；同时获赠 15 金币与城墙上限 +4！",
+            sub = eq.desc .. "；同时获赠 15 金币与城墙上限 +4" .. bonusMsg .. "！",
             icon = eq.icon,
             col = Config.PAL.luck,
-            note = "装备已进「装备行囊」（不占卡组），金币与城防同步到账！",
+            note = "装备与战魂已入行囊（不占卡组），金币与城防同步到账！",
         }
     end
     Game.lastBoxPrize = prize
@@ -995,19 +1148,50 @@ function Game.SelectSkin(skinId)
     return true, "已装备「" .. found.name .. "」"
 end
 
-local function finishRun(win)
+local function finishRun(win, offerEndless)
     Game.state = win and "win" or "over"
+    Game.canContinueEndless = (win and offerEndless) == true
     Game.meta.runsPlayed = (Game.meta.runsPlayed or 0) + 1
     if win then Game.meta.runsWon = (Game.meta.runsWon or 0) + 1 end
     Game.meta.best = math.max(Game.meta.best or 0, Game.wave)
     Game.best = Game.meta.best
-    local reward = Game.wave * 4 + (win and 30 or 0)
+    local reward = Game.wave * 4 + (win and 30 or (Game.endless and 20 or 0))
     Game.lastRunMedals = reward
     Game.meta.medals = (Game.meta.medals or 0) + reward
     Game.dirty = true
     Game.Emit(win and "win" or "lose")
     Game.Emit("state")
     Game.Emit("save")
+end
+
+function Game.ClaimDoubleVictory()
+    if Game.state ~= "win" or not Game.canContinueEndless then return false end
+    local bonus = Game.lastRunMedals or 0
+    Game.meta.medals = (Game.meta.medals or 0) + bonus
+    Game.lastRunMedals = bonus * 2
+    Game.canContinueEndless = false
+    Game.dirty = true
+    Game.Emit("win")
+    Game.Emit("state")
+    Game.Emit("save")
+    Game.ShowToast("双倍幸运徽章凯旋！+" .. bonus .. " 徽章已入账", true)
+    return true
+end
+
+function Game.EnterEndless()
+    if Game.state ~= "win" or not Game.canContinueEndless then return false end
+    Game.endless = true
+    Game.canContinueEndless = false
+    Game.mysteryBoxes = (Game.mysteryBoxes or 0) + 1
+    local _, m = grantRandomMount()
+    Game.state = "reward"
+    rollRewards()
+    Game.dirty = true
+    Game.Emit("combo")
+    Game.Emit("state")
+    Game.Emit("save")
+    Game.ShowToast("踏入无尽魔潮！获赠盲盒×1 + 坐骑「" .. (m and m.name or "战魂") .. "」", true)
+    return true
 end
 
 ---------------------------------------------------------------------------
@@ -1049,7 +1233,7 @@ end
 
 function Game.ExportRun()
     if Game.isTutorial then return nil end
-    if Game.state == "over" or Game.state == "win" or Game.state == "title" then
+    if Game.state == "over" or (Game.state == "win" and not Game.canContinueEndless) or Game.state == "title" then
         if not Game.HasActiveRun() then return nil end
     end
     if Game.battle and Game.battle.FlushMerges then Game.battle:FlushMerges() end
@@ -1058,14 +1242,16 @@ function Game.ExportRun()
         local eq = {}
         for _, eid in ipairs(u.equips or {}) do eq[#eq + 1] = eid end
         units[#units + 1] = {
-            type = u.type, star = u.star, suit = u.suit, row = u.row, slot = u.slot,
+            type = u.type, star = u.star, suit = u.suit, suit2 = u.suit2, gilded = u.gilded == true,
+            mount = u.mount, row = u.row, slot = u.slot,
             divine = u.divine == true, equips = eq,
             absorbHp = u.absorbHp, absorbAtk = u.absorbAtk, absorbLv = u.absorbLv,
-            imprints = u.imprints, promo = u.promo, promoPending = u.promoPending == true,
+            imprints = u.imprints, imprintTiers = u.imprintTiers, promo = u.promo, promoPending = u.promoPending == true,
         }
     end
-    local eqInv = {}
+    local eqInv, mInv = {}, {}
     for _, eid in ipairs(Game.equipInventory or {}) do eqInv[#eqInv + 1] = eid end
+    for _, mid in ipairs(Game.mountInventory or {}) do mInv[#mInv + 1] = mid end
     return {
         wave = Game.wave,
         gold = Game.gold,
@@ -1074,10 +1260,13 @@ function Game.ExportRun()
         raises = Game.raises,
         purifyCount = Game.purifyCount,
         luck = Game.luck,
+        endless = Game.endless == true,
+        canContinueEndless = Game.canContinueEndless == true,
         wallHp = Game.battle.wallHp,
         wallMax = Game.battle.wallMax,
         bag = Game.bag,
         equipInventory = eqInv,
+        mountInventory = mInv,
         mysteryBoxes = Game.mysteryBoxes or 0,
         boxBuys = Game.boxBuys or 0,
         units = units,
@@ -1100,11 +1289,19 @@ function Game.ImportRun(r)
     Game.raises = math.max(0, tonumber(r.raises) or 0)
     Game.purifyCount = math.max(0, tonumber(r.purifyCount) or 0)
     Game.luck = math.max(0, math.min(Config.LUCK_MAX, tonumber(r.luck) or 0))
+    Game.endless = r.endless == true
+    Game.canContinueEndless = r.canContinueEndless == true
     Game.bag = r.bag
     Game.equipInventory = {}
     for _, eid in ipairs(r.equipInventory or {}) do
         if Config.EQUIPS and Config.EQUIPS[eid] then
             Game.equipInventory[#Game.equipInventory + 1] = eid
+        end
+    end
+    Game.mountInventory = {}
+    for _, mid in ipairs(r.mountInventory or {}) do
+        if Config.MOUNTS and Config.MOUNTS[mid] then
+            Game.mountInventory[#Game.mountInventory + 1] = mid
         end
     end
     Game.mysteryBoxes = math.max(0, tonumber(r.mysteryBoxes) or 0)
@@ -1125,6 +1322,8 @@ function Game.ImportRun(r)
             end
             local u = {
                 type = su.type, star = su.star or 1, suit = su.suit or "S",
+                suit2 = su.suit2, gilded = su.gilded == true,
+                mount = (su.mount and Config.MOUNTS and Config.MOUNTS[su.mount]) and su.mount or nil,
                 row = row, slot = slot, divine = su.divine == true, equips = eq, actCount = 0,
                 homeX = hx, homeY = hy, x = hx, y = hy,
                 cdT = 0.2, atkAnim = 0, flash = 0, dead = false, hp = 1, maxHp = 1, shield = 0,
@@ -1133,14 +1332,19 @@ function Game.ImportRun(r)
             u.absorbAtk = tonumber(su.absorbAtk) or 0
             u.absorbLv = tonumber(su.absorbLv) or 0
             u.imprints = {}
-            for _, iid in ipairs(su.imprints or {}) do
-                if Config.IMPRINTS[iid] and #u.imprints < (Config.MAX_IMPRINTS or 3) then u.imprints[#u.imprints + 1] = iid end
+            u.imprintTiers = {}
+            for idx, iid in ipairs(su.imprints or {}) do
+                if Config.IMPRINTS[iid] and #u.imprints < (Config.MAX_IMPRINTS or 3) then
+                    u.imprints[#u.imprints + 1] = iid
+                    local t = su.imprintTiers and tonumber(su.imprintTiers[idx]) or 1
+                    u.imprintTiers[#u.imprints] = math.max(1, math.min(3, math.floor(t)))
+                end
             end
             if su.promo and Config.PROMO_BY_ID[su.promo] then u.promo = su.promo end
             local hp = Game.battle:GetUnitStats(u)
             u.hp, u.maxHp = hp, hp
             Game.battle.units[#Game.battle.units + 1] = u
-            if not u.promo and (u.star or 1) >= 3 then Battle.CheckPromotion(Game.battle, u) end
+            if not base.mythic and not u.promo and (u.star or 1) >= 3 then Battle.CheckPromotion(Game.battle, u) end
         end
     end
     Game.battle:RecalcSynergy()
@@ -1229,13 +1433,22 @@ local function stepSim(dt)
                 Game.dirty = true
                 Game.Emit("win")
                 Game.Emit("state")
-            elseif Game.wave >= Config.RUN_WAVES then
-                finishRun(true)
+            elseif Game.wave >= Config.RUN_WAVES and not Game.endless then
+                finishRun(true, true)
             else
-                local boxDrop = (Config.BOX_MILESTONE_WAVES and Config.BOX_MILESTONE_WAVES[Game.wave]) or 0
+                local boxDrop = (Config.BOX_MILESTONE_WAVES and Config.BOX_MILESTONE_WAVES[Game.wave])
+                    or (Game.endless and Game.wave % 2 == 0 and 1) or 0
                 if boxDrop > 0 then
                     Game.mysteryBoxes = (Game.mysteryBoxes or 0) + boxDrop
                     Game.ShowToast("通关第 " .. Game.wave .. " 波！获赠【惊喜盲盒】×" .. boxDrop, true)
+                end
+                local mountDrop = (Config.MOUNT_MILESTONE_WAVES and Config.MOUNT_MILESTONE_WAVES[Game.wave])
+                    or (Game.endless and Game.wave % 3 == 0 and 1) or 0
+                if mountDrop > 0 then
+                    local _, m = grantRandomMount()
+                    if m then
+                        Game.ShowToast("第 " .. Game.wave .. " 波凯旋！获赠战魂坐骑「" .. m.name .. "」", true)
+                    end
                 end
                 Game.state = "reward"
                 rollRewards()

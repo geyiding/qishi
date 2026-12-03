@@ -51,6 +51,10 @@ Config.FACES = {
     necro       = { name = "灵", color = { 150, 74, 198, 255 } },
     priest      = { name = "牧", color = { 242, 206, 86, 255 } },
     bard        = { name = "乐", color = { 218, 62, 92, 255 } },
+    myth_paladin     = { name = "神", color = { 255, 220, 108, 255 } },
+    myth_frostbow    = { name = "霜", color = { 106, 224, 255, 255 } },
+    myth_shadowblade = { name = "刃", color = { 236, 76, 134, 255 } },
+    myth_hellforge   = { name = "狱", color = { 255, 118, 56, 255 } },
     minion      = { name = "骨", color = { 166, 152, 182, 255 } },
     frost_field = { name = "冰", color = { 76, 174, 240, 255 } },
     war_forge   = { name = "焰", color = { 244, 118, 42, 255 } },
@@ -63,70 +67,78 @@ Config.FACES = {
 -- 9 大我方英雄（开局默认 3 种：红锋罗兰 J / 晨盾亚瑟 K / 风语希尔 A；其余 6 种通过战后 3 选 1 构筑）+ 古墓骸卫
 Config.UNITS = {
     sword    = { name = "红锋罗兰", shortName = "罗兰", archetype = "剑卫",     rank = "J", role = "近战",   starter = true,  row = "front", hp = 78,  atk = 14, cd = 0.82, range = 46,  aggroRange = 340, moveSpd = 76, cleaveR = 44, maxTargets = 3, kind = "melee_cleave",
+        canHitAir = false, pierce = false, counterTag = "仅对地 · 克人海横扫", weaknessTag = "不对空、难破重甲",
         desc = "前排横扫剑士，主动迎敌最多顺劈 3 名敌人",
         lore = "四叶草酒馆最热血的见习剑士，掷出幸运骰便拔剑冲锋，誓守王国第一道防线。",
-        skillDesc = "主动迎敌近战横扫，副目标承受 65% 溅射伤害",
+        skillDesc = "主动迎敌近战横扫，副目标承受 65% 溅射伤害（仅对地）",
         starDesc = {
-            [1] = "顺劈主目标 + 2 名副目标（共 3 名）",
+            [1] = "顺劈主目标 + 2 名副目标（共 3 名，仅对地）",
             [2] = "战力 ×3.4、攻速 +15%，顺劈增至共 4 名敌人",
             [3] = "战力 ×11.2、攻速 +35%，觉醒形态，顺劈增至共 5 名敌人",
         } },
     shield   = { name = "晨盾亚瑟", shortName = "亚瑟", archetype = "圣盾骑士", rank = "K", role = "坦克",   starter = true,  row = "front", hp = 195, atk = 8,  cd = 1.05, range = 42,  aggroRange = 340, moveSpd = 66, taunt = true, knockback = 14, thorns = 0.25, kind = "tank_bash",
-        desc = "重甲嘲讽坦克，盾击击退并反弹 25% 伤害",
+        canHitAir = false, pierce = false, counterTag = "仅对地 · 嘲讽抗突袭", weaknessTag = "不对空、输出偏低",
+        desc = "重甲嘲讽坦克，盾击击退并反弹 25% 伤害（专克掘地突袭）",
         lore = "王城皇家卫队年轻队长，手握镀金四叶草大盾，以身躯挡下厄运军团重击。",
-        skillDesc = "重甲嘲讽吸引仇恨，盾击击退（14 距）并反弹 25% 伤害",
+        skillDesc = "重甲嘲讽拦截突袭与近战，盾击击退（14 距）并反弹 25% 伤害",
         starDesc = {
             [1] = "前排高血嘲讽反伤 25%，盾击击退近身敌人",
             [2] = "战力 ×3.4（高额坦度）、攻速 +15%，反伤与击退压制更稳",
             [3] = "战力 ×11.2、攻速 +35%，觉醒形态，城墙级铁壁盾阵",
         } },
     bow      = { name = "风语希尔", shortName = "希尔", archetype = "神射手",   rank = "A", role = "远程",   starter = true,  row = "back",  hp = 38,  atk = 12, cd = 0.58, range = 290, kind = "arrow",
-        desc = "高攻速远距弓手，优先点射最靠近防线的敌军",
+        canHitAir = true, pierce = true, counterTag = "对空破甲 · 点杀重坦/魔龙", weaknessTag = "纯单体、极脆怕人海",
+        desc = "高攻速远距破甲弓手，防空主力并点杀重甲高血目标",
         lore = "来自翡翠林地的精灵神射手，箭羽轻快如风，专挑最逼近城墙的敌人点射。",
-        skillDesc = "超远射程 290 高频速射，优先狙杀最接近城墙的目标",
+        skillDesc = "超远射程 290 对空破甲速射，优先狙杀最接近城墙的目标",
         starDesc = {
-            [1] = "基础高频点射（约 1.72 次/秒），精准拦截防线前敌军",
+            [1] = "基础高频点射（约 1.72 次/秒），可对空并无视重甲",
             [2] = "战力 ×3.4、攻速 +15%（约 1.98 次/秒），火力骤增",
             [3] = "战力 ×11.2、攻速 +35%（约 2.33 次/秒），觉醒连珠狙杀",
         } },
     mage     = { name = "星纱薇拉", shortName = "薇拉", archetype = "秘法女巫", rank = "Q", role = "远程",   starter = false, row = "back",  hp = 34,  atk = 17, cd = 1.35, range = 250, kind = "orb", splash = 46, slowT = 1.2, slowMul = 0.75,
-        desc = "奥术爆裂范围法术，附带短暂减速",
+        canHitAir = true, pierce = false, counterTag = "对空群控 · 克人海与空群", weaknessTag = "脆皮、难破重甲",
+        desc = "对空/对地奥术爆裂范围法术，清杂与减速主力",
         lore = "皇家星象塔天才学徒，把星尘与幸运咒语揉进法球，炸裂并迟缓成群敌人。",
-        skillDesc = "奥术法球范围爆裂（半径 46），命中减速 25% 持续 1.2 秒",
+        skillDesc = "对空/对地奥术法球范围爆裂（半径 46），命中减速 25%（1.2 秒）",
         starDesc = {
-            [1] = "范围奥术爆裂 + 25% 减速（1.2 秒）",
+            [1] = "对空/对地范围奥术爆裂 + 25% 减速（1.2 秒）",
             [2] = "战力 ×3.4、攻速 +15%，群体减速覆盖更密集",
             [3] = "战力 ×11.2、攻速 +35%，觉醒形态，毁灭级范围法术清场",
         } },
     assassin = { name = "夜影凯尔", shortName = "凯尔", archetype = "暗影刺客", rank = "S", role = "近战",   starter = false, row = "front", hp = 56,  atk = 20, cd = 0.72, range = 44,  aggroRange = 360, moveSpd = 104, leapRange = 280, leapCd = 2.8, critMul = 1.7, kind = "assassin_leap",
-        desc = "闪袭突进高威胁或后排敌军，首击必暴击",
+        canHitAir = false, leapHitsAir = true, pierce = true, counterTag = "破甲切后 · 闪袭猎远程/空军", weaknessTag = "纯单体、入人海易暴毙",
+        desc = "闪袭突进高威胁或空中目标，无视护甲首击必暴击",
         lore = "行走于王城屋檐间的暗影密探，专猎厄运军团后排火魔与空中噩梦蝠。",
-        skillDesc = "每 2.8 秒闪袭切入后排/飞行目标（射程 280），首击必打 1.7× 暴击",
+        skillDesc = "每 2.8 秒闪袭切入后排/飞行目标（射程 280），破甲必打 1.7× 暴击",
         starDesc = {
-            [1] = "闪袭突进高威胁目标，首击 1.7× 暴击",
+            [1] = "闪袭突进高威胁目标，破甲首击 1.7× 暴击",
             [2] = "战力 ×3.4、攻速与闪袭冷却 +15%，切后频率显著提升",
             [3] = "战力 ×11.2、攻速与闪袭冷却 +35%，觉醒形态，一击斩杀后排",
         } },
     cannon   = { name = "焰须巴林", shortName = "巴林", archetype = "矮人炮手", rank = "G", role = "远程",   starter = false, row = "back",  hp = 46,  atk = 24, cd = 1.75, range = 265, kind = "cannon", splash = 52, knockback = 20,
-        desc = "重型轰炸爆破大片敌军并击退冲击",
+        canHitAir = false, pierce = false, counterTag = "仅对地 · 重炮群炸击退", weaknessTag = "完全不对空、攻速慢",
+        desc = "地面重型轰炸爆破大片敌军并击退冲击（不对空）",
         lore = "铁炉山谷的传奇矮人火炮大师，扛着自制幸运加农炮一发轰飞厄运魔潮。",
-        skillDesc = "重型榴弹大范围轰炸（半径 52）并强力击退（20 距）",
+        skillDesc = "地面重型榴弹大范围轰炸（半径 52）并强力击退（20 距，不对空）",
         starDesc = {
-            [1] = "大范围高伤爆破 + 强力击退（20 距）",
-            [2] = "战力 ×3.4、攻速 +15%，重炮持续压退敌阵",
-            [3] = "战力 ×11.2、攻速 +35%，觉醒形态，炮火洗地轰碎敌群",
+            [1] = "地面大范围高伤爆破 + 强力击退（20 距，不对空）",
+            [2] = "战力 ×3.4、攻速 +15%，重炮持续压退地面敌阵",
+            [3] = "战力 ×11.2、攻速 +35%，觉醒形态，地面炮火洗地轰碎敌群",
         } },
     necro    = { name = "幽灯莉丝", shortName = "莉丝", archetype = "唤灵术士", rank = "N", role = "召唤",   starter = false, row = "back",  hp = 42,  atk = 9,  cd = 1.25, range = 240, kind = "summon", summonCd = 3.2, maxMinions = 2,
-        desc = "持续召唤古墓骸卫前线参战，并射出暗影箭",
+        canHitAir = true, pierce = false, counterTag = "对空暗箭 · 骸卫抗单体怪", weaknessTag = "骸卫怕自爆/AOE清场",
+        desc = "持续召唤地面古墓骸卫吸引火力，本体可射出对空暗影箭",
         lore = "曾掌管王室古墓的守夜术士，能唤醒沉睡的古墓骸卫重披战甲护卫城邦。",
-        skillDesc = "每 3.2 秒召唤同星「古墓骸卫」前线作战，并射出暗影箭",
+        skillDesc = "每 3.2 秒召唤同星「古墓骸卫」扛线，并射出对空暗影箭",
         starDesc = {
             [1] = "召唤 1★ 古墓骸卫（HP 38 / ATK 8），最多同时存在 2 名",
             [2] = "战力 ×3.4、攻速 +15%，召唤 2★ 古墓骸卫（HP 129 / ATK 27），上限增至 3 名",
             [3] = "战力 ×11.2、攻速 +35%，觉醒形态，召唤 3★ 古墓骸卫（HP 426 / ATK 90），上限增至 4 名",
         } },
     priest   = { name = "圣咏艾琳", shortName = "艾琳", archetype = "圣光牧师", rank = "P", role = "辅助",   starter = false, row = "back",  hp = 44,  atk = 10, cd = 1.15, range = 260, kind = "heal", healAmt = 22,
-        desc = "治疗重伤友军（溢出转护盾），其余时间释放圣光弹",
+        canHitAir = true, pierce = false, counterTag = "对空圣光 · 奶盾保核心", weaknessTag = "自身输出极低",
+        desc = "治疗重伤友军（溢出转护盾），其余时间释放对空圣光弹",
         lore = "幸运大教堂的祈福圣女，圣光既能愈合伤痛，溢出光芒还会化作金色护盾。",
         skillDesc = "优先治疗血量 <85% 友军（溢出 80% 转护盾，上限 35% 血量），否则放圣光弹",
         starDesc = {
@@ -135,7 +147,8 @@ Config.UNITS = {
             [3] = "战力与治疗 ×11.2（单次治疗 246）、施法 +35%，觉醒圣辉护盾",
         } },
     bard     = { name = "金号里奥", shortName = "里奥", archetype = "战旗乐手", rank = "B", role = "辅助",   starter = false, row = "back",  hp = 46,  atk = 10, cd = 1.20, range = 260, kind = "buff", buffCd = 2.6, buffDur = 3.2, buffAtk = 0.28, buffSpd = 0.25, buffR = 160,
-        desc = "号角振奋周围友军攻击与攻速，并投射音符冲击",
+        canHitAir = true, pierce = false, counterTag = "对空音符 · 团辅充能放大器", weaknessTag = "无法单带清场",
+        desc = "号角振奋周围友军攻击与攻速，并投射对空音符冲击",
         lore = "走遍王国酒馆的吟游诗人，吹响四叶草战号便能点燃全军攻速与战意。",
         skillDesc = "每 2.6 秒鼓舞半径 160 内友军（持续 3.2 秒），并投射音符冲击",
         starDesc = {
@@ -144,7 +157,37 @@ Config.UNITS = {
             [3] = "战力 ×11.2、攻速 +35%，觉醒形态，鼓舞倍率 ×1.90（攻击 +53%、攻速 +48%）",
         } },
     minion   = { name = "古墓骸卫", shortName = "骸卫", archetype = "召唤物", role = "召唤物", starter = false, row = "front", hp = 38, atk = 8,  cd = 0.90, range = 38,  aggroRange = 360, moveSpd = 84, cleaveR = 24, maxTargets = 1, kind = "melee_cleave", isMinion = true,
-        desc = "幽灯莉丝召唤出的前线古墓骷髅卫士" },
+        canHitAir = false, pierce = false,
+        desc = "幽灯莉丝召唤出的前线古墓骷髅卫士（仅对地）" },
+    -- 4 大跨兵种融合 4★ 神话英雄（皇冠★ 唯一王牌，每局上限 2 名；极致特化但保留短板）
+    myth_paladin = { name = "圣殿神官", shortName = "神官", archetype = "神话·圣盾+牧师", rank = "MP", role = "神话", mythic = true, starter = false, row = "front",
+        hp = 230, atk = 11, cd = 0.92, range = 50, aggroRange = 350, moveSpd = 74, taunt = true, knockback = 18, thorns = 0.45, kind = "tank_bash",
+        canHitAir = false, pierce = false, counterTag = "仅对地 · 极境全队护盾壁垒", weaknessTag = "不对空、单核清场慢",
+        desc = "3★晨盾+3★牧师双核融合：极境嘲讽反伤与全队护盾（不对空）",
+        lore = "光辉与壁垒合二为一的圣殿化身，以金色大盾守护城邦最后防线。",
+        skillDesc = "嘲讽引怪并击退 18 距（反伤 45%，仅对地），持盾期间全队套盾并降地面惩戒",
+        starDesc = { [4] = "皇冠 4★ 神话形态（×28.0 战力）：永固地面防线与全队护盾，需队友补防空与输出" } },
+    myth_frostbow = { name = "霜箭魔导师", shortName = "霜导", archetype = "神话·射手+女巫", rank = "MF", role = "神话", mythic = true, starter = false, row = "back",
+        hp = 42, atk = 21, cd = 0.62, range = 300, kind = "arrow", splash = 48, slowT = 1.6, slowMul = 0.65,
+        canHitAir = true, pierce = true, counterTag = "对空破甲 · 极境冰雨洗地", weaknessTag = "极度脆弱、需前排嘲讽",
+        desc = "3★神射+3★女巫双核融合：对空破甲极寒霜爆箭，但身板极脆怕切后",
+        lore = "将星尘魔力与精灵羽箭熔于一身的冰霜女王，万箭齐发封锁整片战场。",
+        skillDesc = "超远 300 对空破甲霜爆箭（半径 48 溅射 + 35% 减速 1.6 秒）",
+        starDesc = { [4] = "皇冠 4★ 神话形态（×28.0 战力）：极寒破甲洗地，需前排嘲讽抵挡掘地突袭" } },
+    myth_shadowblade = { name = "影刃剑圣", shortName = "影圣", archetype = "神话·剑卫+刺客", rank = "MS", role = "神话", mythic = true, starter = false, row = "front",
+        hp = 96, atk = 26, cd = 0.66, range = 48, aggroRange = 360, moveSpd = 112, cleaveR = 54, maxTargets = 5, leapRange = 300, leapCd = 2.2, critMul = 2.1, kind = "assassin_leap",
+        canHitAir = false, leapHitsAir = false, pierce = true, counterTag = "仅对地 · 极境地面破甲收割", weaknessTag = "完全不对空、断杀缺续航",
+        desc = "3★剑卫+3★刺客双核融合：地面瞬移破甲五连顺劈，完全不对空",
+        lore = "同时掌握光明顺劈与幽影暗杀的传奇剑圣，每道剑影皆饮血而归。",
+        skillDesc = "每 2.2 秒闪袭切后打出 2.1× 破甲暴击，横扫至多 5 名地面敌人（不对空）",
+        starDesc = { [4] = "皇冠 4★ 神话形态（×28.0 战力）：地面破甲收割机，必须配对空队友应对飞龙" } },
+    myth_hellforge = { name = "炼狱炮匠", shortName = "炮匠", archetype = "神话·炮手+唤灵", rank = "MH", role = "神话", mythic = true, starter = false, row = "back",
+        hp = 64, atk = 28, cd = 1.40, range = 275, kind = "cannon", splash = 62, knockback = 24, summonCd = 3.0, maxMinions = 4,
+        canHitAir = false, pierce = false, counterTag = "仅对地 · 极境炮火+4★骸卫海", weaknessTag = "完全不对空、怕魔龙空军",
+        desc = "3★炮手+3★唤灵双核融合：重型地面狱火巨炮兼召 4★ 骸卫（完全不对空）",
+        lore = "以炼狱炉火锻造幽魂巨炮的传奇工匠，轰碎地面敌阵同时唤醒不灭骸卫海。",
+        skillDesc = "每 3.0 秒召唤 4★ 古墓骸卫，地面主炮半径 62 重创击退（不对空）",
+        starDesc = { [4] = "皇冠 4★ 神话形态（×28.0 战力）：地面爆破与骸卫海，无法拦截任何空中单位" } },
 }
 
 -- 职业特效预设（定义见 data/VfxCatalog.lua 的 PRESETS，共 32 套）：
@@ -159,6 +202,10 @@ Config.UNITS.necro.fxPreset    = "necromancer"
 Config.UNITS.priest.fxPreset   = "priest"
 Config.UNITS.bard.fxPreset     = "bard"
 Config.UNITS.minion.fxPreset   = "beast"
+Config.UNITS.myth_paladin.fxPreset     = "paladin"
+Config.UNITS.myth_frostbow.fxPreset    = "arcane_mage"
+Config.UNITS.myth_shadowblade.fxPreset = "assassin"
+Config.UNITS.myth_hellforge.fxPreset   = "cannoneer"
 
 -- 地形牌 / 机关牌（抓到后在本波战场立即生效，不占卡池名额，多张同种可叠加等级）
 Config.FIELDS = {
@@ -171,16 +218,17 @@ Config.FIELDS = {
 Config.UNIT_RANK_ORDER = { "J", "K", "A", "Q", "S", "G", "N", "P", "B" }
 Config.FIELD_RANK_ORDER = { "TF", "TW", "TS", "TT" }
 
-Config.STAR_MUL = { 1.0, 3.4, 11.2 }
-Config.STAR_SPD_MUL = { 1.0, 1.15, 1.35 }
+Config.STAR_MUL = { 1.0, 3.4, 11.2, 28.0 }
+Config.STAR_SPD_MUL = { 1.0, 1.15, 1.35, 1.52 }
 Config.MERGE_COUNT = 3
+Config.MYTHIC_CAP = 2
 Config.ROW_SLOTS = 6
 Config.FIELD_X = { 35, 93, 151, 209, 267, 325 }
 
 function Config.HeroStarStats(unitKey, star)
     local u = Config.UNITS[unitKey]
     if not u then return nil end
-    local st = math.max(1, math.min(3, math.floor(tonumber(star) or 1)))
+    local st = u.mythic and 4 or math.max(1, math.min(4, math.floor(tonumber(star) or 1)))
     local mul = Config.STAR_MUL[st] or 1
     local spdMul = (Config.STAR_SPD_MUL and Config.STAR_SPD_MUL[st]) or 1
     local cd = u.cd or 1
@@ -205,16 +253,24 @@ end
 --   备战阶段把一名英雄献祭给另一名英雄：宿主永久获得献祭者 40% 生命与攻击，吸收等级 +1；
 --   第 1 / 3 / 5 次吸收时从「献祭者职业」的印记池三选一（或放弃印记换取额外属性）。
 ---------------------------------------------------------------------------
-Config.ABSORB_RATIO = 0.40           -- 献祭者生命 / 攻击（含星级）转移比例
+Config.ABSORB_RATIO = 0.40           -- 1★ 默认转移比例（兼容旧逻辑）
+Config.ABSORB_RATIO_BY_STAR = { 0.40, 0.50, 0.60 } -- 被吸收兵种按星级提升转移比例：1★40% / 2★50% / 3★60%
 Config.ABSORB_CONVERT_RATIO = 0.20   -- 放弃印记时额外转移比例
 Config.IMPRINT_LEVELS = { [1] = true, [3] = true, [5] = true }
+Config.IMPRINT_TIER_MUL = { 1.0, 1.5, 2.0 }        -- 印记品质倍率：1★普通×1.0 / 2★精良×1.5 / 3★传说×2.0
+Config.IMPRINT_TIER_NAME = { "普通", "精良", "传说" }
+Config.IMPRINT_TIER_COL = {
+    Config.PAL.text,
+    { 196, 136, 255, 255 },
+    Config.PAL.luck,
+}
 Config.MAX_IMPRINTS = 3
 
 -- 每条印记的字段与装备同构（hpPct / atkPct / spdPct / skillPct / lifesteal / dmgRed / critChance / critMul / thorns），
 -- 另有特殊字段：splashPct 溅射 / slowOnHit 命中减速 / bossDmg 首领增伤 / deathSummon 亡语召唤 /
 -- killHeal 击杀回血 / regenPct 每秒回血 / startShield 开战护盾 / auraSpd 光环攻速 / minionCap 骸卫上限
 Config.IMPRINTS = {
-    whirl      = { name = "旋风", icon = "sword",    col = { 230, 96, 80, 255 },  splashPct = 0.30, desc = "攻击溅射周围敌人 30% 伤害" },
+    whirl      = { name = "旋风", icon = "sword",    col = { 230, 96, 80, 255 },  splashPct = 0.30, meleeSplashOnly = true, desc = "近战横扫溅射地面敌人 30%（远程改为攻速+8%）" },
     valor      = { name = "斗志", icon = "sword",    col = { 240, 150, 70, 255 }, atkPct = 0.22,    desc = "攻击 +22%" },
     bulwark    = { name = "铁壁", icon = "shield",   col = { 96, 150, 230, 255 }, dmgRed = 0.15,    desc = "受到伤害 -15%" },
     spines     = { name = "荆棘", icon = "shield",   col = { 140, 190, 120, 255 }, thorns = 0.22, hpPct = 0.10, desc = "反弹 22% 伤害，生命 +10%" },
@@ -224,7 +280,7 @@ Config.IMPRINTS = {
     arcana     = { name = "奥能", icon = "mage",     col = { 150, 120, 250, 255 }, skillPct = 0.30, desc = "技能 / 治疗 / 召唤 / 鼓舞强度 +30%" },
     lethal     = { name = "致命", icon = "assassin", col = { 170, 90, 220, 255 }, critChance = 0.20, critMul = 2.0, desc = "20% 概率打出 2.0× 暴击" },
     bloodlust  = { name = "嗜血", icon = "assassin", col = { 220, 60, 80, 255 },  lifesteal = 0.15, desc = "命中吸取 15% 伤害回血" },
-    blast      = { name = "爆裂", icon = "cannon",   col = { 244, 128, 44, 255 }, splashPct = 0.45, desc = "攻击溅射周围敌人 45% 伤害" },
+    blast      = { name = "爆裂", icon = "cannon",   col = { 244, 128, 44, 255 }, splashPct = 0.45, aoeSplashScale = true, desc = "范围攻击额外溅射 45%（纯单体限 15%）" },
     siege      = { name = "攻城", icon = "cannon",   col = { 210, 160, 80, 255 }, bossDmg = 0.40,   desc = "对首领伤害 +40%" },
     deathrite  = { name = "亡语", icon = "necro",    col = { 150, 80, 200, 255 }, deathSummon = 2,  desc = "阵亡时召唤 2 名古墓骸卫" },
     soulsiphon = { name = "汲魂", icon = "necro",    col = { 120, 100, 180, 255 }, killHeal = 0.08, desc = "击杀敌人回复 8% 生命" },
@@ -242,6 +298,182 @@ Config.IMPRINT_ORDER = {
     "whirl", "valor", "bulwark", "spines", "rapid", "hawkeye", "frostbite", "arcana", "lethal",
     "bloodlust", "blast", "siege", "deathrite", "soulsiphon", "mending", "aegis", "warsong", "fervor",
 }
+
+local SCALED_IMPRINT_CACHE = {}
+local function fmtPct(v) return math.floor(v * 100 + 0.5) .. "%" end
+
+--- 按印记品质（1★普通×1.0 / 2★精良×1.5 / 3★传说×2.0）返回缩放后的数值表与说明（带缓存）
+function Config.ImprintScaled(iid, tier)
+    local im = Config.IMPRINTS[iid]
+    if not im then return nil end
+    local t = math.max(1, math.min(3, math.floor(tonumber(tier) or 1)))
+    SCALED_IMPRINT_CACHE[iid] = SCALED_IMPRINT_CACHE[iid] or {}
+    if SCALED_IMPRINT_CACHE[iid][t] then return SCALED_IMPRINT_CACHE[iid][t] end
+    local mul = (Config.IMPRINT_TIER_MUL and Config.IMPRINT_TIER_MUL[t]) or 1
+    local out = {
+        id = iid, name = im.name, icon = im.icon, col = im.col, tier = t,
+        tierName = (Config.IMPRINT_TIER_NAME and Config.IMPRINT_TIER_NAME[t]) or "普通",
+        tierCol = (Config.IMPRINT_TIER_COL and Config.IMPRINT_TIER_COL[t]) or im.col,
+    }
+    for _, k in ipairs({ "hpPct", "atkPct", "spdPct", "skillPct", "lifesteal", "thorns",
+        "splashPct", "bossDmg", "killHeal", "regenPct", "startShield", "auraSpd" }) do
+        if im[k] then out[k] = im[k] * mul end
+    end
+    out.meleeSplashOnly = im.meleeSplashOnly == true
+    out.aoeSplashScale = im.aoeSplashScale == true
+    if im.dmgRed then out.dmgRed = math.min(0.35, im.dmgRed * mul) end
+    if im.critChance then
+        out.critChance = math.min(0.45, im.critChance * mul)
+        out.critMul = 1 + ((im.critMul or 1.8) - 1) * mul
+    end
+    if im.slowOnHit then out.slowOnHit = math.max(0.45, 1 - (1 - im.slowOnHit) * mul) end
+    if im.deathSummon then out.deathSummon = math.floor(im.deathSummon * mul + 0.5) end
+
+    if iid == "whirl" then
+        out.desc = "近战横扫溅射地面 " .. fmtPct(out.splashPct) .. "（远程+8%速）"
+    elseif iid == "blast" then
+        out.desc = "范围额外溅射 " .. fmtPct(out.splashPct) .. "（单体限 " .. fmtPct(math.min(0.25, 0.15 * mul)) .. "）"
+    elseif iid == "valor" then
+        out.desc = "攻击 +" .. fmtPct(out.atkPct)
+    elseif iid == "bulwark" then
+        out.desc = "受到伤害 -" .. fmtPct(out.dmgRed)
+    elseif iid == "spines" then
+        out.desc = "反弹 " .. fmtPct(out.thorns) .. " 伤害，生命 +" .. fmtPct(out.hpPct)
+    elseif iid == "rapid" then
+        out.desc = "攻速 +" .. fmtPct(out.spdPct)
+    elseif iid == "hawkeye" or iid == "lethal" then
+        out.desc = fmtPct(out.critChance) .. " 概率打出 " .. string.format("%.1f×", out.critMul) .. " 暴击"
+    elseif iid == "frostbite" then
+        out.desc = "命中使敌人减速 " .. fmtPct(1 - out.slowOnHit) .. "（1 秒）"
+    elseif iid == "arcana" then
+        out.desc = "技能 / 治疗 / 召唤 / 鼓舞强度 +" .. fmtPct(out.skillPct)
+    elseif iid == "bloodlust" then
+        out.desc = "命中吸取 " .. fmtPct(out.lifesteal) .. " 伤害回血"
+    elseif iid == "siege" then
+        out.desc = "对首领伤害 +" .. fmtPct(out.bossDmg)
+    elseif iid == "deathrite" then
+        out.desc = "阵亡时召唤 " .. out.deathSummon .. " 名古墓骸卫"
+    elseif iid == "soulsiphon" then
+        out.desc = "击杀敌人回复 " .. fmtPct(out.killHeal) .. " 生命"
+    elseif iid == "mending" then
+        local v = out.regenPct * 100
+        out.desc = "每秒回复 " .. (math.abs(v - math.floor(v + 0.5)) < 0.05 and string.format("%d%%", math.floor(v + 0.5)) or string.format("%.1f%%", v)) .. " 生命"
+    elseif iid == "aegis" then
+        out.desc = "每波开战获得 " .. fmtPct(out.startShield) .. " 生命护盾"
+    elseif iid == "warsong" then
+        out.desc = "周围友军攻速 +" .. fmtPct(out.auraSpd)
+    elseif iid == "fervor" then
+        out.desc = "攻速 +" .. fmtPct(out.spdPct) .. "，攻击 +" .. fmtPct(out.atkPct)
+    else
+        out.desc = im.desc or ""
+    end
+    SCALED_IMPRINT_CACHE[iid][t] = out
+    return out
+end
+
+Config.ULT_MANA_MAX = 100
+Config.ULT_START_MANA = 20
+
+-- 2★ 解锁：9 大英雄专属机制被动（流派联动核心）
+Config.HERO_PASSIVES = {
+    sword    = { name = "战意沸腾", desc = "每损 10% 生命，攻速 +12%、减伤 +4%（不再自带无限吸血）" },
+    shield   = { name = "荆棘壁垒", desc = "持盾时反伤翻倍至 50%，受击为邻近友军加 8% 护盾" },
+    bow      = { name = "猎杀标记", desc = "连射同目标每箭 +18% 伤害，目标 <30% 血必暴击" },
+    mage     = { name = "寒霜碎裂", desc = "对减速/冻结/冰原目标伤害 +60%，击杀触发冰爆" },
+    assassin = { name = "暗影收割", desc = "暴击或击杀敌人时立刻刷新「闪袭」冷却" },
+    cannon   = { name = "连环引爆", desc = "命中灼烧/中毒目标立即引爆剩余持续伤（1.5× 炸裂）" },
+    necro    = { name = "亡灵狂潮", desc = "骸卫阵亡自爆，并使己方唤灵与骸卫本波攻速 +12%" },
+    priest   = { name = "圣辉折射", desc = "任意友军获得护盾时，立即降下圣光惩戒最近敌军" },
+    bard     = { name = "狂想协奏", desc = "每次鼓舞额外为周围 3★ 友军回复 35 点必杀能量" },
+    myth_paladin     = { name = "圣壁惩戒", desc = "持盾反伤升至 70%，受击为全队套 10% 护盾；任意友军获盾降地面惩戒" },
+    myth_frostbow    = { name = "极寒猎印", desc = "连射每箭+20%伤且<35%血必暴；对减速/冰原目标+70%伤，击杀触发冰爆" },
+    myth_shadowblade = { name = "斩魂瞬影", desc = "每损10%血+12%速+4%减伤；击杀回10%血，暴击或击杀刷新闪袭（不对空）" },
+    myth_hellforge   = { name = "亡焰引爆", desc = "骸卫阵亡自爆并全团叠攻速；炮击引爆灼烧中毒造成 1.8× 地面轰炸" },
+}
+
+-- 3★/4★ 激活：充能必杀技（蓝条满 100 自动释放）
+Config.HERO_ULTIMATES = {
+    sword    = { name = "断空旋风斩", desc = "地面 360° 爆发横扫造成 2.2× 伤害，并回复 15% 生命（不对空）" },
+    shield   = { name = "天启壁垒",   desc = "全队获得 35% 生命护盾，震退并冻结地面近敌 1.8 秒" },
+    bow      = { name = "万箭齐发",   desc = "瞬间向地面/空中敌军齐射 7 支高伤破甲箭（每箭 1.1× 攻击）" },
+    mage     = { name = "绝对零度",   desc = "冻结全场敌军 2.0 秒，并降下冰霜陨星全屏 1.8× 伤害（对空）" },
+    assassin = { name = "影分身绝杀", desc = "连续 3 次瞬移破甲斩击最高血量目标，每次 1.6× 必暴" },
+    cannon   = { name = "天火洗地",   desc = "齐射 3 发地面超级巨炮（每发 1.8× 大范围击退，不对空）" },
+    necro    = { name = "亡灵天灾",   desc = "瞬间补满古墓骸卫，并令全部骸卫攻速与攻击 +45%" },
+    priest   = { name = "圣域降临",   desc = "全队回血 45% 并套 25% 护盾，同时圣光轰击 3 敌（可对空）" },
+    bard     = { name = "终焉交响",   desc = "拉满周围 3★ 友军必杀能量，全队 4 秒攻击/攻速 +50%" },
+    myth_paladin     = { name = "神圣天穹",   desc = "全队回血45%+50%护盾，冻结地面近敌2.2秒并降5道地面圣光(1.2×)" },
+    myth_frostbow    = { name = "极寒星雨",   desc = "冻结全场敌军2.2秒并齐射10支对空破甲冰箭（每箭1.35×大范围溅射）" },
+    myth_shadowblade = { name = "瞬影万剑诀", desc = "对地面高血敌军5连瞬斩(2.0×破甲必暴+溅射)，回复15%生命（不对空）" },
+    myth_hellforge   = { name = "冥火天罚",   desc = "补满4★地面骸卫且+60%速攻，齐射4发地面炼狱巨炮(2.2×，不对空)" },
+}
+
+-- 4★ 跨兵种双核融合配方（需 2 名指定 3★ 英雄在场，每局上限 2 名神话）
+Config.MYTHIC_RECIPES = {
+    { id = "myth_paladin",     a = "shield", b = "priest",   desc = "3★晨盾 + 3★牧师 · 嘲讽圣盾天雷" },
+    { id = "myth_frostbow",    a = "bow",    b = "mage",     desc = "3★神射 + 3★女巫 · 极寒爆裂星雨" },
+    { id = "myth_shadowblade", a = "sword",  b = "assassin", desc = "3★剑卫 + 3★刺客 · 瞬影吸血五连斩" },
+    { id = "myth_hellforge",   a = "cannon", b = "necro",    desc = "3★炮手 + 3★唤灵 · 炼狱骸卫巨炮" },
+}
+
+--- 返回英雄按星级精准换算的【攻击/必杀】与【机制被动】
+function Config.HeroSkillSummary(unitKey, star)
+    local u = Config.UNITS[unitKey]
+    if not u then return { skill = "", passive = "" } end
+    local st = u.mythic and 4 or math.max(1, math.min(4, math.floor(tonumber(star) or 1)))
+    local mul = Config.STAR_MUL[st] or 1
+    local spdMul = (Config.STAR_SPD_MUL and Config.STAR_SPD_MUL[st]) or 1
+    local aps = spdMul / math.max(0.1, u.cd or 1)
+    local baseSkill
+    if unitKey == "sword" then
+        baseSkill = string.format("横扫至多 %d 名敌人（副目标受 65%% 伤害）", 2 + st)
+    elseif unitKey == "shield" then
+        baseSkill = "嘲讽引怪 + 重盾击退 14 距，受击反伤 25%"
+    elseif unitKey == "bow" then
+        baseSkill = string.format("优先点射最逼近城墙的目标（%.2f 箭/秒）", aps)
+    elseif unitKey == "mage" then
+        baseSkill = "奥术法球半径 46 爆裂，命中减速 25%（1.2 秒）"
+    elseif unitKey == "assassin" then
+        baseSkill = string.format("每 %.1f 秒闪袭切入后排/飞行目标，首击 1.7× 暴击", 2.8 / spdMul)
+    elseif unitKey == "cannon" then
+        baseSkill = "重型榴弹半径 52 大范围轰炸并击退 20 距"
+    elseif unitKey == "necro" then
+        baseSkill = string.format("每 3.2 秒召唤 %d★ 古墓骸卫（上限 %d 名，%d血/%d攻）",
+            st, st + 1, math.floor(38 * mul + 0.5), math.floor(8 * mul + 0.5))
+    elseif unitKey == "priest" then
+        baseSkill = string.format("治疗 <85%% 血友军 %d 点（溢出 80%% 转护盾），满血射圣光弹", math.floor(22 * mul + 0.5))
+    elseif unitKey == "bard" then
+        local buffMul = 1 + (st - 1) * 0.45
+        baseSkill = string.format("每 2.6 秒鼓舞半径 160 内友军 +%d%% 攻、+%d%% 速",
+            math.floor(28 * buffMul + 0.5), math.floor(25 * buffMul + 0.5))
+    else
+        baseSkill = u.skillDesc or u.desc or ""
+    end
+
+    local p = Config.HERO_PASSIVES[unitKey]
+    local ult = Config.HERO_ULTIMATES[unitKey]
+    if st >= 4 then
+        return {
+            skill = (ult and ("【4★ 神话必杀·" .. ult.name .. "】" .. ult.desc .. "\n【普攻】" .. baseSkill)) or baseSkill,
+            passive = p and ("【双核被动·" .. p.name .. "】" .. p.desc) or "",
+        }
+    elseif st == 1 then
+        return {
+            skill = baseSkill,
+            passive = (p and ult) and string.format("2★解锁被动「%s」 · 3★解锁必杀「%s」", p.name, ult.name) or "基础阶段无被动，升星解锁机制",
+        }
+    elseif st == 2 then
+        return {
+            skill = baseSkill .. (ult and ("（3★ 解锁必杀「" .. ult.name .. "」）") or ""),
+            passive = p and ("【2★ 被动·" .. p.name .. "】" .. p.desc) or "",
+        }
+    else
+        return {
+            skill = (ult and ("【3★ 必杀·" .. ult.name .. "】" .. ult.desc .. "\n【普攻】" .. baseSkill)) or baseSkill,
+            passive = p and ("【2★ 被动·" .. p.name .. "】" .. p.desc) or "",
+        }
+    end
+end
 
 ---------------------------------------------------------------------------
 -- 流派系统 ②：三大阵营羁绊（场上同阵营英雄数量 2 / 4 / 6 → 全队增益）+ 同花色 3 名效果翻倍
@@ -280,7 +512,12 @@ Config.UNIT_FACTION = {}
 for fk, f in pairs(Config.FACTIONS) do
     for _, uk in ipairs(f.members) do Config.UNIT_FACTION[uk] = fk end
 end
+Config.UNIT_FACTION.myth_paladin = "royal"
+Config.UNIT_FACTION.myth_frostbow = "ranger"
+Config.UNIT_FACTION.myth_shadowblade = "ranger"
+Config.UNIT_FACTION.myth_hellforge = "arcane"
 Config.SUIT_SYNERGY_NEED = 3          -- 场上同花色 ≥3 名：该花色被动效果翻倍
+Config.GILD_COST = 18                 -- 牌面镀金费用：为 3★/4★ 英雄刻上第二花色王冠
 
 ---------------------------------------------------------------------------
 -- 流派系统 ③：3★ 晋升分支（升到 3★ 时二选一转职）
@@ -371,6 +608,86 @@ Config.EQUIPS = {
         icon = "equip_thorns_crown", col = { 238, 196, 86, 255 },
         hpPct = 0.25, thorns = 0.35, deathBlastPct = 0.40,
         desc = "HP+25%，受击反弹 35% 伤害；阵亡爆裂造成 40% 最大生命真伤",
+    },
+    -- 传世红装（2 件基础装备锻造合成，仅占 1 格装备槽，带质变词条）
+    relic_crimson_edge = {
+        id = "relic_crimson_edge", name = "饮血魔剑", tag = "红装·魔剑", tier = "relic",
+        icon = "relic_crimson_edge", col = { 255, 86, 86, 255 },
+        atkPct = 0.55, critChance = 0.45, critMul = 2.3, lifesteal = 0.40, critLifesteal = 0.15,
+        desc = "ATK+55%，45%暴击(2.3×)，40%吸血，暴击额外回复15%伤害生命",
+    },
+    relic_chrono_tome = {
+        id = "relic_chrono_tome", name = "时停秘典", tag = "红装·秘典", tier = "relic",
+        icon = "relic_chrono_tome", col = { 255, 118, 92, 255 },
+        skillPct = 0.75, spdPct = 0.40, doubleEvery = 3, fullStartMana = true, doubleUlt = true,
+        desc = "技能+75%，攻速+40%，3连击；开战满蓝且必杀技连放两次！",
+    },
+    relic_aegis_crown = {
+        id = "relic_aegis_crown", name = "不朽圣铠", tag = "红装·圣铠", tier = "relic",
+        icon = "relic_aegis_crown", col = { 255, 152, 76, 255 },
+        hpPct = 0.95, dmgRed = 0.35, thorns = 0.65, startShield = 0.45, deathBlastPct = 0.60,
+        desc = "HP+95%，受伤-35%，反伤65%，开战45%护盾，阵亡60%真伤爆裂",
+    },
+    relic_titan_cleaver = {
+        id = "relic_titan_cleaver", name = "血狱重斧", tag = "红装·重斧", tier = "relic",
+        icon = "relic_titan_cleaver", col = { 246, 84, 72, 255 },
+        hpPct = 0.65, atkPct = 0.50, lifesteal = 0.35, splashPct = 0.45, bossDmg = 0.45,
+        desc = "HP+65%，ATK+50%，吸血35%，溅射45%，对首领伤害+45%",
+    },
+    relic_gale_fang = {
+        id = "relic_gale_fang", name = "追风幻刃", tag = "红装·幻刃", tier = "relic",
+        icon = "relic_gale_fang", col = { 255, 128, 108, 255 },
+        atkPct = 0.25, spdPct = 0.50, critChance = 0.45, critMul = 2.3, doubleEvery = 2,
+        desc = "攻速+50%，ATK+25%，45%暴击(2.3×)，每2次出手必触发连击",
+    },
+    relic_soul_scepter = {
+        id = "relic_soul_scepter", name = "冥魂权杖", tag = "红装·权杖", tier = "relic",
+        icon = "relic_soul_scepter", col = { 236, 98, 168, 255 },
+        skillPct = 0.70, hpPct = 0.45, slowOnHit = 0.65, manaBonus = 16, deathSummon = 2,
+        desc = "技能+70%，HP+45%，命中减速35%，出手+16蓝，亡语召2骸卫",
+    },
+}
+
+Config.RELIC_ORDER = {
+    "relic_crimson_edge", "relic_chrono_tome", "relic_aegis_crown",
+    "relic_titan_cleaver", "relic_gale_fang", "relic_soul_scepter",
+}
+Config.RELIC_RECIPES = {
+    { id = "relic_crimson_edge",  a = "blood_blade",   b = "crit_dagger" },
+    { id = "relic_chrono_tome",   a = "arcane_tome",   b = "swift_feather" },
+    { id = "relic_aegis_crown",   a = "titan_armor",   b = "thorns_crown" },
+    { id = "relic_titan_cleaver", a = "blood_blade",   b = "titan_armor" },
+    { id = "relic_gale_fang",     a = "swift_feather", b = "crit_dagger" },
+    { id = "relic_soul_scepter",  a = "arcane_tome",   b = "thorns_crown" },
+}
+
+-- 战魂坐骑（仅 3★ / 4★ 英雄可骑乘，独立坐骑槽，不占装备格）
+Config.MOUNT_ORDER = { "mount_warhorse", "mount_bonedragon", "mount_griffin", "mount_goldcat" }
+Config.MOUNT_MILESTONE_WAVES = { [4] = 1, [8] = 1 }
+Config.MOUNTS = {
+    mount_warhorse = {
+        id = "mount_warhorse", name = "皇家战马", tag = "冲锋",
+        icon = "mount_warhorse", col = { 244, 192, 82, 255 },
+        hpPct = 0.25, atkPct = 0.20, chargeWave = true,
+        desc = "HP+25%，ATK+20%；每波开战冲锋震退前线敌军并造成1.6×冲击伤害",
+    },
+    mount_bonedragon = {
+        id = "mount_bonedragon", name = "幽冥骨龙", tag = "龙息",
+        icon = "mount_bonedragon", col = { 168, 114, 248, 255 },
+        atkPct = 0.25, skillPct = 0.45, dragonBreath = true,
+        desc = "ATK+25%，技能+45%；攻击附带高额龙息持续灼烧",
+    },
+    mount_griffin = {
+        id = "mount_griffin", name = "风行狮鹫", tag = "飓风",
+        icon = "mount_griffin", col = { 96, 214, 246, 255 },
+        spdPct = 0.35, dmgRed = 0.22, windGust = true,
+        desc = "攻速+35%，受伤-22%；每5秒唤起飓风击退敌军并获15%护盾",
+    },
+    mount_goldcat = {
+        id = "mount_goldcat", name = "金箔招财猫", tag = "生金",
+        icon = "mount_goldcat", col = { 255, 214, 82, 255 },
+        critChance = 0.22, critMul = 2.0, manaBonus = 10, ultGold = 6,
+        desc = "暴击+22%(2.0×)，出手+10蓝；每次施放必杀技额外爆出+6金币",
     },
 }
 
@@ -517,12 +834,20 @@ Config.ENEMIES = {
     skeleton = { name = "骷髅兵",     hp = 78,  spd = 30, atk = 12, cd = 1.05, radius = 13, wallDmg = 2, gold = 2 },
     bat      = { name = "噩梦蝠",     hp = 28,  spd = 56, atk = 6,  cd = 0.8, radius = 11, wallDmg = 1, gold = 1, flying = true },
     imp      = { name = "厄运火魔",   hp = 48,  spd = 32, atk = 11, cd = 1.35, range = 135, ranged = true, radius = 13, wallDmg = 2, gold = 2 },
+    swarm    = { name = "厄运小鬼潮", hp = 19,  spd = 50, atk = 5,  cd = 0.78, radius = 9, wallDmg = 1, gold = 1, isSwarm = true, spawnPack = 3 },
+    armored  = { name = "黑曜石重甲", hp = 150, spd = 22, atk = 17, cd = 1.25, radius = 16, wallDmg = 3, gold = 3, armor = 0.55 },
+    drake    = { name = "厄运魔龙",   hp = 120, spd = 33, atk = 16, cd = 1.20, radius = 16, wallDmg = 4, gold = 3, flying = true },
+    burrower = { name = "掘地毒爆魔", hp = 60,  spd = 45, atk = 14, cd = 0.95, radius = 13, wallDmg = 2, gold = 2, backlineDiver = true, deathBoom = 2.0 },
     boss     = { name = "厄运骰魔",   hp = 1320, spd = 13, atk = 34, cd = 1.35, radius = 30, wallDmg = 8, gold = 30, boss = true },
 }
 Config.ENEMIES.imp.fxPreset      = "fire_mage"     -- 火魔远程：火球弹道 + 小型爆炸
 Config.ENEMIES.skeleton.fxPreset = "warrior"
 Config.ENEMIES.slime.fxPreset    = "plaguebearer"
 Config.ENEMIES.bat.fxPreset      = "beast"
+Config.ENEMIES.swarm.fxPreset    = "beast"
+Config.ENEMIES.armored.fxPreset  = "guardian"
+Config.ENEMIES.drake.fxPreset    = "fire_mage"
+Config.ENEMIES.burrower.fxPreset = "assassin"
 Config.ENEMIES.boss.fxPreset     = "guardian"      -- 骰魔重锤：震地冲击
 Config.WAVE_HP_GROWTH = 1.73    -- v6 交战纵深修复后（远程怪不再白嫖）重新调平（目标随机自动玩 30%-55% 通关）
 Config.WAVE_ATK_GROWTH = 1.41
@@ -532,17 +857,88 @@ Config.WALL_HP = 20
 
 function Config.WaveList(n)
     local list = {}
-    local count = 6 + n * 2
+    local count = n <= Config.RUN_WAVES and (6 + n * 2) or math.min(44, 24 + (n - Config.RUN_WAVES) * 3)
     for i = 1, count do
-        local r = (i * 7 + n * 3) % 10
+        local r = (i * 7 + n * 3) % 12
         local kind = "slime"
-        if n >= 2 and r < 3 then kind = "skeleton" end
-        if n >= 3 and r >= 8 then kind = "bat" end
-        if n >= 3 and r == 5 then kind = "imp" end
+        if n == 2 then
+            if r < 4 then kind = "skeleton" end
+        elseif n == 3 then
+            -- 第 3 波引入早期空军 + 人海考题
+            if r < 3 then kind = "skeleton"
+            elseif r == 4 or r == 9 then kind = "swarm"
+            elseif r >= 10 then kind = "bat" end
+        elseif n == 4 then
+            -- 第 4 波引入重甲 + 远程火魔
+            if r < 3 then kind = "skeleton"
+            elseif r == 5 or r == 11 then kind = "imp"
+            elseif r == 6 or r == 10 then kind = "armored"
+            elseif r >= 8 then kind = "bat" end
+        elseif n == 5 then
+            if r < 3 then kind = "skeleton"
+            elseif r == 4 then kind = "swarm"
+            elseif r == 5 then kind = "imp"
+            elseif r == 7 then kind = "armored"
+            elseif r >= 10 then kind = "bat" end
+        elseif n == 6 then
+            -- 第 6 波主打空军 + 人海浪潮（逼出防空与AOE）
+            if r <= 2 then kind = "drake"
+            elseif r <= 5 then kind = "bat"
+            elseif r <= 8 then kind = "swarm"
+            else kind = "skeleton" end
+        elseif n == 7 then
+            -- 第 7 波主打重甲 + 掘地切后（逼出破甲与前排嘲讽）
+            if r <= 3 then kind = "armored"
+            elseif r <= 6 then kind = "burrower"
+            elseif r <= 9 then kind = "imp"
+            else kind = "skeleton" end
+        elseif n >= 8 then
+            -- 第 8 波起与无尽模式全兵种立体克制考题（随波次轮替侧重）
+            if r <= 1 then kind = "swarm"
+            elseif r <= 3 then kind = "skeleton"
+            elseif r <= 5 then kind = "armored"
+            elseif r <= 7 then kind = (n % 2 == 0) and "drake" or "bat"
+            elseif r <= 9 then kind = "burrower"
+            else kind = "imp" end
+        end
         list[#list + 1] = kind
     end
-    if n % Config.BOSS_EVERY == 0 then list[#list + 1] = "boss" end
+    local isBossWave = n <= Config.RUN_WAVES and (n % Config.BOSS_EVERY == 0)
+        or (n > Config.RUN_WAVES and n % 3 == 0)
+    if isBossWave then list[#list + 1] = "boss" end
     return list
+end
+
+local THREAT_DEFS = {
+    air   = { key = "air",   label = "空军", col = { 104, 212, 255, 255 } },
+    armor = { key = "armor", label = "重甲", col = { 196, 174, 146, 255 } },
+    swarm = { key = "swarm", label = "人海", col = { 126, 224, 128, 255 } },
+    diver = { key = "diver", label = "突袭", col = { 246, 98, 128, 255 } },
+    boss  = { key = "boss",  label = "首领", col = { 255, 204, 64, 255 } },
+}
+local WAVE_THREAT_CACHE = {}
+
+--- 返回第 n 波备战威胁标签（空军/重甲/人海/突袭/首领，带缓存）
+function Config.WaveThreats(n)
+    n = math.max(1, math.floor(tonumber(n) or 1))
+    if WAVE_THREAT_CACHE[n] then return WAVE_THREAT_CACHE[n] end
+    local seen = {}
+    for _, kind in ipairs(Config.WaveList(n)) do
+        local def = Config.ENEMIES[kind]
+        if def then
+            if def.boss then seen.boss = true end
+            if def.flying then seen.air = true end
+            if (def.armor or 0) > 0 then seen.armor = true end
+            if def.isSwarm then seen.swarm = true end
+            if def.backlineDiver then seen.diver = true end
+        end
+    end
+    local out = {}
+    for _, key in ipairs({ "boss", "air", "armor", "diver", "swarm" }) do
+        if seen[key] and #out < 4 then out[#out + 1] = THREAT_DEFS[key] end
+    end
+    WAVE_THREAT_CACHE[n] = out
+    return out
 end
 
 function Config.SpawnInterval(n)

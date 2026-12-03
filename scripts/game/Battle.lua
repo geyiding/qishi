@@ -66,6 +66,7 @@ function Battle:Reset()
     self.thunderTimer = 0
     self.pendingDoomPips = 0
     self.doomBuff = 0
+    self.necroFrenzy = 0
     self.flushSuit = nil
     self.active = false
     self.wallMax = Config.WALL_HP
@@ -201,17 +202,43 @@ end
 local TEAM = {}
 local SUIT_COUNT = { S = 0, H = 0, C = 0, D = 0 }
 
-local function suitMul(self, u)
-    return ((SUIT_COUNT[u.suit or "S"] or 0) >= (Config.SUIT_SYNERGY_NEED or 3)) and 2 or 1
+local function hasSuit(u, s)
+    return u and (u.suit == s or (u.gilded and u.suit2 == s))
 end
 
-local BONUS_KEYS = { "hpPct", "atkPct", "spdPct", "skillPct", "lifesteal", "dmgRed", "thorns", "deathBlastPct",
-    "splashPct", "bossDmg", "killHeal", "regenPct", "startShield", "auraSpd" }
+local function suitMulFor(s)
+    return ((SUIT_COUNT[s or "S"] or 0) >= (Config.SUIT_SYNERGY_NEED or 3)) and 2 or 1
+end
 
-local function addBonus(b, src)
+local BONUS_KEYS = { "hpPct", "atkPct", "spdPct", "skillPct", "lifesteal", "critLifesteal", "dmgRed", "thorns", "deathBlastPct",
+    "splashPct", "bossDmg", "killHeal", "regenPct", "startShield", "auraSpd", "manaBonus", "ultGold" }
+
+local function isMeleeKind(kind)
+    return kind == "melee_cleave" or kind == "tank_bash" or kind == "assassin_leap"
+end
+
+local function canUnitHitAir(u)
+    local def = u and u.type and Config.UNITS[u.type]
+    return def and def.canHitAir == true or false
+end
+
+local function addBonus(b, src, keepDoubleEvery, ownerUnit)
     if not src then return end
+    local def = ownerUnit and ownerUnit.type and Config.UNITS[ownerUnit.type]
+    local isMelee = def and isMeleeKind(def.kind)
+    local hasAoe = def and ((def.splash or 0) > 0 or (def.cleaveR or 0) > 0)
     for _, k in ipairs(BONUS_KEYS) do
-        if src[k] then b[k] = b[k] + src[k] end
+        if src[k] then
+            if k == "splashPct" and src.meleeSplashOnly and not isMelee then
+                local tierMul = src.tier and ((Config.IMPRINT_TIER_MUL and Config.IMPRINT_TIER_MUL[src.tier]) or 1) or 1
+                b.spdPct = b.spdPct + 0.08 * tierMul
+            elseif k == "splashPct" and src.aoeSplashScale and not hasAoe then
+                local tierMul = src.tier and ((Config.IMPRINT_TIER_MUL and Config.IMPRINT_TIER_MUL[src.tier]) or 1) or 1
+                b.splashPct = b.splashPct + math.min(0.25, 0.15 * tierMul)
+            else
+                b[k] = b[k] + src[k]
+            end
+        end
     end
     if src.critChance then
         b.critChance = b.critChance + src.critChance
@@ -221,19 +248,26 @@ local function addBonus(b, src)
     if src.deathSummon then b.deathSummon = b.deathSummon + src.deathSummon end
     if src.minionCap then b.minionCap = b.minionCap + src.minionCap end
     if src.taunt then b.taunt = true end
-    if src.doubleEvery then
+    if src.fullStartMana then b.fullStartMana = true end
+    if src.doubleUlt then b.doubleUlt = true end
+    if src.chargeWave then b.chargeWave = true end
+    if src.dragonBreath then b.dragonBreath = true end
+    if src.windGust then b.windGust = true end
+    if not keepDoubleEvery and src.doubleEvery then
         b.doubleEvery = b.doubleEvery and math.min(b.doubleEvery, src.doubleEvery) or src.doubleEvery
     end
 end
 
---- 汇总一名英雄的全部加成：装备 + 吸收印记 + 3★ 晋升 + 阵营羁绊
+--- 汇总一名英雄的全部加成：装备/红装 + 战魂坐骑 + 吸收印记 + 3★ 晋升 + 阵营羁绊
 local function equipBonuses(u)
     local b = {
         hpPct = 0, atkPct = 0, spdPct = 0, skillPct = 0,
-        lifesteal = 0, doubleEvery = nil, dmgRed = 0,
+        lifesteal = 0, critLifesteal = 0, doubleEvery = nil, dmgRed = 0,
         critChance = 0, critMul = 1, thorns = 0, deathBlastPct = 0,
         splashPct = 0, bossDmg = 0, killHeal = 0, regenPct = 0, startShield = 0, auraSpd = 0,
         slowOnHit = 1, deathSummon = 0, minionCap = 0, taunt = false,
+        fullStartMana = false, doubleUlt = false, manaBonus = 0, ultGold = 0,
+        chargeWave = false, dragonBreath = false, windGust = false,
     }
     if not u then return b end
     local list = u.equips
@@ -242,18 +276,7 @@ local function equipBonuses(u)
         for _, eid in ipairs(list) do
             local eq = Config.EQUIPS and Config.EQUIPS[eid]
             if eq then
-                b.hpPct = b.hpPct + (eq.hpPct or 0)
-                b.atkPct = b.atkPct + (eq.atkPct or 0)
-                b.spdPct = b.spdPct + (eq.spdPct or 0)
-                b.skillPct = b.skillPct + (eq.skillPct or 0)
-                b.lifesteal = b.lifesteal + (eq.lifesteal or 0)
-                b.dmgRed = b.dmgRed + (eq.dmgRed or 0)
-                b.thorns = b.thorns + (eq.thorns or 0)
-                b.deathBlastPct = b.deathBlastPct + (eq.deathBlastPct or 0)
-                if eq.critChance then
-                    b.critChance = b.critChance + eq.critChance
-                    b.critMul = math.max(b.critMul, eq.critMul or 1.8)
-                end
+                addBonus(b, eq, true, u)
                 if eq.doubleEvery then
                     featherCount = featherCount + 1
                     local d = featherCount >= 2 and math.max(2, eq.doubleEvery - 1) or eq.doubleEvery
@@ -262,12 +285,18 @@ local function equipBonuses(u)
             end
         end
     end
-    for _, iid in ipairs(u.imprints or {}) do addBonus(b, Config.IMPRINTS[iid]) end
-    if u.promo then addBonus(b, Config.PROMO_BY_ID[u.promo]) end
-    if u.type ~= "minion" or u.owner then addBonus(b, TEAM) end
+    if u.mount and Config.MOUNTS and Config.MOUNTS[u.mount] then
+        addBonus(b, Config.MOUNTS[u.mount], false, u)
+    end
+    for idx, iid in ipairs(u.imprints or {}) do
+        local tier = (u.imprintTiers and u.imprintTiers[idx]) or 1
+        addBonus(b, Config.ImprintScaled and Config.ImprintScaled(iid, tier) or Config.IMPRINTS[iid], false, u)
+    end
+    if u.promo then addBonus(b, Config.PROMO_BY_ID[u.promo], false, u) end
+    if u.type ~= "minion" or u.owner then addBonus(b, TEAM, false, u) end
     if u.auraSpdBonus and u.auraSpdBonus > 0 then b.spdPct = b.spdPct + u.auraSpdBonus end
-    b.dmgRed = math.min(0.60, b.dmgRed)
-    b.critChance = math.min(0.85, b.critChance)
+    b.dmgRed = math.min(0.65, b.dmgRed)
+    b.critChance = math.min(0.90, b.critChance)
     return b
 end
 Battle.UnitBonuses = equipBonuses
@@ -282,7 +311,7 @@ local function unitStats(self, u)
     local eb = equipBonuses(u)
     local ownerSkillMul = u.ownerSkillMul or 1
     local atk = (base.atk * mul + (u.absorbAtk or 0)) * typeMul * self.globalAtk * (self.waveAtk + forgeBonus + buffAtk) * (1 + eb.atkPct) * ownerSkillMul
-    if u.suit == "S" then atk = atk * (1 + Config.SUIT_ATK * suitMul(self, u)) end
+    if hasSuit(u, "S") then atk = atk * (1 + Config.SUIT_ATK * suitMulFor("S")) end
     local hp = (base.hp * mul + (u.absorbHp or 0)) * (1 + eb.hpPct) * ownerSkillMul
     return hp, atk
 end
@@ -291,7 +320,15 @@ local function unitSpeedMul(self, u)
     local eb = equipBonuses(u)
     local starSpd = (Config.STAR_SPD_MUL and Config.STAR_SPD_MUL[u.star or 1]) or 1
     local buffSpd = (u.buffT and u.buffT > 0) and (u.buffSpd or 0) or 0
-    return (self.waveSpd + buffSpd) * starSpd * (1 + eb.spdPct)
+    local passSpd = 0
+    if (u.type == "sword" and (u.star or 1) >= 2 or u.type == "myth_shadowblade") and (u.maxHp or 0) > 0 then
+        local miss = math.max(0, 1 - (u.hp or u.maxHp) / u.maxHp)
+        passSpd = passSpd + miss * 1.2
+    elseif ((u.type == "necro" and (u.star or 1) >= 2) or u.type == "myth_hellforge")
+        or (u.type == "minion" and u.owner and ((u.owner.star or 1) >= 2 or u.owner.type == "myth_hellforge")) then
+        passSpd = passSpd + (self.necroFrenzy or 0)
+    end
+    return (self.waveSpd + buffSpd) * starSpd * (1 + eb.spdPct + passSpd)
 end
 
 function Battle:CountUnits(type, star)
@@ -324,6 +361,10 @@ local function refreshUnit(self, u)
     u.actCount = 0
     u.buffT, u.buffAtk, u.buffSpd = 0, 0, 0
     u.leapCdT, u.summonCdT, u.buffCdT = 0.6, 0.8, 0.9
+    u.mana = ((u.star or 1) >= 3 and u.type ~= "minion") and (Config.ULT_START_MANA or 20) or 0
+    u.ultFlash, u.ultCount = 0, 0
+    u.smiteCdT, u.shieldAuraCdT = 0, 0
+    u.markTarget, u.markStacks = nil, 0
 end
 
 local function absorbEquips(self, keep, removed)
@@ -334,12 +375,31 @@ local function absorbEquips(self, keep, removed)
     keep.absorbAtk = (keep.absorbAtk or 0) + (removed.absorbAtk or 0)
     keep.absorbLv = (keep.absorbLv or 0) + (removed.absorbLv or 0)
     keep.imprints = keep.imprints or {}
-    for _, iid in ipairs(removed.imprints or {}) do
-        local has = false
-        for _, k in ipairs(keep.imprints) do if k == iid then has = true break end end
-        if not has and #keep.imprints < (Config.MAX_IMPRINTS or 3) then keep.imprints[#keep.imprints + 1] = iid end
+    keep.imprintTiers = keep.imprintTiers or {}
+    for idx, iid in ipairs(removed.imprints or {}) do
+        local tier = (removed.imprintTiers and removed.imprintTiers[idx]) or 1
+        local foundIdx
+        for k, kiid in ipairs(keep.imprints) do if kiid == iid then foundIdx = k break end end
+        if foundIdx then
+            keep.imprintTiers[foundIdx] = math.max(keep.imprintTiers[foundIdx] or 1, tier)
+        elseif #keep.imprints < (Config.MAX_IMPRINTS or 3) then
+            keep.imprints[#keep.imprints + 1] = iid
+            keep.imprintTiers[#keep.imprints] = tier
+        end
     end
     if removed.promo and not keep.promo then keep.promo = removed.promo end
+    if removed.gilded and not keep.gilded then
+        keep.gilded = true
+        keep.suit2 = (removed.suit2 ~= keep.suit) and removed.suit2 or removed.suit
+        if keep.suit2 == keep.suit then keep.suit2 = (keep.suit == "H") and "S" or "H" end
+    end
+    if removed.mount then
+        if not keep.mount and (keep.star or 1) >= 3 then
+            keep.mount = removed.mount
+        elseif self.game and self.game.mountInventory then
+            self.game.mountInventory[#self.game.mountInventory + 1] = removed.mount
+        end
+    end
     if not removed.equips then return end
     local maxSlots = Config.MAX_UNIT_EQUIPS or 2
     for _, eid in ipairs(removed.equips) do
@@ -353,6 +413,8 @@ end
 
 --- 升到 3★ 且尚未晋升：通知 Game 排队弹出「晋升二选一」
 local function checkPromotion(self, u)
+    local def = Config.UNITS[u.type]
+    if def and def.mythic then return end
     if (u.star or 1) >= 3 and not u.promo and not u.promoPending and Config.PROMOTIONS[u.type] then
         u.promoPending = true
         if self.game and self.game.QueuePromotion then self.game.QueuePromotion(u) end
@@ -371,6 +433,9 @@ function Battle:RecalcSynergy()
         local fk = Config.UNIT_FACTION[u.type]
         if fk then self.factionCount[fk] = self.factionCount[fk] + 1 end
         if u.suit and SUIT_COUNT[u.suit] then SUIT_COUNT[u.suit] = SUIT_COUNT[u.suit] + 1 end
+        if u.gilded and u.suit2 and u.suit2 ~= u.suit and SUIT_COUNT[u.suit2] then
+            SUIT_COUNT[u.suit2] = SUIT_COUNT[u.suit2] + 1
+        end
     end
     for fk, f in pairs(Config.FACTIONS) do
         local n = self.factionCount[fk]
@@ -394,26 +459,37 @@ function Battle:SuitSynergyActive(suit)
     return (SUIT_COUNT[suit] or 0) >= (Config.SUIT_SYNERGY_NEED or 3)
 end
 
---- 吸收献祭：donor 献祭给 host，返回 ok, msg, needImprint
+--- 吸收献祭：donor 献祭给 host，返回 ok, msg, needImprint, info
 function Battle:Absorb(donorIdx, hostIdx)
     local donor, host = self.units[donorIdx], self.units[hostIdx]
     if not donor or not host or donor == host then return false, "请选择另一名英雄作为宿主" end
+    local donorStar = math.max(1, math.min(3, math.floor(tonumber(donor.star) or 1)))
     local base = Config.UNITS[donor.type]
-    local mul = Config.STAR_MUL[donor.star or 1] or 1
-    local ratio = Config.ABSORB_RATIO or 0.4
+    local mul = Config.STAR_MUL[donorStar] or 1
+    local ratio = (Config.ABSORB_RATIO_BY_STAR and Config.ABSORB_RATIO_BY_STAR[donorStar]) or Config.ABSORB_RATIO or 0.4
     local gainHp = (base.hp * mul + (donor.absorbHp or 0)) * ratio
     local gainAtk = (base.atk * mul + (donor.absorbAtk or 0)) * ratio
     local oldMax = math.max(1, host.maxHp or 1)
     local hpRatio = math.max(0, math.min(1, (host.hp or oldMax) / oldMax))
     host.absorbHp = (host.absorbHp or 0) + gainHp
     host.absorbAtk = (host.absorbAtk or 0) + gainAtk
-    host.absorbLv = (host.absorbLv or 0) + 1
-    -- 献祭者装备转交宿主（满了进行囊），印记不转移
+    host.absorbLv = (host.absorbLv or 0) + donorStar
+    if donorStar >= 3 and donor.promo and not host.promo then host.promo = donor.promo end
+    -- 献祭者装备/坐骑/镀金转交宿主（装备满槽进行囊），印记不直接转移而是通过印记选择按献祭星级品质获取
     local maxSlots = Config.MAX_UNIT_EQUIPS or 2
     host.equips = host.equips or {}
     for _, eid in ipairs(donor.equips or {}) do
         if #host.equips < maxSlots then host.equips[#host.equips + 1] = eid
         elseif self.game and self.game.equipInventory then self.game.equipInventory[#self.game.equipInventory + 1] = eid end
+    end
+    if donor.mount then
+        if not host.mount and (host.star or 1) >= 3 then host.mount = donor.mount
+        elseif self.game and self.game.mountInventory then self.game.mountInventory[#self.game.mountInventory + 1] = donor.mount end
+    end
+    if donor.gilded and not host.gilded and (host.star or 1) >= 3 then
+        host.gilded = true
+        host.suit2 = (donor.suit2 ~= host.suit) and donor.suit2 or donor.suit
+        if host.suit2 == host.suit then host.suit2 = (host.suit == "H") and "S" or "H" end
     end
     table.remove(self.units, donorIdx)
     for i = #self.minions, 1, -1 do
@@ -431,8 +507,10 @@ function Battle:Absorb(donorIdx, hostIdx)
     self:Burst(host.x, host.y - Battle.CARD_H * 0.5, 16, dc, 110, 3)
     self:Float(host.x, host.y - Battle.CARD_H - 8, "吸收 Lv" .. host.absorbLv, Config.PAL.luck, 14)
     if self.game and self.game.Emit then self.game.Emit("merge") end
-    local needImprint = Config.IMPRINT_LEVELS[host.absorbLv] == true and #(host.imprints or {}) < (Config.MAX_IMPRINTS or 3)
-    return true, "吸收成功", needImprint
+    local canMoreImprint = #(host.imprints or {}) < (Config.MAX_IMPRINTS or 3)
+    local needImprint = canMoreImprint and (donorStar >= 2 or Config.IMPRINT_LEVELS[host.absorbLv] == true)
+    local info = { donorStar = donorStar, donorType = donor.type, gainHp = gainHp, gainAtk = gainAtk, tier = donorStar }
+    return true, "吸收成功", needImprint, info
 end
 
 function Battle:GetUnitStats(u)
@@ -471,18 +549,156 @@ function Battle:AttachEquip(unitIdx, equipId)
     return true
 end
 
+function Battle:AttachMount(unitIdx, mountId)
+    local u = self.units[unitIdx]
+    local m = Config.MOUNTS and Config.MOUNTS[mountId]
+    if not u or not m then return false, "无效目标" end
+    if (u.star or 1) < 3 then return false, "仅 3★ / 4★ 英雄可骑乘战魂坐骑" end
+    local oldMount = u.mount
+    local oldMax = math.max(1, u.maxHp or 1)
+    local ratio = math.max(0, math.min(1, (u.hp or oldMax) / oldMax))
+    u.mount = mountId
+    local newMax = unitStats(self, u)
+    u.maxHp = newMax
+    if not u.dead then u.hp = math.min(newMax, math.max(1, math.floor(newMax * ratio + 0.5))) end
+    self:Burst(u.x, u.y - Battle.CARD_H * 0.5, 14, m.col or Config.PAL.luck, 110, 2.6)
+    self:Vfx("rune_circle", u.x, u.y - Battle.CARD_H * 0.5, { scale = 0.95 })
+    self:Float(u.x, u.y - Battle.CARD_H - 10, "骑乘·" .. m.name, m.col or Config.PAL.luck, 13)
+    return true, nil, oldMount
+end
+
+function Battle:CountMythics()
+    local n = 0
+    for _, u in ipairs(self.units or {}) do
+        local def = Config.UNITS[u.type]
+        if (u.star or 1) >= 4 or (def and def.mythic) then n = n + 1 end
+    end
+    return n
+end
+
+function Battle:FindAvailableFusions()
+    local list = {}
+    if self:CountMythics() >= (Config.MYTHIC_CAP or 2) then return list end
+    for _, rec in ipairs(Config.MYTHIC_RECIPES or {}) do
+        local idxA, idxB
+        for i, u in ipairs(self.units or {}) do
+            if (u.star or 1) == 3 then
+                if not idxA and u.type == rec.a then idxA = i end
+                if not idxB and u.type == rec.b then idxB = i end
+            end
+        end
+        if idxA and idxB and idxA ~= idxB then
+            list[#list + 1] = {
+                recipe = rec, idxA = idxA, idxB = idxB,
+                unitA = self.units[idxA], unitB = self.units[idxB],
+            }
+        end
+    end
+    return list
+end
+
+function Battle:FuseMythic(recipeId)
+    if self:CountMythics() >= (Config.MYTHIC_CAP or 2) then
+        return false, "每局最多融合 " .. (Config.MYTHIC_CAP or 2) .. " 名 4★ 神话英雄"
+    end
+    local rec
+    for _, r in ipairs(Config.MYTHIC_RECIPES or {}) do
+        if r.id == recipeId then rec = r break end
+    end
+    if not rec then return false, "未知融合配方" end
+    local idxA, idxB
+    for i, u in ipairs(self.units) do
+        if (u.star or 1) == 3 then
+            if not idxA and u.type == rec.a then idxA = i end
+            if not idxB and u.type == rec.b then idxB = i end
+        end
+    end
+    if not idxA or not idxB or idxA == idxB then
+        return false, "需同时拥有 3★ " .. (Config.UNITS[rec.a].name or "") .. " 与 3★ " .. (Config.UNITS[rec.b].name or "")
+    end
+    local keepIdx, remIdx = idxA, idxB
+    if idxA > idxB then keepIdx, remIdx = idxB, idxA end
+    local keep = self.units[keepIdx]
+    local rem = table.remove(self.units, remIdx)
+    self:Burst(rem.x, rem.y - 20, 18, Config.PAL.luck, 120, 3)
+    self:Vfx("teleport_flash", rem.x, rem.y - Battle.CARD_H * 0.5, { scale = 1.1 })
+    self:Particle("dash_trail", rem.x, rem.y - Battle.CARD_H * 0.5, 0, 0, 0.45, 16, Config.PAL.luck, keep.x, keep.y - Battle.CARD_H * 0.5)
+    absorbEquips(self, keep, rem)
+    keep.absorbLv = (keep.absorbLv or 0) + (rem.absorbLv or 0)
+    keep.type = rec.id
+    keep.star = 4
+    keep.promo = nil
+    keep.promoPending = false
+    local def = Config.UNITS[rec.id]
+    if def and def.row and keep.row ~= def.row then
+        keep.row = def.row
+        local s = freeSlot(self, def.row)
+        if s then
+            keep.slot = s
+            keep.homeX = Battle.SLOT_X[s]
+            keep.homeY = def.row == "front" and Battle.FRONT_Y or Battle.BACK_Y
+            keep.x, keep.y = keep.homeX, keep.homeY
+        end
+    end
+    refreshUnit(self, keep)
+    keep.summonT = 0.08
+    self:StarUpFx(keep)
+    self:Vfx("shockwave_ring", keep.x, keep.y - Battle.CARD_H * 0.5, { scale = 1.6 })
+    self.flash, self.flashColor = 0.35, Config.PAL.luck
+    self:Float(keep.x, keep.y - Battle.CARD_H - 18, "神话降临·" .. (def and def.name or ""), Config.PAL.luck, 16)
+    self:RecalcSynergy()
+    return true, "成功融合 4★ " .. (def and def.name or "")
+end
+
+local function addMana(u, amt)
+    if not u or u.dead or (u.star or 1) < 3 or u.type == "minion" then return end
+    local maxM = Config.ULT_MANA_MAX or 100
+    u.mana = math.min(maxM, (u.mana or 0) + amt)
+end
+
+local function grantShield(self, ally, amount, cap, addMode)
+    if not ally or ally.dead or not amount or amount <= 0 then return 0 end
+    local prev = ally.shield or 0
+    local maxCap = cap or math.floor((ally.maxHp or 1) * 0.65)
+    local nxt = addMode and math.min(maxCap, prev + amount) or math.max(prev, math.min(maxCap, amount))
+    local gained = math.floor(nxt - prev)
+    if gained <= 0 then return 0 end
+    ally.shield = nxt
+    if self.active then
+        for _, p in ipairs(self.units) do
+            if ((p.type == "priest" and (p.star or 1) >= 2) or p.type == "myth_paladin") and not p.dead and (p.smiteCdT or 0) <= 0 then
+                local best, bestD = nil, 1e9
+                for _, e in ipairs(self.enemies) do
+                    if not e.dead and e.y >= Battle.VISIBLE_Y then
+                        local d = (e.x - p.x) ^ 2 + (e.y - p.y) ^ 2
+                        if d < bestD then best, bestD = e, d end
+                    end
+                end
+                if best then
+                    p.smiteCdT = 0.6
+                    local _, patk = unitStats(self, p)
+                    local smiteDmg = math.max(patk * (p.type == "myth_paladin" and 1.4 or 1.2), gained * 0.8)
+                    self:Vfx("lightning_strike", best.x, best.y - 26, { scale = 0.72, silent = true })
+                    self:Vfx("holy_hit", best.x, best.y, { scale = 0.85, silent = true })
+                    self:Float(best.x, best.y - 18, "圣辉 " .. math.floor(smiteDmg + 0.5), (Config.FACES[p.type] or Config.FACES.priest).color, 12)
+                    self:DamageEnemy(best, smiteDmg, p, true)
+                end
+            end
+        end
+    end
+    return gained
+end
+
 function Battle:ApplyWaveShield()
     if self.waveShield <= 0 then return end
     for _, u in ipairs(self.units) do
         if not u.dead then
-            local targetShield = math.floor(u.maxHp * 0.25 * self.waveShield)
-            u.shield = math.max(u.shield or 0, targetShield)
+            grantShield(self, u, math.floor(u.maxHp * 0.25 * self.waveShield), u.maxHp, false)
         end
     end
     for _, m in ipairs(self.minions or {}) do
         if not m.dead then
-            local targetShield = math.floor(m.maxHp * 0.25 * self.waveShield)
-            m.shield = math.max(m.shield or 0, targetShield)
+            grantShield(self, m, math.floor(m.maxHp * 0.25 * self.waveShield), m.maxHp, false)
         end
     end
 end
@@ -727,11 +943,16 @@ end
 function Battle:ReviveAll()
     self.minions = {}
     self.fields = {}
+    self.necroFrenzy = 0
     for _, u in ipairs(self.units) do
         u.x = u.homeX or Battle.SLOT_X[u.slot] or Battle.W / 2
         u.y = u.homeY or (u.row == "front" and Battle.FRONT_Y or Battle.BACK_Y)
         u.buffT, u.buffAtk, u.buffSpd = 0, 0, 0
         u.leapCdT, u.summonCdT, u.buffCdT = 0.4, 0.6, 0.7
+        u.mana = ((u.star or 1) >= 3 and u.type ~= "minion") and (Config.ULT_START_MANA or 20) or 0
+        u.ultFlash, u.ultCount = 0, 0
+        u.smiteCdT, u.shieldAuraCdT = 0, 0
+        u.markTarget, u.markStacks = nil, 0
         local hp = unitStats(self, u)
         u.maxHp, u.hp, u.dead, u.shield, u.deadT = hp, hp, false, 0, nil
     end
@@ -747,9 +968,15 @@ function Battle:StartWave(n)
     self.queue = self.isTutorialWave and { "slime", "slime", "slime", "slime" } or Config.WaveList(n)
     self.queueIdx = 1
     self.spawnT = self.isTutorialWave and 0.25 or 0.6
-    self.spawnTotal = #self.queue
+    local total = 0
+    for _, k in ipairs(self.queue) do
+        local def = Config.ENEMIES[k]
+        total = total + ((def and def.spawnPack) or 1)
+    end
+    self.spawnTotal = total
     self.killed = 0
     self.boss = nil
+    self.necroFrenzy = 0
     self.active = true
     self.doomBuff = math.min(Config.DOOM_BUFF_MAX, (self.pendingDoomPips or 0) * Config.DOOM_BUFF_PER_PIP)
     self.pendingDoomPips = 0
@@ -757,11 +984,21 @@ function Battle:StartWave(n)
     self.thunderTimer = 1.6
     self:RecalcSynergy()
     self:ApplyWaveShield()
-    -- 印记 / 晋升 / 羁绊带来的开战护盾
+    -- 印记 / 红装 / 晋升 / 羁绊带来的开战护盾 + 3★/4★ 初始充能 + 坐骑开战效果
     for _, u in ipairs(self.units) do
         local eb = equipBonuses(u)
+        if (u.star or 1) >= 3 and u.type ~= "minion" then
+            u.mana = eb.fullStartMana and (Config.ULT_MANA_MAX or 100) or (Config.ULT_START_MANA or 20)
+        else
+            u.mana = 0
+        end
+        u.ultFlash, u.ultCount = 0, 0
+        u.smiteCdT, u.shieldAuraCdT = 0, 0
+        u.markTarget, u.markStacks = nil, 0
+        u.mountChargePending = (eb.chargeWave == true)
+        u.mountGustT = 3.5
         if eb.startShield > 0 and not u.dead then
-            u.shield = math.max(u.shield or 0, math.floor(u.maxHp * eb.startShield))
+            grantShield(self, u, math.floor(u.maxHp * eb.startShield), u.maxHp, false)
         end
     end
     print(string.format("[Battle] Wave %d start, %d enemies (doomBuff=%.2f)", n, #self.queue, self.doomBuff))
@@ -773,29 +1010,49 @@ function Battle:EndWave()
     self.waveAtk, self.waveSpd, self.flushSuit = 1, 1, nil
     self.waveShield, self.waveThunder, self.pendingThunder = 0, 0, 0
     self.doomBuff = 0
+    self.necroFrenzy = 0
     self:ReviveAll()
 end
 
 function Battle:SpawnEnemy(kind)
     local def = Config.ENEMIES[kind]
+    if not def then return end
     local mult = 1 + (self.doomBuff or 0)
-    local hp = def.hp * (Config.WAVE_HP_GROWTH ^ (self.wave - 1)) * mult
-    local e = {
-        kind = kind, x = 30 + math.random() * (Battle.W - 60), y = -def.radius,
-        hp = hp, maxHp = hp, spd = def.spd * (0.9 + math.random() * 0.2),
-        atk = def.atk * (Config.WAVE_ATK_GROWTH ^ (self.wave - 1)) * mult, cd = def.cd, cdT = 0,
-        range = def.range or 0, ranged = def.ranged == true,
-        radius = def.radius, flying = def.flying, isBoss = def.boss,
-        flash = 0, dead = false, laneOff = (math.random() - 0.5) * 26, phase = math.random() * 6.28,
-        atkAnim = 0, poisonT = 0, poisonDps = 0, slowT = 0, slowMul = 1, burnT = 0, burnDps = 0,
-    }
-    if e.isBoss then
-        e.x = Battle.W / 2; self.boss = e
-        self:Vfx("boss_aura", e.x, 40, { scale = 1.1, follow = e, offY = 0 })
-    elseif (self.doomBuff or 0) > 0 then
-        self:Vfx("curse_mark", e.x, 24, { scale = 0.55, follow = e, silent = math.random() < 0.7 })
+    local baseWaves = Config.RUN_WAVES or 10
+    local hpGrow, atkGrow
+    if self.wave > baseWaves then
+        local ew = self.wave - baseWaves
+        hpGrow = (Config.WAVE_HP_GROWTH ^ (baseWaves - 1)) * (1.36 ^ ew)
+        atkGrow = (Config.WAVE_ATK_GROWTH ^ (baseWaves - 1)) * (1.20 ^ ew)
+    else
+        hpGrow = Config.WAVE_HP_GROWTH ^ (self.wave - 1)
+        atkGrow = Config.WAVE_ATK_GROWTH ^ (self.wave - 1)
     end
-    self.enemies[#self.enemies + 1] = e
+    local pack = def.spawnPack or 1
+    local baseX = 30 + math.random() * (Battle.W - 60)
+    for pi = 1, pack do
+        local hp = def.hp * hpGrow * mult
+        local ex = pack > 1 and math.max(24, math.min(Battle.W - 24, baseX + (pi - (pack + 1) * 0.5) * 26)) or baseX
+        local ey = -def.radius - (pi - 1) * 10
+        local e = {
+            kind = kind, x = ex, y = ey,
+            hp = hp, maxHp = hp, spd = def.spd * (0.9 + math.random() * 0.2),
+            atk = def.atk * atkGrow * mult, cd = def.cd, cdT = 0,
+            range = def.range or 0, ranged = def.ranged == true,
+            radius = def.radius, flying = def.flying, isBoss = def.boss,
+            armor = def.armor or 0, backlineDiver = def.backlineDiver == true,
+            deathBoom = def.deathBoom or 0, isSwarm = def.isSwarm == true,
+            flash = 0, dead = false, laneOff = (math.random() - 0.5) * 26, phase = math.random() * 6.28,
+            atkAnim = 0, poisonT = 0, poisonDps = 0, slowT = 0, slowMul = 1, burnT = 0, burnDps = 0, freezeT = 0,
+        }
+        if e.isBoss then
+            e.x = Battle.W / 2; self.boss = e
+            self:Vfx("boss_aura", e.x, 40, { scale = 1.1, follow = e, offY = 0 })
+        elseif (self.doomBuff or 0) > 0 then
+            self:Vfx("curse_mark", e.x, 24, { scale = 0.55, follow = e, silent = math.random() < 0.7 })
+        end
+        self.enemies[#self.enemies + 1] = e
+    end
 end
 
 function Battle:TriggerThunder()
@@ -819,38 +1076,88 @@ end
 function Battle:DamageEnemy(e, dmg, src, quiet)
     if e.dead then return end
     local isCrit = false
+    local wasFrosted = (e.slowT or 0) > 0 or (e.freezeT or 0) > 0
     local sb = (src and src.type) and equipBonuses(src) or nil
     if sb and not quiet then
-        if sb.critChance > 0 and math.random() < sb.critChance then
-            dmg = dmg * (sb.critMul or 2.0)
+        local forceCrit = false
+        -- 2★ 神射·猎杀标记 / 4★ 霜箭魔导师：同目标连射叠伤，<30%(35%)血必暴击
+        if (src.type == "bow" and (src.star or 1) >= 2) or src.type == "myth_frostbow" then
+            if src.markTarget == e then
+                src.markStacks = math.min(10, (src.markStacks or 1) + 1)
+            else
+                src.markTarget = e
+                src.markStacks = 1
+            end
+            local stepBonus = src.type == "myth_frostbow" and 0.20 or 0.18
+            local execRatio = src.type == "myth_frostbow" and 0.35 or 0.30
+            dmg = dmg * (1 + (src.markStacks - 1) * stepBonus)
+            if e.hp / math.max(1, e.maxHp) < execRatio then forceCrit = true end
+        end
+        -- 2★ 女巫·寒霜碎裂 / 4★ 霜箭魔导师：对减速/冻结/冰原目标增伤
+        if ((src.type == "mage" and (src.star or 1) >= 2) or src.type == "myth_frostbow") and (wasFrosted or self:GetField("frost_field")) then
+            dmg = dmg * (src.type == "myth_frostbow" and 1.70 or 1.60)
+        end
+        if forceCrit or (sb.critChance > 0 and math.random() < sb.critChance) then
+            dmg = dmg * math.max(1.8, sb.critMul or 1.8)
             isCrit = true
         end
         if e.isBoss and sb.bossDmg > 0 then dmg = dmg * (1 + sb.bossDmg) end
+    end
+    local srcDef = src and src.type and Config.UNITS[src.type]
+    local pierced = isCrit or (src == nil) or (srcDef and srcDef.pierce == true)
+    if (e.armor or 0) > 0 and not pierced then
+        dmg = dmg * (1 - e.armor)
     end
     e.hp = e.hp - dmg
     if isCrit then
         self:Vfx("crit_burst", e.x, e.y, { scale = 0.8, rot = randRot(1.2) })
     end
-    -- 印记 / 晋升：命中减速 + 溅射（溅射伤害走 quiet，不再二次触发）
+    -- 印记 / 晋升 / 红装 / 坐骑 / 2★ 机制（走 quiet 的次生伤害不再二次触发）
     if sb and not quiet then
         if sb.slowOnHit < 1 then
             e.slowT = math.max(e.slowT or 0, 1.0)
             e.slowMul = math.min(e.slowMul or 1, sb.slowOnHit)
         end
+        if sb.dragonBreath then
+            e.burnT = math.max(e.burnT or 0, 2.4)
+            e.burnDps = math.max(e.burnDps or 0, dmg * 0.30)
+        end
         if sb.splashPct > 0 then
+            local allowAirSplash = canUnitHitAir(src)
             for _, o in ipairs(self.enemies) do
-                if o ~= e and not o.dead then
+                if o ~= e and not o.dead and (not o.flying or allowAirSplash) then
                     local ox, oy = o.x - e.x, o.y - e.y
                     if ox * ox + oy * oy <= 46 * 46 then self:DamageEnemy(o, dmg * sb.splashPct, src, true) end
+                end
+            end
+        end
+        -- 2★ 炮手·连环引爆 / 4★ 炼狱炮匠：命中灼烧/中毒目标立刻引爆剩余持续伤
+        if src.type == "myth_hellforge" then
+            e.burnT = math.max(e.burnT or 0, 2.5)
+            e.burnDps = math.max(e.burnDps or 0, dmg * 0.20)
+        end
+        if ((src.type == "cannon" and (src.star or 1) >= 2) or src.type == "myth_hellforge") and ((e.burnT or 0) > 0 or (e.poisonT or 0) > 0) then
+            local rem = ((e.burnT or 0) > 0 and e.burnT * (e.burnDps or 0) or 0)
+                + ((e.poisonT or 0) > 0 and e.poisonT * (e.poisonDps or 0) or 0)
+            e.burnT, e.poisonT, e.burnDps, e.poisonDps = 0, 0, 0, 0
+            local detMul = src.type == "myth_hellforge" and 1.8 or 1.5
+            local detDmg = rem * detMul + dmg * 0.5
+            self:Vfx("fire_explosion", e.x, e.y, { scale = 1.15 })
+            self:Float(e.x, e.y - 24, "引爆!", Config.FACES.cannon.color, 13)
+            for _, o in ipairs(self.enemies) do
+                if not o.dead and not o.flying then
+                    local ox, oy = o.x - e.x, o.y - e.y
+                    if ox * ox + oy * oy <= 58 * 58 then self:DamageEnemy(o, detDmg, src, true) end
                 end
             end
         end
     end
     local eb = sb
     if src and src.type and not quiet and not src.dead then
-        local eb = equipBonuses(src)
-        if eb.lifesteal > 0 and src.hp < src.maxHp then
-            local heal = math.min(src.maxHp - src.hp, dmg * eb.lifesteal)
+        local critLs = isCrit and (eb.critLifesteal or 0) or 0
+        local totalLs = (eb.lifesteal or 0) + critLs
+        if totalLs > 0 and src.hp < src.maxHp then
+            local heal = math.min(src.maxHp - src.hp, dmg * totalLs)
             if heal > 0 then
                 src.hp = src.hp + heal
                 if heal >= 2 then
@@ -865,11 +1172,13 @@ function Battle:DamageEnemy(e, dmg, src, quiet)
     if not quiet then
         e.flash = 0.12
         local lbl = isCrit and ("暴击!" .. tostring(math.floor(dmg + 0.5))) or tostring(math.floor(dmg + 0.5))
-        self:Float(e.x + (math.random() - 0.5) * 10, e.y - e.radius - 6, lbl, isCrit and Config.PAL.luck or Config.PAL.text, isCrit and 15 or 13)
+        self:Float(e.x + (math.random() - 0.5) * 10, e.y - e.radius - 6, lbl,
+            isCrit and Config.PAL.luck or (((e.armor or 0) > 0 and not pierced) and Config.PAL.textDim or Config.PAL.text),
+            isCrit and 15 or 13)
         if self.game and self.game.Emit then self.game.Emit("hit") end
     end
-    if src and src.suit == "C" then
-        e.poisonDps = math.max(e.poisonDps, dmg * Config.SUIT_POISON * suitMul(self, src) / 2)
+    if hasSuit(src, "C") then
+        e.poisonDps = math.max(e.poisonDps, dmg * Config.SUIT_POISON * suitMulFor("C") / 2)
         e.poisonT = 2
     end
     local forge = src and self:GetField("war_forge")
@@ -877,18 +1186,54 @@ function Battle:DamageEnemy(e, dmg, src, quiet)
         e.burnDps = math.max(e.burnDps or 0, Config.FIELDS.war_forge.burnDps * fieldLevelScale(forge.level))
         e.burnT = 2.5
     end
+    if src and ((src.type == "assassin" and (src.star or 1) >= 2) or src.type == "myth_shadowblade") and not quiet and (isCrit or e.hp <= 0) then
+        src.leapCdT = 0
+    end
     if e.hp <= 0 then
         e.dead = true
         self.killed = self.killed + 1
         self:Burst(e.x, e.y, e.isBoss and 40 or 12, Config.PAL.doom, e.isBoss and 200 or 110, e.isBoss and 4 or 2.5)
         local g = Config.ENEMIES[e.kind].gold
-        if src and src.suit == "D" then g = g + Config.SUIT_GOLD * suitMul(self, src) end
+        if hasSuit(src, "D") then g = g + Config.SUIT_GOLD * suitMulFor("D") end
         self.game.AddGold(g, e.x, e.y)
-        if eb and eb.killHeal > 0 and src and not src.dead and src.maxHp then
-            local heal = math.min(src.maxHp - src.hp, src.maxHp * eb.killHeal)
+        local extraKillHeal = (src and src.type == "myth_shadowblade") and 0.10 or 0
+        local totalKillHeal = ((eb and eb.killHeal) or 0) + extraKillHeal
+        if totalKillHeal > 0 and src and not src.dead and src.maxHp then
+            local heal = math.min(src.maxHp - src.hp, src.maxHp * totalKillHeal)
             if heal > 0 then
                 src.hp = src.hp + heal
                 self:Float(src.x, src.y - Battle.CARD_H * 0.72, "+" .. math.floor(heal + 0.5), Config.PAL.good, 11)
+            end
+        end
+        if (e.deathBoom or 0) > 0 then
+            local boomDmg = e.atk * e.deathBoom
+            self:Vfx("fire_explosion", e.x, e.y, { scale = 1.15 })
+            self:Float(e.x, e.y - 18, "毒爆!", Config.PAL.bad, 13)
+            for _, m in ipairs(self.minions or {}) do
+                if not m.dead then
+                    local dx, dy = m.x - e.x, (m.y - Battle.CARD_H * 0.5) - e.y
+                    if dx * dx + dy * dy <= 76 * 76 then self:DamageUnit(m, boomDmg, nil) end
+                end
+            end
+            for _, a in ipairs(self.units) do
+                if not a.dead then
+                    local dx, dy = a.x - e.x, (a.y - Battle.CARD_H * 0.5) - e.y
+                    if dx * dx + dy * dy <= 76 * 76 then self:DamageUnit(a, boomDmg, nil) end
+                end
+            end
+        end
+        -- 2★ 女巫·寒霜碎裂 / 4★ 霜箭魔导师：击杀减速目标触发冰爆传染
+        if src and ((src.type == "mage" and (src.star or 1) >= 2) or src.type == "myth_frostbow") and not quiet and wasFrosted then
+            self:Vfx("ice_nova", e.x, e.y, { scale = 0.9 })
+            for _, o in ipairs(self.enemies) do
+                if o ~= e and not o.dead then
+                    local ox, oy = o.x - e.x, o.y - e.y
+                    if ox * ox + oy * oy <= 58 * 58 then
+                        o.slowT = math.max(o.slowT or 0, 1.5)
+                        o.slowMul = math.min(o.slowMul or 1, 0.72)
+                        self:DamageEnemy(o, dmg * 0.65, src, true)
+                    end
+                end
             end
         end
         if e.isBoss then
@@ -905,14 +1250,36 @@ function Battle:DamageEnemy(e, dmg, src, quiet)
 end
 
 local function damageUnit(self, u, dmg, attacker)
+    if not u or u.dead then return end
     local def = Config.UNITS[u.type]
     local eb = equipBonuses(u)
-    local thornsTotal = (def and def.thorns or 0) + (eb.thorns or 0)
+    local innateThorns = (u.type == "myth_paladin" and ((u.shield or 0) > 0 and 0.70 or 0.45))
+        or ((u.type == "shield" and (u.star or 1) >= 2 and (u.shield or 0) > 0) and 0.50 or (def and def.thorns or 0))
+    local thornsTotal = innateThorns + (eb.thorns or 0)
     if attacker and not attacker.dead and thornsTotal > 0 then
         self:DamageEnemy(attacker, dmg * thornsTotal, u, true)
     end
-    if eb.dmgRed > 0 then
-        dmg = dmg * (1 - eb.dmgRed)
+    -- 2★ 圣盾·荆棘壁垒 / 4★ 圣殿神官：受击为邻近或全队套护盾
+    if ((u.type == "shield" and (u.star or 1) >= 2) or u.type == "myth_paladin") and (u.shieldAuraCdT or 0) <= 0 and self.active then
+        u.shieldAuraCdT = 1.5
+        local pct = u.type == "myth_paladin" and 0.10 or 0.08
+        local maxR2 = u.type == "myth_paladin" and 1e9 or (115 * 115)
+        for _, a in ipairs(self.units) do
+            if (u.type == "myth_paladin" or a ~= u) and not a.dead then
+                local dx, dy = a.x - u.x, a.y - u.y
+                if dx * dx + dy * dy <= maxR2 then
+                    grantShield(self, a, math.floor((a.maxHp or 1) * pct), math.floor((a.maxHp or 1) * 0.65), true)
+                end
+            end
+        end
+    end
+    local totalRed = eb.dmgRed or 0
+    if ((u.type == "sword" and (u.star or 1) >= 2) or u.type == "myth_shadowblade") and (u.maxHp or 0) > 0 then
+        local miss = math.max(0, 1 - (u.hp or u.maxHp) / u.maxHp)
+        totalRed = math.min(0.75, totalRed + miss * 0.40)
+    end
+    if totalRed > 0 then
+        dmg = dmg * (1 - totalRed)
     end
     if u.shield and u.shield > 0 then
         local absorbed = math.min(u.shield, dmg)
@@ -920,11 +1287,13 @@ local function damageUnit(self, u, dmg, attacker)
         dmg = dmg - absorbed
         if dmg <= 0 then
             u.flash = 0.08
+            addMana(u, 8)
             return
         end
     end
     u.hp = u.hp - dmg
     u.flash = 0.12
+    addMana(u, 10)
     if u.hp <= 0 then
         u.hp = 0
         u.dead = true
@@ -932,6 +1301,19 @@ local function damageUnit(self, u, dmg, attacker)
         local cy = u.y - Battle.CARD_H * 0.5
         self:Burst(u.x, cy, 10, Config.PAL.textDim, 80, 2.5)
         self:Vfx("death_puff", u.x, cy, { scale = 0.8, silent = true })
+        -- 2★ 唤灵·亡灵狂潮 / 4★ 炼狱炮匠：骸卫阵亡自爆 + 本波唤灵/骸卫攻速永久 +12%
+        if u.type == "minion" and u.owner and ((u.owner.star or 1) >= 2 or u.owner.type == "myth_hellforge") then
+            local mBlast = math.max(12, (u.maxHp or 40) * 0.45)
+            self:Vfx("dark_hit", u.x, cy, { scale = 1.0 })
+            self:Float(u.x, cy - 16, "亡灵爆裂!", Config.FACES.necro.color, 12)
+            self.necroFrenzy = math.min(1.20, (self.necroFrenzy or 0) + 0.12)
+            for _, e in ipairs(self.enemies) do
+                if not e.dead and not e.flying then
+                    local ex, ey = e.x - u.x, e.y - cy
+                    if ex * ex + ey * ey <= 64 * 64 then self:DamageEnemy(e, mBlast, u.owner, true) end
+                end
+            end
+        end
         if (eb.deathSummon or 0) > 0 and u.type ~= "minion" and self.spawnMinionFor then
             for _ = 1, eb.deathSummon do self:spawnMinionFor(u) end
             self:Float(u.x, cy - 30, "亡语!", Config.FACES.necro.color, 13)
@@ -943,7 +1325,7 @@ local function damageUnit(self, u, dmg, attacker)
             self:Vfx("blood_burst", u.x, cy, { scale = 1.4, delay = 0.05 })
             self:Float(u.x, cy - 18, "荆棘爆裂!", Config.PAL.doom, 14)
             for _, e in ipairs(self.enemies) do
-                if not e.dead then
+                if not e.dead and not e.flying then
                     local ex, ey = e.x - u.x, e.y - cy
                     if ex * ex + ey * ey <= 150 * 150 then
                         self:DamageEnemy(e, blastDmg, nil)
@@ -953,6 +1335,7 @@ local function damageUnit(self, u, dmg, attacker)
         end
     end
 end
+Battle.DamageUnit = damageUnit
 
 local function forEachLivingAlly(self, fn)
     for _, m in ipairs(self.minions or {}) do
@@ -963,9 +1346,35 @@ local function forEachLivingAlly(self, fn)
     end
 end
 
+local function isTauntUnit(u)
+    local def = Config.UNITS[u.type]
+    return (def and def.taunt) or (u.promo and Config.PROMO_BY_ID[u.promo] and Config.PROMO_BY_ID[u.promo].taunt) == true
+end
+
 local function pickBlocker(self, e)
     local best, bestD = nil, 1e9
-    -- 先看前排与召唤物，再看后排
+    if e.backlineDiver then
+        -- 掘地毒爆魔：优先被有「嘲讽」的铁壁前排拦截；否则直接绕过前排与召唤物直扑后排
+        for _, u in ipairs(self.units) do
+            if not u.dead and u.row == "front" and isTauntUnit(u) then
+                local d = math.abs(u.x - e.x) + math.max(0, u.y - e.y) * 0.35
+                if d < bestD then best, bestD = u, d end
+            end
+        end
+        if best then return best end
+        for pass = 1, 2 do
+            local row = pass == 1 and "back" or "front"
+            for _, u in ipairs(self.units) do
+                if not u.dead and u.row == row then
+                    local d = math.abs(u.x - e.x) + math.max(0, u.y - e.y) * 0.35
+                    if d < bestD then best, bestD = u, d end
+                end
+            end
+            if best then return best end
+        end
+        return nil
+    end
+    -- 常规地面敌军：先看前排与召唤物，再看后排
     for _, m in ipairs(self.minions or {}) do
         if not m.dead then
             local d = math.abs(m.x - e.x) + math.max(0, m.y - e.y) * 0.35 - 20
@@ -977,7 +1386,7 @@ local function pickBlocker(self, e)
         for _, u in ipairs(self.units) do
             if not u.dead and u.row == row then
                 local d = math.abs(u.x - e.x) + math.max(0, u.y - e.y) * 0.35
-                if Config.UNITS[u.type].taunt or (u.promo and Config.PROMO_BY_ID[u.promo] and Config.PROMO_BY_ID[u.promo].taunt) then d = d - 90 end
+                if isTauntUnit(u) then d = d - 90 end
                 if d < bestD then best, bestD = u, d end
             end
         end
@@ -992,19 +1401,18 @@ local function pickRangedAllyTarget(self, e)
         local dx, dy = u.x - e.x, uy - e.y
         local d = math.sqrt(dx * dx + dy * dy)
         if d <= e.range then
-            local isTaunt = Config.UNITS[u.type].taunt or (u.promo and Config.PROMO_BY_ID[u.promo] and Config.PROMO_BY_ID[u.promo].taunt)
-            local score = d - (isTaunt and 80 or 0)
+            local score = d - (isTauntUnit(u) and 80 or 0)
             if score < bestD then best, bestD = u, score end
         end
     end)
     return best
 end
 
-local function nearestEnemy(self, u, range, preferLow, minY)
+local function nearestEnemy(self, u, range, preferLow, minY, allowAir)
     local best, bestV = nil, nil
     minY = minY or Battle.VISIBLE_Y
     for _, e in ipairs(self.enemies) do
-        if not e.dead and e.y >= minY then
+        if not e.dead and e.y >= minY and (allowAir ~= false or not e.flying) then
             local dx, dy = e.x - u.x, e.y - (u.y - Battle.CARD_H * 0.62)
             local d = math.sqrt(dx * dx + dy * dy) - e.radius
             if d <= range then
@@ -1017,9 +1425,11 @@ local function nearestEnemy(self, u, range, preferLow, minY)
 end
 
 local function pickAssassinTarget(self, u, range)
+    local def = u and u.type and Config.UNITS[u.type]
+    local allowAir = def and def.leapHitsAir == true
     local best, bestScore = nil, -1e9
     for _, e in ipairs(self.enemies) do
-        if not e.dead and e.y >= Battle.AGGRO_Y then
+        if not e.dead and e.y >= Battle.AGGRO_Y and (allowAir or not e.flying) then
             local dx, dy = e.x - u.x, e.y - (u.y - Battle.CARD_H * 0.62)
             local d = math.sqrt(dx * dx + dy * dy) - e.radius
             if d <= range then
@@ -1127,14 +1537,260 @@ function Battle:FireProjectile(kind, src, target, dmg, opts)
     end
 end
 
-local function isMeleeKind(kind)
-    return kind == "melee_cleave" or kind == "tank_bash" or kind == "assassin_leap"
+local function castUltimate(self, u, isEcho)
+    local ult = Config.HERO_ULTIMATES and Config.HERO_ULTIMATES[u.type]
+    if not ult or #self.enemies == 0 then return false end
+    local _, atk = unitStats(self, u)
+    local eb = equipBonuses(u)
+    local skillMul = 1 + (eb.skillPct or 0)
+    local cy = u.y - Battle.CARD_H * 0.5
+    if not isEcho then
+        u.mana = 0
+        u.ultFlash = 0.55
+        u.ultCount = (u.ultCount or 0) + 1
+        u.atkAnim = 0.25
+        self:Float(u.x, u.y - Battle.CARD_H - 14, "必杀·" .. ult.name, Config.PAL.luck, 15)
+        if self.game and self.game.Emit then self.game.Emit("combo") end
+        if (eb.ultGold or 0) > 0 and self.game and self.game.AddGold then
+            self.game.AddGold(eb.ultGold, u.x, cy - 10)
+            self:Float(u.x, cy - 26, "+" .. eb.ultGold .. "G", Config.PAL.luck, 14)
+        end
+    end
+
+    local t = u.type
+    if t == "sword" then
+        self:Vfx("slash_steel", u.x, cy, { scale = 1.8 })
+        self:Particle("ring", u.x, cy, 0, 0, 0.4, 96, Config.FACES.sword.color)
+        for _, e in ipairs(self.enemies) do
+            if not e.dead and not e.flying then
+                local dx, dy = e.x - u.x, e.y - cy
+                if dx * dx + dy * dy <= 118 * 118 then self:DamageEnemy(e, atk * 2.2 * skillMul, u) end
+            end
+        end
+        if u.hp < u.maxHp then
+            local h = math.min(u.maxHp - u.hp, u.maxHp * 0.15)
+            u.hp = u.hp + h
+            if h >= 2 then self:Float(u.x, cy - 16, "+" .. math.floor(h + 0.5), Config.PAL.good, 12) end
+        end
+    elseif t == "shield" then
+        self:Vfx("shield_bubble", u.x, cy, { scale = 1.6 })
+        self:Particle("ring", u.x, cy, 0, 0, 0.45, 110, Config.FACES.shield.color)
+        forEachLivingAlly(self, function(a)
+            grantShield(self, a, math.floor((a.maxHp or 1) * 0.35 * skillMul), math.floor((a.maxHp or 1) * 0.70), true)
+        end)
+        for _, e in ipairs(self.enemies) do
+            if not e.dead and not e.flying then
+                local dx, dy = e.x - u.x, e.y - cy
+                if dx * dx + dy * dy <= 135 * 135 then
+                    e.freezeT = math.max(e.freezeT or 0, 1.8)
+                    if not e.isBoss then e.y = math.max(30, e.y - 24) end
+                end
+            end
+        end
+    elseif t == "bow" then
+        local alive = {}
+        for _, e in ipairs(self.enemies) do
+            if not e.dead and e.y >= Battle.VISIBLE_Y then alive[#alive + 1] = e end
+        end
+        if #alive == 0 then for _, e in ipairs(self.enemies) do if not e.dead then alive[#alive + 1] = e end end end
+        for k = 1, 7 do
+            local tgt = alive[((k - 1) % math.max(1, #alive)) + 1]
+            if tgt then
+                self:FireProjectile("arrow", u, tgt, atk * 1.1 * skillMul, { sx = u.x + (k - 4) * 5 })
+            end
+        end
+    elseif t == "mage" then
+        self:Vfx("ice_nova", Battle.W / 2, Battle.H * 0.42, { scale = 2.4 })
+        self.flash, self.flashColor = 0.25, Config.FACES.mage.color
+        for _, e in ipairs(self.enemies) do
+            if not e.dead then
+                e.freezeT = math.max(e.freezeT or 0, 2.0)
+                e.slowT = math.max(e.slowT or 0, 3.0)
+                e.slowMul = math.min(e.slowMul or 1, 0.65)
+                self:DamageEnemy(e, atk * 1.8 * skillMul, u)
+            end
+        end
+    elseif t == "assassin" then
+        local best
+        for _, e in ipairs(self.enemies) do
+            if not e.dead and (not best or e.hp > best.hp) then best = e end
+        end
+        if best then
+            local sx, sy = u.x, u.y
+            u.x = math.max(24, math.min(Battle.W - 24, best.x))
+            u.y = math.max(Battle.MELEE_MIN_Y - 42, math.min(Battle.BACK_Y, best.y + Battle.CARD_H * 0.52 + best.radius * 0.5))
+            self:Particle("dash_trail", sx, sy, 0, 0, 0.3, 14, Config.FACES.assassin.color, u.x, u.y)
+            for k = 1, 3 do
+                self:Vfx("stab_shadow", best.x, best.y, { scale = 1.2, delay = (k - 1) * 0.08, silent = k > 1 })
+                self:Vfx("crit_burst", best.x, best.y, { scale = 1.0, delay = (k - 1) * 0.08 + 0.03, silent = true })
+                if not best.dead then self:DamageEnemy(best, atk * 1.6 * skillMul, u) end
+            end
+        end
+    elseif t == "cannon" then
+        local alive = {}
+        for _, e in ipairs(self.enemies) do if not e.dead and not e.flying then alive[#alive + 1] = e end end
+        for k = 1, 3 do
+            local tgt = alive[((k - 1) % math.max(1, #alive)) + 1]
+            if tgt then
+                self:FireProjectile("cannon", u, tgt, atk * 1.8 * skillMul, {
+                    sx = u.x + (k - 2) * 8, splash = 68, knockback = 28, hitScale = 1.4,
+                })
+            end
+        end
+    elseif t == "necro" then
+        local def = Config.UNITS.necro
+        local maxMinions = (def.maxMinions or 2) + math.max(0, (u.star or 1) - 1) + (eb.minionCap or 0)
+        self:Vfx("summon_portal", u.x, cy, { scale = 1.4 })
+        while countOwnerMinions(self, u) < maxMinions and #(self.minions or {}) < 16 do
+            spawnMinion(self, u)
+        end
+        for _, m in ipairs(self.minions or {}) do
+            if not m.dead then
+                m.hp = m.maxHp
+                m.buffT = math.max(m.buffT or 0, 4.0)
+                m.buffAtk = math.max(m.buffAtk or 0, 0.45 * skillMul)
+                m.buffSpd = math.max(m.buffSpd or 0, 0.45 * skillMul)
+            end
+        end
+    elseif t == "priest" then
+        self:Vfx("heal_burst", u.x, cy, { scale = 1.5 })
+        forEachLivingAlly(self, function(a)
+            local heal = math.floor((a.maxHp or 1) * 0.45 * skillMul)
+            a.hp = math.min(a.maxHp, a.hp + heal)
+            grantShield(self, a, math.floor((a.maxHp or 1) * 0.25 * skillMul), math.floor((a.maxHp or 1) * 0.60), true)
+            self:Vfx("heal_burst", a.x, a.y - Battle.CARD_H * 0.5, { scale = 0.75, silent = true })
+        end)
+        local hits = 0
+        for _, e in ipairs(self.enemies) do
+            if not e.dead and hits < 3 then
+                hits = hits + 1
+                self:Vfx("lightning_strike", e.x, e.y - 26, { scale = 0.9, delay = (hits - 1) * 0.06, silent = hits > 1 })
+                self:DamageEnemy(e, atk * 1.5 * skillMul, u)
+            end
+        end
+    elseif t == "bard" then
+        self:Vfx("buff_attack", u.x, cy, { scale = 1.6 })
+        self:Particle("buff_ring", u.x, cy, 0, 0, 0.55, 160, Config.FACES.bard.color)
+        forEachLivingAlly(self, function(a)
+            a.buffT = math.max(a.buffT or 0, 4.0)
+            a.buffAtk = math.max(a.buffAtk or 0, 0.50 * skillMul)
+            a.buffSpd = math.max(a.buffSpd or 0, 0.50 * skillMul)
+            if a ~= u and (a.star or 1) >= 3 then
+                local dx, dy = a.x - u.x, a.y - u.y
+                if dx * dx + dy * dy <= 190 * 190 then addMana(a, Config.ULT_MANA_MAX or 100) end
+            end
+        end)
+    elseif t == "myth_paladin" then
+        self:Vfx("shield_bubble", u.x, cy, { scale = 1.9 })
+        self:Vfx("heal_burst", u.x, cy, { scale = 1.7 })
+        self.flash, self.flashColor = 0.30, Config.PAL.luck
+        forEachLivingAlly(self, function(a)
+            a.hp = math.min(a.maxHp, a.hp + math.floor((a.maxHp or 1) * 0.45 * skillMul))
+            grantShield(self, a, math.floor((a.maxHp or 1) * 0.50 * skillMul), math.floor((a.maxHp or 1) * 0.85), true)
+        end)
+        local hits = 0
+        for _, e in ipairs(self.enemies) do
+            if not e.dead and not e.flying then
+                local dx, dy = e.x - u.x, e.y - cy
+                if dx * dx + dy * dy <= 180 * 180 then
+                    e.freezeT = math.max(e.freezeT or 0, 2.2)
+                    if not e.isBoss then e.y = math.max(30, e.y - 28) end
+                end
+                if hits < 5 then
+                    hits = hits + 1
+                    self:Vfx("lightning_strike", e.x, e.y - 26, { scale = 1.0, delay = (hits - 1) * 0.06, silent = hits > 1 })
+                    self:DamageEnemy(e, atk * 1.2 * skillMul, u)
+                end
+            end
+        end
+    elseif t == "myth_frostbow" then
+        self:Vfx("ice_nova", Battle.W / 2, Battle.H * 0.42, { scale = 2.6 })
+        self.flash, self.flashColor = 0.25, Config.FACES.myth_frostbow.color
+        local alive = {}
+        for _, e in ipairs(self.enemies) do
+            if not e.dead then
+                e.freezeT = math.max(e.freezeT or 0, 2.2)
+                e.slowT = math.max(e.slowT or 0, 3.5)
+                e.slowMul = math.min(e.slowMul or 1, 0.60)
+                alive[#alive + 1] = e
+            end
+        end
+        for k = 1, 10 do
+            local tgt = alive[((k - 1) % math.max(1, #alive)) + 1]
+            if tgt then
+                self:FireProjectile("arrow", u, tgt, atk * 1.35 * skillMul, {
+                    sx = u.x + (k - 5.5) * 4, splash = 50, slowT = 2.0, slowMul = 0.60,
+                })
+            end
+        end
+    elseif t == "myth_shadowblade" then
+        local alive = {}
+        for _, e in ipairs(self.enemies) do if not e.dead and not e.flying then alive[#alive + 1] = e end end
+        table.sort(alive, function(a, b2) return a.hp > b2.hp end)
+        for k = 1, 5 do
+            local tgt = alive[((k - 1) % math.max(1, #alive)) + 1]
+            if tgt and not tgt.dead then
+                local sx, sy = u.x, u.y
+                u.x = math.max(24, math.min(Battle.W - 24, tgt.x))
+                u.y = math.max(Battle.MELEE_MIN_Y - 42, math.min(Battle.BACK_Y, tgt.y + Battle.CARD_H * 0.52 + tgt.radius * 0.5))
+                self:Particle("dash_trail", sx, sy, 0, 0, 0.25, 14, Config.FACES.myth_shadowblade.color, u.x, u.y)
+                self:Vfx("stab_shadow", tgt.x, tgt.y, { scale = 1.25, delay = (k - 1) * 0.06, silent = k > 1 })
+                self:Vfx("crit_burst", tgt.x, tgt.y, { scale = 1.05, delay = (k - 1) * 0.06 + 0.02, silent = true })
+                self:DamageEnemy(tgt, atk * 2.0 * skillMul, u)
+                for _, o in ipairs(self.enemies) do
+                    if o ~= tgt and not o.dead and not o.flying then
+                        local ox, oy = o.x - tgt.x, o.y - tgt.y
+                        if ox * ox + oy * oy <= 52 * 52 then self:DamageEnemy(o, atk * 1.2 * skillMul, u, true) end
+                    end
+                end
+            end
+        end
+        if u.hp < u.maxHp then
+            local h = math.min(u.maxHp - u.hp, u.maxHp * 0.15)
+            u.hp = u.hp + h
+            if h >= 2 then self:Float(u.x, cy - 16, "+" .. math.floor(h + 0.5), Config.PAL.good, 12) end
+        end
+    elseif t == "myth_hellforge" then
+        local def = Config.UNITS.myth_hellforge
+        local maxMinions = (def.maxMinions or 4) + 2 + (eb.minionCap or 0)
+        self:Vfx("summon_portal", u.x, cy, { scale = 1.5 })
+        while countOwnerMinions(self, u) < maxMinions and #(self.minions or {}) < 18 do
+            spawnMinion(self, u)
+        end
+        for _, m in ipairs(self.minions or {}) do
+            if not m.dead then
+                m.hp = m.maxHp
+                m.buffT = math.max(m.buffT or 0, 5.0)
+                m.buffAtk = math.max(m.buffAtk or 0, 0.60 * skillMul)
+                m.buffSpd = math.max(m.buffSpd or 0, 0.60 * skillMul)
+            end
+        end
+        local alive = {}
+        for _, e in ipairs(self.enemies) do if not e.dead and not e.flying then alive[#alive + 1] = e end end
+        for k = 1, 4 do
+            local tgt = alive[((k - 1) % math.max(1, #alive)) + 1]
+            if tgt then
+                self:FireProjectile("cannon", u, tgt, atk * 2.2 * skillMul, {
+                    sx = u.x + (k - 2.5) * 7, splash = 76, knockback = 30, hitScale = 1.5,
+                })
+            end
+        end
+    end
+    if not isEcho and eb.doubleUlt and #self.enemies > 0 then
+        u.ultCount = (u.ultCount or 0) + 1
+        self:Float(u.x, u.y - Battle.CARD_H - 28, "时停连放!", Config.PAL.luck, 14)
+        castUltimate(self, u, true)
+    end
+    return true
 end
 
 local function updateAllyUnit(self, u, dt)
     if u.flash > 0 then u.flash = u.flash - dt end
     if u.atkAnim > 0 then u.atkAnim = u.atkAnim - dt end
     if u.buffT and u.buffT > 0 then u.buffT = math.max(0, u.buffT - dt) end
+    if u.ultFlash and u.ultFlash > 0 then u.ultFlash = math.max(0, u.ultFlash - dt) end
+    if u.smiteCdT and u.smiteCdT > 0 then u.smiteCdT = math.max(0, u.smiteCdT - dt) end
+    if u.shieldAuraCdT and u.shieldAuraCdT > 0 then u.shieldAuraCdT = math.max(0, u.shieldAuraCdT - dt) end
     u.summonT = (u.summonT or 0) + dt
     if u.dead then
         u.deadT = (u.deadT or 0) + dt
@@ -1144,8 +1800,41 @@ local function updateAllyUnit(self, u, dt)
     local def = Config.UNITS[u.type]
     local eb = equipBonuses(u)
     local spd = unitSpeedMul(self, u)
-    if u.suit == "H" and u.hp < u.maxHp then
-        u.hp = math.min(u.maxHp, u.hp + u.maxHp * Config.SUIT_REGEN * suitMul(self, u) * dt)
+    if self.active and u.mountChargePending and #self.enemies > 0 then
+        u.mountChargePending = false
+        local _, atk = unitStats(self, u)
+        self:Vfx("shockwave_ring", u.x, u.y - Battle.CARD_H * 0.5, { scale = 1.25 })
+        self:Float(u.x, u.y - Battle.CARD_H - 12, "战马冲锋!", Config.PAL.luck, 13)
+        local hits = 0
+        for _, e in ipairs(self.enemies) do
+            if not e.dead and hits < 5 then
+                hits = hits + 1
+                if not e.isBoss then e.y = math.max(20, e.y - 32) end
+                self:DamageEnemy(e, atk * 1.6, u)
+            end
+        end
+    end
+    if self.active and eb.windGust then
+        u.mountGustT = (u.mountGustT or 0) - dt
+        if u.mountGustT <= 0 and #self.enemies > 0 then
+            u.mountGustT = 5.0
+            self:Vfx("wind_blades", u.x, u.y - Battle.CARD_H * 0.5, { scale = 1.1 })
+            self:Float(u.x, u.y - Battle.CARD_H - 12, "狮鹫飓风!", Config.MOUNTS.mount_griffin.col, 13)
+            grantShield(self, u, math.floor((u.maxHp or 1) * 0.15), math.floor((u.maxHp or 1) * 0.65), true)
+            for _, e in ipairs(self.enemies) do
+                if not e.dead and not e.isBoss then
+                    local dx, dy = e.x - u.x, e.y - (u.y - Battle.CARD_H * 0.5)
+                    if dx * dx + dy * dy <= 185 * 185 then e.y = math.max(20, e.y - 26) end
+                end
+            end
+        end
+    end
+    if self.active and (u.star or 1) >= 3 and not def.isMinion
+        and (u.mana or 0) >= (Config.ULT_MANA_MAX or 100) and #self.enemies > 0 then
+        castUltimate(self, u)
+    end
+    if hasSuit(u, "H") and u.hp < u.maxHp then
+        u.hp = math.min(u.maxHp, u.hp + u.maxHp * Config.SUIT_REGEN * suitMulFor("H") * dt)
     end
     if eb.regenPct > 0 and u.hp < u.maxHp then
         u.hp = math.min(u.maxHp, u.hp + u.maxHp * eb.regenPct * dt)
@@ -1171,12 +1860,13 @@ local function updateAllyUnit(self, u, dt)
                 self:Vfx((pre and pre.hit) or "stab_shadow", leapTarget.x, leapTarget.y, { scale = 1.15, rot = randRot(0.6), flip = u.x > leapTarget.x, silent = true })
                 self:Vfx((pre and pre.skill) or "crit_burst", leapTarget.x, leapTarget.y, { scale = 0.9, delay = 0.06 })
                 self:DamageEnemy(leapTarget, crit, u)
-                self:Float(leapTarget.x, leapTarget.y - 16, "暴击!", Config.FACES.assassin.color, 13)
+                addMana(u, 18 + (eb.manaBonus or 0))
+                self:Float(leapTarget.x, leapTarget.y - 16, "暴击!", (Config.FACES[u.type] or Config.FACES.assassin).color, 13)
                 return
             end
         end
 
-        local chaseTarget = nearestEnemy(self, u, def.aggroRange or 165, false, Battle.AGGRO_Y)
+        local chaseTarget = nearestEnemy(self, u, def.aggroRange or 165, false, Battle.AGGRO_Y, canUnitHitAir(u))
         if chaseTarget then
             local dyCheck = math.abs(chaseTarget.y - (u.y - Battle.CARD_H * 0.62)) - chaseTarget.radius
             local dxCheck = math.abs(chaseTarget.x - u.x)
@@ -1191,12 +1881,12 @@ local function updateAllyUnit(self, u, dt)
         end
     end
 
-    -- 唤灵召唤（2★/3★ 提升上限，奥术法典强化召唤体属性）
-    if def.kind == "summon" and self.active then
+    -- 唤灵召唤（2★/3★/4★ 炼狱炮匠均持续召唤，奥术法典强化召唤体属性）
+    if (def.kind == "summon" or u.type == "myth_hellforge") and self.active then
         u.summonCdT = (u.summonCdT or 0) - dt * spd
         if u.summonCdT <= 0 then
-            local maxMinions = (def.maxMinions or 2) + math.max(0, (u.star or 1) - 1) + (eb.minionCap or 0)
-            if countOwnerMinions(self, u) < maxMinions and #(self.minions or {}) < 14 then
+            local maxMinions = (def.maxMinions or 2) + ((u.type == "myth_hellforge") and 0 or math.max(0, (u.star or 1) - 1)) + (eb.minionCap or 0)
+            if countOwnerMinions(self, u) < maxMinions and #(self.minions or {}) < 18 then
                 spawnMinion(self, u)
                 u.atkAnim = 0.2
             end
@@ -1224,11 +1914,13 @@ local function updateAllyUnit(self, u, dt)
                     a.buffT = def.buffDur or 3.2
                     a.buffAtk = math.max(a.buffAtk or 0, bAtk)
                     a.buffSpd = math.max(a.buffSpd or 0, bSpd)
+                    if (u.star or 1) >= 2 and a ~= u then addMana(a, 35) end
                     if a ~= u then
                         self:Vfx((pre and pre.cast) or "buff_speed", a.x, a.y - Battle.CARD_H * 0.45, { scale = 0.6, follow = a, offY = -Battle.CARD_H * 0.45, silent = true })
                     end
                 end
             end)
+            addMana(u, 24 + (eb.manaBonus or 0))
         end
     end
 
@@ -1253,9 +1945,10 @@ local function updateAllyUnit(self, u, dt)
                 local pre = self:FxPreset(u)
                 if over > 1 then
                     local cap = math.floor(hurt.maxHp * 0.35)
-                    hurt.shield = math.min(cap, math.floor((hurt.shield or 0) + over * 0.8))
+                    grantShield(self, hurt, math.floor(over * 0.8), cap, true)
                     self:Vfx((pre and pre.shield) or "shield_bubble", hurt.x, hurt.y - Battle.CARD_H * 0.5, { scale = 0.85, follow = hurt, offY = -Battle.CARD_H * 0.5, delay = 0.1 })
                 end
+                addMana(u, 24 + (eb.manaBonus or 0))
                 self:Particle("heal_beam", u.x, u.y - Battle.CARD_H * 0.65, 0, 0, 0.32, 4, Config.PAL.good, hurt.x, hurt.y - Battle.CARD_H * 0.5)
                 self:Vfx((pre and pre.skill) or "heal_burst", hurt.x, hurt.y - Battle.CARD_H * 0.5, { scale = 0.9, follow = hurt, offY = -Battle.CARD_H * 0.5 })
                 self:Float(hurt.x, hurt.y - Battle.CARD_H * 0.6, "+" .. math.floor(heal + 0.5), Config.PAL.good, 13)
@@ -1263,11 +1956,12 @@ local function updateAllyUnit(self, u, dt)
             end
         end
 
-        local target = nearestEnemy(self, u, def.range, not isMeleeKind(def.kind))
+        local target = nearestEnemy(self, u, def.range, not isMeleeKind(def.kind), Battle.VISIBLE_Y, canUnitHitAir(u))
         if target then
             u.cdT = def.cd
             u.atkAnim = 0.2
             u.actCount = (u.actCount or 0) + 1
+            addMana(u, (def.cd >= 1.2 and 24 or 18) + (eb.manaBonus or 0))
             local doDouble = eb.doubleEvery and eb.doubleEvery > 0 and (u.actCount % eb.doubleEvery == 0)
             local strikes = doDouble and 2 or 1
             if doDouble then
@@ -1288,7 +1982,7 @@ local function updateAllyUnit(self, u, dt)
                     if cleaveR > 0 and maxExtra > 0 then
                         local hitExtra = 0
                         for _, e in ipairs(self.enemies) do
-                            if not e.dead and e ~= target and hitExtra < maxExtra then
+                            if not e.dead and not e.flying and e ~= target and hitExtra < maxExtra then
                                 local ex, ey = e.x - target.x, e.y - target.y
                                 if ex * ex + ey * ey <= (cleaveR + e.radius) ^ 2 then
                                     hitExtra = hitExtra + 1
@@ -1309,6 +2003,18 @@ local function updateAllyUnit(self, u, dt)
                 elseif def.kind == "assassin_leap" then
                     self:Vfx(hitId or "stab_shadow", target.x, target.y, { scale = hitScale * 0.9, rot = randRot(0.9), flip = u.x > target.x, delay = (sIdx - 1) * 0.08 })
                     self:DamageEnemy(target, atk * dmgScale, u)
+                    if u.type == "myth_shadowblade" and (def.cleaveR or 0) > 0 then
+                        local hitExtra = 0
+                        for _, e in ipairs(self.enemies) do
+                            if not e.dead and not e.flying and e ~= target and hitExtra < 4 then
+                                local ex, ey = e.x - target.x, e.y - target.y
+                                if ex * ex + ey * ey <= (def.cleaveR + e.radius) ^ 2 then
+                                    hitExtra = hitExtra + 1
+                                    self:DamageEnemy(e, atk * 0.65 * dmgScale, u)
+                                end
+                            end
+                        end
+                    end
                 else
                     local pKind = (def.kind == "heal" and "holy_bolt")
                         or (def.kind == "buff" and "music_note")
@@ -1446,6 +2152,9 @@ function Battle:Update(dt)
             if frost and not e.dead and e.y >= 75 and e.y <= 265 then
                 self:DamageEnemy(e, frostDps * dt, nil, true)
             end
+            if e.freezeT and e.freezeT > 0 then
+                e.freezeT = math.max(0, e.freezeT - dt)
+            else
             local curSpd = e.spd * ((frost and e.y >= 75 and e.y <= 265) and frostMul or 1) * (e.slowMul or 1)
             local rangedTarget = e.ranged and e.y >= Battle.ENGAGE_Y and pickRangedAllyTarget(self, e) or nil
             local blocker = (not e.flying) and (not e.ranged) and e.y > Battle.FRONT_Y - 125 and pickBlocker(self, e) or nil
@@ -1493,6 +2202,7 @@ function Battle:Update(dt)
                     if self.game and self.game.Emit then self.game.Emit("wall_hit") end
                 end
             end
+            end
         end
     end
 
@@ -1531,7 +2241,7 @@ function Battle:Update(dt)
                     local rc = p.kind == "cannon" and Config.FACES.cannon.color or Config.FACES.mage.color
                     self:Particle("ring", p.tx, p.ty, 0, 0, 0.35, p.splash, rc)
                     for _, e in ipairs(self.enemies) do
-                        if not e.dead then
+                        if not e.dead and (not e.flying or (p.src and canUnitHitAir(p.src))) then
                             local ex, ey = e.x - p.tx, e.y - p.ty
                             if ex * ex + ey * ey <= (p.splash + e.radius) ^ 2 then
                                 self:DamageEnemy(e, p.dmg, p.src)

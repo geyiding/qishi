@@ -828,5 +828,459 @@ do
         bv.props.pointerEvents == "auto" and bvNoClick.props.pointerEvents == "none")
 end
 
+-- 18. 星级差异化吸收（1★40%普通 / 2★50%精良×1.5 / 3★60%传说×2.0+继承转职）与技能摘要
+do
+    local Battle = require("game/Battle")
+    Game.Reset({ skipTutorial = true })
+    local b = Game.battle
+    b:Summon("bow", 1, "S")
+    b:Summon("shield", 2, "H")
+    local host = b.units[1]
+    local hp0, atk0 = b:GetUnitStats(host)
+    local ok2, _, need2, info2 = b:Absorb(2, 1)
+    -- 也走 Game.AbsorbUnit 测完整流程（先重新开一局测 Game.AbsorbUnit + PickImprint）
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle
+    b:Summon("bow", 1, "S")
+    b:Summon("shield", 2, "H")
+    host = b.units[1]
+    hp0, atk0 = b:GetUnitStats(host)
+    local ok, _, needImprint = Game.AbsorbUnit(2, 1)
+    local hp1, atk1 = b:GetUnitStats(host)
+    local expGainHp = Config.UNITS.shield.hp * Config.STAR_MUL[2] * 0.50
+    check("2-star donor transfers 50% stats, +2 absorbLv and guaranteed tier-2 imprint",
+        ok and ok2 and need2 and needImprint and host.absorbLv == 2
+        and math.abs((hp1 - hp0) - expGainHp) < 2
+        and Game.pendingImprint and Game.pendingImprint.tier == 2 and info2.tier == 2)
+    Game.PickImprint(1) -- shield 1st imprint = bulwark (15% * 1.5 = 22.5%)
+    local eb2 = Battle.UnitBonuses(host)
+    check("tier-2 imprint scales dmgRed by 1.5x",
+        host.imprintTiers[1] == 2 and math.abs(eb2.dmgRed - 0.15 * 1.5) < 1e-5)
+
+    -- 3★ 献祭：60% 属性、absorbLv +3、传说印记(2.0x) 并继承转职
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle
+    b:Summon("bow", 1, "S")
+    b:Summon("sword", 3, "H")
+    host = b.units[1]
+    Game.PromoteUnit(b.units[2], 1) -- sword_berserk
+    local hpB, atkB = b:GetUnitStats(host)
+    local ok3, _, need3 = Game.AbsorbUnit(2, 1)
+    local hpA, atkA = b:GetUnitStats(host)
+    local expHp3 = Config.UNITS.sword.hp * Config.STAR_MUL[3] * 0.60
+    check("3-star donor transfers 60% stats, +3 absorbLv, inherits promo and tier-3 imprint",
+        ok3 and need3 and host.absorbLv == 3 and host.promo == "sword_berserk"
+        and math.abs((hpA - hpB) - expHp3) < 2
+        and Game.pendingImprint and Game.pendingImprint.tier == 3)
+    Game.PickImprint(1) -- sword 1st = whirl (远程仅获 +8%*2.0=+16% 攻速，不叠加溅射；仅继承 sword_berserk 30%)
+    local eb3 = Battle.UnitBonuses(host)
+    check("tier-3 imprint doubles bonus and save/load keeps imprintTiers",
+        math.abs(eb3.spdPct - 0.16) < 1e-5 and math.abs(eb3.splashPct - 0.30) < 1e-5)
+    local saved = Game.ExportRun()
+    Game.ImportRun(saved)
+    local rl = Game.battle.units[1]
+    check("ImportRun restores imprintTiers", rl and rl.imprintTiers and rl.imprintTiers[1] == 3)
+
+    -- 全部 9 大英雄 1★~3★ 技能摘要完整
+    local allSummaryOk = true
+    for _, rKey in ipairs(Config.UNIT_RANK_ORDER) do
+        local uk = Config.RANKS[rKey].unit
+        for st = 1, 3 do
+            local sum = Config.HeroSkillSummary(uk, st)
+            if not sum or #sum.skill == 0 or #sum.passive == 0 then allSummaryOk = false end
+        end
+    end
+    check("Config.HeroSkillSummary covers all 9 heroes x 3 stars", allSummaryOk)
+end
+
+-- 19. 2★ 专属被动 + 3★ 充能必杀技全覆盖
+do
+    local Battle = require("game/Battle")
+    local defOk = true
+    for _, rKey in ipairs(Config.UNIT_RANK_ORDER) do
+        local uk = Config.RANKS[rKey].unit
+        if not Config.HERO_PASSIVES[uk] or not Config.HERO_ULTIMATES[uk] then defOk = false end
+    end
+    check("all 9 heroes have 2-star passive and 3-star ultimate definitions", defOk)
+
+    -- 1★ 不积攒必杀能量
+    Game.Reset({ skipTutorial = true })
+    local b = Game.battle
+    b:Summon("bow", 1, "S")
+    b:Summon("bard", 1, "H")
+    b.active = true
+    b.queue = { "slime" }; b.queueIdx = 2
+    b:SpawnEnemy("slime")
+    b.enemies[1].y = 200
+    for _ = 1, 30 do b:Update(0.05) end
+    check("1-star units stay at 0 mana", (b.units[1].mana or 0) == 0)
+
+    -- 2★ 被动验证：女巫对减速目标 +60% / 神射叠标 / 炮手引爆灼烧 / 乐手回蓝 / 牧师获盾惩戒
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle
+    b:Summon("mage", 2, "H")
+    local mage = b.units[1]
+    b.active = true; b.queue = { "boss" }; b.queueIdx = 2
+    b:SpawnEnemy("slime")
+    local eNorm = b.enemies[1]; eNorm.hp, eNorm.maxHp = 1000, 1000; eNorm.y = 200
+    b:DamageEnemy(eNorm, 100, mage, false)
+    local dmgNormal = 1000 - eNorm.hp
+    eNorm.hp = 1000; eNorm.slowT = 2
+    b:DamageEnemy(eNorm, 100, mage, false)
+    local dmgSlow = 1000 - eNorm.hp
+    check("2-star mage passive deals +60% vs slowed target", dmgSlow > dmgNormal * 1.5)
+
+    -- 神射猎杀标记叠层
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle
+    b:Summon("bow", 2, "S")
+    local bow = b.units[1]
+    b.active = true; b.queue = { "boss" }; b.queueIdx = 2
+    b:SpawnEnemy("slime")
+    local eB = b.enemies[1]; eB.hp, eB.maxHp = 2000, 2000; eB.y = 200
+    b:DamageEnemy(eB, 100, bow, false)
+    local d1 = 2000 - eB.hp
+    eB.hp = 2000
+    b:DamageEnemy(eB, 100, bow, false)
+    local d2 = 2000 - eB.hp
+    check("2-star bow passive stacks mark damage (+18%/stack)", d2 > d1 * 1.15)
+
+    -- 炮手引爆灼烧
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle
+    b:Summon("cannon", 2, "D")
+    local cannon = b.units[1]
+    b.active = true; b.queue = { "boss" }; b.queueIdx = 2
+    b:SpawnEnemy("slime")
+    local eC = b.enemies[1]; eC.hp, eC.maxHp = 2000, 2000; eC.burnT, eC.burnDps = 2, 50; eC.y = 200
+    b:DamageEnemy(eC, 100, cannon, false)
+    check("2-star cannon passive detonates burn and clears burnT", eC.burnT == 0 and (2000 - eC.hp) > 250)
+
+    -- 刺客击杀刷新闪袭 CD
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle
+    b:Summon("assassin", 2, "S")
+    local ass = b.units[1]
+    ass.leapCdT = 2.5
+    b.active = true; b.queue = { "boss" }; b.queueIdx = 2
+    b:SpawnEnemy("slime")
+    local eA = b.enemies[1]; eA.hp, eA.maxHp = 10, 10; eA.y = 200
+    b:DamageEnemy(eA, 50, ass, false)
+    check("2-star assassin passive resets leapCdT on kill", ass.leapCdT == 0)
+
+    -- 2★ 乐手鼓舞给 3★ 队友 +35 能量，触发 3★ 女巫「绝对零度」冻结敌人 + 3★ 圣盾加全队护盾
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle
+    b:Summon("mage", 3, "C")
+    b:Summon("shield", 3, "H")
+    b:Summon("priest", 2, "H")
+    b:Summon("bard", 2, "D")
+    local m3, sh3, bd2 = b.units[1], b.units[2], b.units[4]
+    b.active = true; b.queue = { "boss" }; b.queueIdx = 2
+    b:SpawnEnemy("slime")
+    local eU = b.enemies[1]; eU.hp, eU.maxHp = 5000, 5000; eU.y = 180
+    bd2.buffCdT = 0.01
+    local mBefore = m3.mana
+    b:Update(0.05)
+    check("2-star bard grants +35 mana to 3-star allies", (m3.mana or 0) > mBefore)
+    m3.mana = 100
+    sh3.mana = 100
+    b:Update(0.05)
+    check("3-star mage and shield trigger ultimates (freeze + team shield + priest smite)",
+        (m3.ultCount or 0) >= 1 and (sh3.ultCount or 0) >= 1 and (eU.freezeT or 0) > 1.0 and (m3.shield or 0) > 0 and eU.hp < 5000)
+
+    -- 2★ 唤灵骸卫自爆加速 + 3★ 剑卫旋风回血
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle
+    b:Summon("sword", 3, "S")
+    b:Summon("necro", 2, "C")
+    local sw3 = b.units[1]
+    sw3.hp = math.floor(sw3.maxHp * 0.4)
+    sw3.mana = 100
+    b.active = true; b.queue = { "boss" }; b.queueIdx = 2
+    b:SpawnEnemy("slime")
+    local eS = b.enemies[1]; eS.hp, eS.maxHp = 5000, 5000; eS.y = sw3.y - 30; eS.x = sw3.x
+    b:Update(0.05)
+    check("3-star sword ultimate damages enemy and heals self", (sw3.ultCount or 0) >= 1 and eS.hp < 5000 and sw3.hp > math.floor(sw3.maxHp * 0.4))
+end
+
+-- 20. 4★ 跨兵种双核神话融合 + 双核被动与神级必杀 + 每局上限 2 名
+do
+    Game.Init()
+    Game.Reset({ skipTutorial = true })
+    local b = Game.battle
+    b:Summon("shield", 3, "S")
+    b:Summon("priest", 3, "H")
+    b.units[1].equips = { "blood_blade" }
+    b.units[2].equips = { "arcane_tome", "titan_armor" }
+    b.units[1].absorbHp, b.units[1].absorbLv = 150, 2
+    b.units[2].imprints = { "valor" }; b.units[2].imprintTiers = { 3 }
+    b.units[1].mount = "mount_warhorse"
+    b.units[2].mount = "mount_griffin"
+    local fusions = b:FindAvailableFusions()
+    check("FindAvailableFusions detects 3* shield + 3* priest",
+        #fusions == 1 and fusions[1].recipe.id == "myth_paladin")
+    local okFuse, msgFuse = Game.FuseMythic("myth_paladin")
+    check("FuseMythic creates 4* myth_paladin inheriting equips/imprints/mounts",
+        okFuse and #b.units == 1 and b.units[1].type == "myth_paladin" and b.units[1].star == 4
+        and #(b.units[1].equips or {}) == 2 and #Game.equipInventory == 1
+        and b.units[1].mount == "mount_warhorse" and #Game.mountInventory == 1
+        and #(b.units[1].imprints or {}) == 1 and b.units[1].absorbLv == 2,
+        tostring(msgFuse))
+
+    -- 再融合第 2 名神话（神射+女巫）→ 成功，并测试每局上限 2 名阻断第 3 名
+    b:Summon("bow", 3, "S")
+    b:Summon("mage", 3, "C")
+    local ok2 = Game.FuseMythic("myth_frostbow")
+    b:Summon("sword", 3, "S")
+    b:Summon("assassin", 3, "D")
+    local ok3 = Game.FuseMythic("myth_shadowblade")
+    check("Mythic cap 2 allows 2nd mythic and blocks 3rd",
+        ok2 and not ok3 and b:CountMythics() == 2)
+
+    -- 4★ 圣殿神官 & 4★ 霜箭魔导师触发必杀技
+    b.active = true; b.queue = { "boss" }; b.queueIdx = 2
+    b:SpawnEnemy("boss")
+    local boss = b.enemies[1]; boss.hp, boss.maxHp = 50000, 50000; boss.y = 180
+    b.units[1].mana = 100; b.units[2].mana = 100
+    b:Update(0.05)
+    check("4* mythics cast ultimates cleanly in combat",
+        (b.units[1].ultCount or 0) >= 1 and (b.units[2].ultCount or 0) >= 1
+        and (boss.freezeT or 0) > 1.5 and boss.hp < 50000)
+end
+
+-- 21. 装备二合一锻造传世红装（占 1 格装备槽 + 时停秘典开战满蓝连放 2 次大招）
+do
+    Game.Init()
+    Game.Reset({ skipTutorial = true })
+    Game.equipInventory = { "arcane_tome", "swift_feather", "blood_blade" }
+    check("CanCraftRelic true for chrono_tome and false for missing ingredients",
+        Game.CanCraftRelic("relic_chrono_tome") and not Game.CanCraftRelic("relic_crimson_edge"))
+    local okCraft = Game.CraftRelic("relic_chrono_tome")
+    check("CraftRelic consumes 2 base equips and produces 1 red relic",
+        okCraft and #Game.equipInventory == 2 and Game.equipInventory[1] == "relic_chrono_tome")
+
+    local b = Game.battle
+    b:Summon("mage", 3, "C")
+    check("Equip crafted Red Relic onto 3* mage in 1 slot",
+        Game.EquipFromInventory(1, 1) and #(b.units[1].equips or {}) == 1 and b.units[1].equips[1] == "relic_chrono_tome")
+    b:StartWave(3)
+    check("relic_chrono_tome grants full 100 starting mana", b.units[1].mana == Config.ULT_MANA_MAX)
+    b:SpawnEnemy("slime")
+    b.enemies[1].hp, b.enemies[1].maxHp = 20000, 20000; b.enemies[1].y = 180
+    b:Update(0.05)
+    check("relic_chrono_tome doubleUlt triggers ultimate twice immediately",
+        (b.units[1].ultCount or 0) == 2, "ultCount=" .. tostring(b.units[1].ultCount))
+end
+
+-- 22. 战魂坐骑（仅 3★/4★、替换退回 + 4 种战魂实机触发 + 盲盒抽坐骑）
+do
+    Game.Init()
+    Game.Reset({ skipTutorial = true })
+    local b = Game.battle
+    b:Summon("sword", 2, "S")
+    b:Summon("cannon", 3, "D")
+    Game.mountInventory = { "mount_warhorse", "mount_goldcat", "mount_griffin" }
+    check("EquipMount rejects <3* hero", not Game.EquipMount(1, 1))
+    check("EquipMount succeeds on 3* hero", Game.EquipMount(1, 2) and b.units[2].mount == "mount_warhorse" and #Game.mountInventory == 2)
+    check("Swapping mount refunds old mount to mountInventory",
+        Game.EquipMount(1, 2) and b.units[2].mount == "mount_goldcat" and #Game.mountInventory == 2 and Game.mountInventory[2] == "mount_warhorse")
+
+    -- 招财猫大招额外 +6 金币
+    b:StartWave(4)
+    b:SpawnEnemy("slime")
+    b.enemies[1].hp, b.enemies[1].maxHp = 50000, 50000; b.enemies[1].y = 180
+    local g0 = Game.gold
+    b.units[2].mana = 100
+    b:Update(0.05)
+    check("mount_goldcat grants +6 gold on ultimate cast", Game.gold >= g0 + 6,
+        string.format("g0=%d g=%d", g0, Game.gold))
+
+    -- 盲盒 0.50 抽出坐骑（不破坏 Test 10 的 0.20/0.65/0.82/0.95 分段）
+    Game.mysteryBoxes = 1
+    local invBefore = #Game.mountInventory
+    local okBox, pMount = Game.OpenMysteryBox(0.50)
+    check("Mystery box 0.50 rolls mount without disturbing existing bands",
+        okBox and pMount.kind == "mount" and #Game.mountInventory == invBefore + 1)
+end
+
+-- 23. 牌面镀金（双花色王冠）+ 通关第 10 波双倍徽章/无尽魔潮 + 存档读写还原
+do
+    Game.Init()
+    Game.Reset({ skipTutorial = true })
+    local b = Game.battle
+    b:Summon("sword", 3, "S")
+    b:Summon("bow", 1, "H")
+    b:Summon("shield", 1, "H")
+    Game.gold = 30
+    check("CanGildUnit false on 1* unit and true on 3* unit",
+        not Game.CanGildUnit(b.units[2]) and Game.CanGildUnit(b.units[1]))
+    local okGild = Game.GildUnit(b.units[1])
+    check("GildUnit deducts GILD_COST and prefers H suit2 to activate 3x H synergy",
+        okGild and Game.gold == 30 - Config.GILD_COST and b.units[1].gilded and b.units[1].suit2 == "H"
+        and b:SuitSynergyActive("H"))
+
+    -- 模拟第 10 波清场 → 弹出双倍徽章 vs 无尽选择
+    Game.wave = Config.RUN_WAVES
+    Game.state = "battle"
+    b.active = true; b.queue = { "slime" }; b.queueIdx = 2; b.enemies = {}
+    Game.Update(0.05)
+    check("Clearing Wave 10 enters win state with canContinueEndless = true",
+        Game.state == "win" and Game.canContinueEndless == true)
+    local medalsBeforeClaim = Game.meta.medals
+    local baseRunMedals = Game.lastRunMedals
+    check("ClaimDoubleVictory doubles medals and clears canContinueEndless",
+        Game.ClaimDoubleVictory() and Game.lastRunMedals == baseRunMedals * 2
+        and Game.meta.medals == medalsBeforeClaim + baseRunMedals and not Game.canContinueEndless)
+
+    -- 再次通关第 10 波并选择进入无尽魔潮（第 11 波 + 第 12 波无尽 Boss）
+    Game.Reset({ skipTutorial = true })
+    Game.wave = Config.RUN_WAVES
+    Game.state = "battle"
+    Game.battle.active = true; Game.battle.queue = {}; Game.battle.queueIdx = 1; Game.battle.enemies = {}
+    Game.Update(0.05)
+    check("EnterEndless grants bonus box & mount and opens Wave 10 reward",
+        Game.EnterEndless() and Game.endless and Game.state == "reward"
+        and Game.mysteryBoxes >= 1 and #(Game.mountInventory or {}) >= 1)
+    Game.PickReward(1)
+    check("After Wave 10 reward, Endless advances into Wave 11+", Game.wave == 11 and Game.state == "prep")
+    local w12 = Config.WaveList(12)
+    check("Endless Wave 12 includes Boss", w12[#w12] == "boss")
+
+    -- ExportRun / ImportRun 完整持久化 4★ 神话、红装、坐骑、镀金双花色、无尽标识
+    Game.battle:Summon("shield", 3, "D")
+    Game.battle:Summon("priest", 3, "S")
+    Game.FuseMythic("myth_paladin")
+    local mp = Game.battle.units[1]
+    mp.equips = { "relic_aegis_crown" }
+    mp.mount = "mount_bonedragon"
+    mp.gilded = true; mp.suit2 = "H"
+    local saved = Game.ExportRun()
+    check("ExportRun captures endless run state with 4* mythic",
+        saved ~= nil and saved.endless == true and #saved.mountInventory >= 1)
+    Game.Init()
+    Game.ImportRun(saved)
+    local imp = Game.battle.units[1]
+    check("ImportRun restores 4* mythic, Red Relic, Mount, Gilded suit2, endless flag",
+        Game.endless == true and imp and imp.type == "myth_paladin" and imp.star == 4
+        and imp.equips[1] == "relic_aegis_crown" and imp.mount == "mount_bonedragon"
+        and imp.gilded == true and imp.suit2 == "H")
+end
+
+-- 24) 克制矩阵（空地隔离、重甲vs破甲、蜂群pack=3、钻地突袭vs嘲讽+自爆、波次敌情预警）
+do
+    Game.Reset({ skipTutorial = true })
+    local b = Game.battle
+    Game.wave = 7
+    -- 纯对地阵容（sword + cannon + myth_shadowblade + myth_hellforge）无法伤及飞行魔龙
+    Game.state = "prep"
+    b:Summon("sword", 2, "S")
+    b:Summon("cannon", 2, "D")
+    b:Summon("sword", 3, "S"); b:Summon("assassin", 3, "C"); assert(Game.FuseMythic("myth_shadowblade"))
+    b:Summon("cannon", 3, "D"); b:Summon("necro", 3, "C"); assert(Game.FuseMythic("myth_hellforge"))
+    Game.state = "battle"
+    b.active = true; b.queue = {}; b.queueIdx = 1; b.enemies = {}
+    b:SpawnEnemy("drake")
+    local drake = b.enemies[#b.enemies]
+    drake.x = b.units[1].x; drake.y = b.FRONT_Y - 12
+    for _ = 1, 30 do b:Update(0.05) end
+    check("Ground-only heroes cannot damage flying drake", drake and not drake.dead and drake.hp == drake.maxHp)
+
+    -- 补上对空游侠后可以击伤魔龙
+    b:Summon("bow", 2, "H")
+    for _ = 1, 20 do b:Update(0.05) end
+    check("Anti-air archer damages flying drake", drake.dead or drake.hp < drake.maxHp)
+
+    -- 重甲减伤 vs 破甲真伤
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle; b.active = true; b.queue = {}; b.queueIdx = 1
+    Game.state = "battle"; Game.wave = 4
+    b:Summon("mage", 1, "H")
+    b:SpawnEnemy("armored")
+    local ar1 = b.enemies[#b.enemies]
+    ar1.x = b.units[1].x; ar1.y = b.FRONT_Y - 20
+    local mageAtk = Config.UNITS.mage.atk
+    local expectedReduced = math.max(1, math.floor(mageAtk * (1 - Config.ENEMIES.armored.armor)))
+    for _ = 1, 25 do b:Update(0.05); if ar1.hp < ar1.maxHp then break end end
+    local lostNoPierce = ar1.maxHp - ar1.hp
+    check("Armored enemy reduces non-pierce mage attack damage",
+        lostNoPierce > 0 and lostNoPierce <= expectedReduced + 1)
+
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle; b.active = true; b.queue = {}; b.queueIdx = 1
+    Game.state = "battle"; Game.wave = 4
+    b:Summon("bow", 1, "H")
+    b:SpawnEnemy("armored")
+    local ar2 = b.enemies[#b.enemies]
+    ar2.x = b.units[1].x; ar2.y = b.FRONT_Y - 20
+    local bowAtk = Config.UNITS.bow.atk
+    for _ = 1, 25 do b:Update(0.05); if ar2.hp < ar2.maxHp then break end end
+    local lostPierce = ar2.maxHp - ar2.hp
+    check("Pierce archer ignores armored damage reduction", lostPierce >= bowAtk)
+
+    -- 蜂群成群生成 (spawnPack = 3) 与 spawnTotal 计数
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle
+    b:StartWave(3)
+    local expectedTotal = 0
+    for _, k in ipairs(b.queue) do
+        expectedTotal = expectedTotal + ((Config.ENEMIES[k] and Config.ENEMIES[k].spawnPack) or 1)
+    end
+    check("Wave 3 spawnTotal counts swarm spawnPack", b.spawnTotal == expectedTotal and expectedTotal > #b.queue)
+    b.enemies = {}
+    b:SpawnEnemy("swarm")
+    check("SpawnEnemy swarm spawns 3 pack units", #b.enemies == 3 and b.enemies[1].isSwarm == true)
+
+    -- 钻地潜伏虫绕开非嘲讽前排直切后排，有圣盾嘲讽时被拦截，死亡触发自爆
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle; b.active = true; b.queue = {}; b.queueIdx = 1
+    Game.state = "battle"; Game.wave = 6
+    b:Summon("sword", 2, "H")
+    b:Summon("bow", 2, "H")
+    local sw, bw = b.units[1], b.units[2]
+    b:SpawnEnemy("burrower")
+    local bur = b.enemies[#b.enemies]
+    bur.hp = 5000; bur.maxHp = 5000
+    bur.x = bw.x; bur.y = b.FRONT_Y - 10
+    for _ = 1, 60 do b:Update(0.05); if bw.hp < bw.maxHp then break end end
+    check("Burrower bypasses non-taunt frontline sword to hit backline bow",
+        bw.hp < bw.maxHp and sw.hp == sw.maxHp)
+
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle; b.active = true; b.queue = {}; b.queueIdx = 1
+    Game.state = "battle"; Game.wave = 6
+    b:Summon("shield", 2, "H")
+    b:Summon("bow", 2, "H")
+    local sh, bw2 = b.units[1], b.units[2]
+    b:SpawnEnemy("burrower")
+    local bur2 = b.enemies[#b.enemies]
+    bur2.hp = 5000; bur2.maxHp = 5000
+    bur2.x = bw2.x; bur2.y = b.FRONT_Y - 10
+    for _ = 1, 60 do b:Update(0.05); if sh.hp < sh.maxHp then break end end
+    check("Taunt shield intercepts burrower backline dive", sh.hp < sh.maxHp and bw2.hp == bw2.maxHp)
+
+    -- 自爆伤害：在 sword 贴脸时击杀 burrower 触发 deathBoom
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle; b.active = true; b.queue = {}; b.queueIdx = 1
+    Game.state = "battle"; Game.wave = 6
+    b:Summon("sword", 3, "H")
+    local swBoom = b.units[1]
+    b:SpawnEnemy("burrower")
+    local burBoom = b.enemies[#b.enemies]
+    burBoom.x = swBoom.x; burBoom.y = swBoom.y - 10; burBoom.hp = 1
+    for _ = 1, 20 do b:Update(0.05); if burBoom.dead then break end end
+    check("Burrower deathBoom damages adjacent hero on death", burBoom.dead and swBoom.hp < swBoom.maxHp)
+
+    -- 波次威胁预警检查
+    local function hasThreat(list, k)
+        for _, item in ipairs(list or {}) do if item.key == k then return true end end
+        return false
+    end
+    local wt3, wt4, wt6, wt7, wt8, wt10 = Config.WaveThreats(3), Config.WaveThreats(4), Config.WaveThreats(6), Config.WaveThreats(7), Config.WaveThreats(8), Config.WaveThreats(10)
+    check("WaveThreats labels waves 3/4/6/7/8/10 accurately and caps at 4",
+        hasThreat(wt3, "swarm") and hasThreat(wt4, "armor") and hasThreat(wt6, "air")
+        and hasThreat(wt7, "diver") and #wt8 == 4 and #wt10 == 4 and hasThreat(wt10, "boss"))
+end
+
 realPrint(string.format("test_logic: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end

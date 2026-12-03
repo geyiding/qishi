@@ -139,6 +139,10 @@ local function runSuite(prefix)
         end
         renderAll()
         Game.battle:FlushMerges()
+        if Game.battle.units[1] then
+            Game.battle.units[1].mana = 75
+            Game.battle.units[1].ultFlash = 0.35
+        end
         Game.equipInventory = { "blood_blade", "titan_armor", "arcane_tome", "thorns_crown" }
         Game.EquipFromInventory(1, 1)
         Game.EquipFromInventory(1, 2)
@@ -146,6 +150,10 @@ local function runSuite(prefix)
         Game.EquipFromInventory(1, 1)
         assert(Game.StartBattle(), "start refused")
         Game.battle:SpawnEnemy("imp")
+        Game.battle:SpawnEnemy("swarm")
+        Game.battle:SpawnEnemy("armored")
+        Game.battle:SpawnEnemy("drake")
+        Game.battle:SpawnEnemy("burrower")
         for i = 1, 30 * 20 do
             Game.Update(1 / 30)
             if i % 3 == 0 then renderAll() end
@@ -178,6 +186,27 @@ local function runSuite(prefix)
         Game.PickImprint("convert")
         Game.battle:Summon("cannon", 3, "D")
         Screens.OpenPromotion(Game.battle.units[#Game.battle.units])
+        Game.battle:Summon("shield", 3, "S")
+        Game.battle:Summon("priest", 3, "H")
+        Game.FuseMythic("myth_paladin")
+        local mp = Game.battle.units[#Game.battle.units]
+        mp.equips = { "relic_chrono_tome" }
+        mp.mount = "mount_bonedragon"
+        mp.gilded = true; mp.suit2 = "D"
+        Screens.OpenEquipModal("equip")
+        Screens.SetEquipTab("relic")
+        Screens.SetEquipTab("mount")
+        Screens.OpenMythicModal()
+        Screens.OpenHeroDetail(mp.type, 4, mp)
+        Screens.OpenHeroDetail("myth_hellforge", 4)
+        Screens.OpenHeroDetail("myth_frostbow", 4)
+        Game.wave = 7; Game.state = "prep"; Game.absorbDonor = nil
+        Game.battle.fields = {}
+        renderAll()
+        Game.wave = Config.RUN_WAVES
+        Game.state = "battle"; Game.battle.active = true; Game.battle.queue = {}; Game.battle.queueIdx = 1; Game.battle.enemies = {}
+        Game.Update(0.05)
+        Screens.OnState()
         Screens.OpenSettings()
         Screens.OpenGuide("rules")
         Screens.OpenGuide("combos")

@@ -736,113 +736,235 @@ local function BuildBagModal()
 end
 
 ---------------------------------------------------------------------------
--- 2B. 英雄装备行囊（自走棋式直接佩戴，绝不进卡组污染抽牌）& 惊喜盲盒
+-- 2B. 英雄装备行囊（装备佩戴 / 圣物锻造 / 战魂坐骑）& 惊喜盲盒
 ---------------------------------------------------------------------------
-local OpenEquipModal, OpenMysteryBox
+local OpenEquipModal, OpenMysteryBox, OpenMythicModal
 local MAX_EQ_SLOTS = 12
 local MAX_HERO_SLOTS = 12
+local MAX_MOUNT_SLOTS = 12
+local equipTab = "equip"
 local eqSelIdx = 1
+local relicSelIdx = 1
+local mountSelIdx = 1
 
 local function heroStarStr(star)
     star = star or 1
-    if star >= 3 then return "★★★" end
+    if star >= 4 then return "✦4★" end
+    if star == 3 then return "★★★" end
     if star == 2 then return "★★" end
     return "★"
 end
 
 local function refreshEquipModal()
     if not refs.equipOverlay then return end
+    local isEq = equipTab == "equip"
+    local isRelic = equipTab == "relic"
+    local isMount = equipTab == "mount"
+    applyBtnVariant(refs.eqTabEqBtn, isEq and "primary" or "secondary")
+    applyBtnVariant(refs.eqTabRelicBtn, isRelic and "primary" or "secondary")
+    applyBtnVariant(refs.eqTabMountBtn, isMount and "primary" or "secondary")
+    refs.eqTabEquipBox:SetVisible(isEq)
+    refs.eqTabRelicBox:SetVisible(isRelic)
+    refs.eqTabMountBox:SetVisible(isMount)
+
     local inv = Game.equipInventory or {}
-    if #inv == 0 then
-        eqSelIdx = 0
-    elseif eqSelIdx < 1 or eqSelIdx > #inv then
-        eqSelIdx = 1
-    end
-
-    local hasInv = #inv > 0
-    refs.equipEmptyBox:SetVisible(not hasInv)
-    refs.equipScroll:SetVisible(hasInv)
-    refs.equipInvTitle:SetText(string.format("1. 装备行囊（共 %d 件，不进卡组）", #inv))
-
-    for i = 1, MAX_EQ_SLOTS do
-        local cell = refs.equipCells[i]
-        local eid = inv[i]
-        cell.panel:SetVisible(eid ~= nil)
-        if eid then
-            local eq = Config.EQUIPS[eid]
-            cell.frame.props.variant = (i == eqSelIdx) and "ui_cell_selected" or "ui_cell"
-            cell.icon.props.kind = eq.icon or eid
-            cell.name:SetText(eq.name)
-            cell.tag:SetText(eq.tag)
-            cell.tag:SetFontColor(eq.col or PAL.luck)
-        end
-    end
-    for rIdx, row in ipairs(refs.equipRows or {}) do
-        local startIdx = (rIdx - 1) * 3 + 1
-        row:SetVisible(startIdx <= #inv)
-    end
-
-    local selId = inv[eqSelIdx]
-    local selEq = selId and Config.EQUIPS[selId]
-    if selEq then
-        refs.equipDetailIcon.props.kind = selEq.icon or selId
-        refs.equipDetailName:SetText(selEq.name .. " · " .. selEq.tag)
-        refs.equipDetailName:SetFontColor(selEq.col or PAL.luck)
-        refs.equipDetailDesc:SetText(selEq.desc .. "\n→ 点选下方未满槽英雄即可佩戴")
-    else
-        refs.equipDetailIcon.props.kind = "equip_bag"
-        refs.equipDetailName:SetText("暂无闲置装备牌")
-        refs.equipDetailName:SetFontColor(PAL.textDim)
-        refs.equipDetailDesc:SetText("掷出高阶骰型（≥+3抽）或通关指定波次可获赠【惊喜盲盒】，开启有 55% 概率抽出装备牌！")
-    end
-
+    local mInv = Game.mountInventory or {}
     local units = Game.battle.units or {}
-    refs.equipHeroTitle:SetText(string.format("2. 场上英雄卡牌（%d 名，每名最多佩戴 %d 件）", #units, Config.MAX_UNIT_EQUIPS or 2))
-    refs.equipNoHeroBox:SetVisible(#units == 0)
-    refs.heroScroll:SetVisible(#units > 0)
-    for i = 1, MAX_HERO_SLOTS do
-        local hc = refs.heroCells[i]
-        local u = units[i]
-        hc.panel:SetVisible(u ~= nil)
-        if u then
-            local uDef = Config.UNITS[u.type]
-            local maxSlots = Config.MAX_UNIT_EQUIPS or 2
-            local cnt = #(u.equips or {})
-            local full = cnt >= maxSlots
-            hc.frame.props.variant = (hasInv and not full) and "ui_cell_selected" or "ui_cell"
-            hc.icon.props.kind = u.type
-            hc.star:SetText(heroStarStr(u.star))
-            hc.star:SetFontColor((u.star or 1) >= 3 and PAL.luck or (u.star == 2 and { 255, 214, 118, 255 } or PAL.text))
-            hc.name:SetText(uDef.name .. (u.dead and "(倒)" or ""))
-            for sIdx = 1, 2 do
-                local eid = u.equips and u.equips[sIdx]
-                local badge = hc.badges[sIdx]
-                badge:SetVisible(eid ~= nil)
-                if eid then
-                    local eq = Config.EQUIPS[eid]
-                    badge.props.kind = (eq and eq.icon) or eid
-                end
+
+    if isEq then
+        if #inv == 0 then eqSelIdx = 0 elseif eqSelIdx < 1 or eqSelIdx > #inv then eqSelIdx = 1 end
+        local hasInv = #inv > 0
+        refs.equipEmptyBox:SetVisible(not hasInv)
+        refs.equipScroll:SetVisible(hasInv)
+        refs.equipInvTitle:SetText(string.format("1. 装备行囊（共 %d 件，红装仅占 1 格）", #inv))
+
+        for i = 1, MAX_EQ_SLOTS do
+            local cell = refs.equipCells[i]
+            local eid = inv[i]
+            cell.panel:SetVisible(eid ~= nil)
+            if eid then
+                local eq = Config.EQUIPS[eid]
+                cell.frame.props.variant = (i == eqSelIdx) and "ui_cell_selected" or "ui_cell"
+                cell.icon.props.kind = eq.icon or eid
+                cell.name:SetText(eq.name)
+                cell.tag:SetText(eq.tier == "relic" and "红装" or eq.tag)
+                cell.tag:SetFontColor(eq.col or PAL.luck)
             end
-            hc.slotHint:SetText(full and "已满" or (cnt .. "/" .. maxSlots))
-            hc.slotHint:SetFontColor(full and PAL.bad or PAL.good)
         end
+        for rIdx, row in ipairs(refs.equipRows or {}) do
+            row:SetVisible(((rIdx - 1) * 3 + 1) <= #inv)
+        end
+
+        local selId = inv[eqSelIdx]
+        local selEq = selId and Config.EQUIPS[selId]
+        if selEq then
+            refs.equipDetailIcon.props.kind = selEq.icon or selId
+            refs.equipDetailName:SetText(selEq.name .. " · " .. selEq.tag)
+            refs.equipDetailName:SetFontColor(selEq.col or PAL.luck)
+            refs.equipDetailDesc:SetText(selEq.desc .. "\n→ 点选下方未满槽英雄即可佩戴")
+        else
+            refs.equipDetailIcon.props.kind = "equip_bag"
+            refs.equipDetailName:SetText("暂无闲置装备牌")
+            refs.equipDetailName:SetFontColor(PAL.textDim)
+            refs.equipDetailDesc:SetText("开启【惊喜盲盒】即可抽装备与坐骑；2件基础装备可在「圣物锻造」合成红装！")
+        end
+
+        refs.equipHeroTitle:SetText(string.format("2. 场上英雄卡牌（%d 名，每名最多佩戴 %d 件）", #units, Config.MAX_UNIT_EQUIPS or 2))
+        refs.equipNoHeroBox:SetVisible(#units == 0)
+        refs.heroScroll:SetVisible(#units > 0)
+        for i = 1, MAX_HERO_SLOTS do
+            local hc = refs.heroCells[i]
+            local u = units[i]
+            hc.panel:SetVisible(u ~= nil)
+            if u then
+                local uDef = Config.UNITS[u.type]
+                local maxSlots = Config.MAX_UNIT_EQUIPS or 2
+                local cnt = #(u.equips or {})
+                local full = cnt >= maxSlots
+                hc.frame.props.variant = (hasInv and not full) and "ui_cell_selected" or "ui_cell"
+                hc.icon.props.kind = u.type
+                hc.star:SetText(heroStarStr(u.star))
+                hc.star:SetFontColor((u.star or 1) >= 4 and { 255, 118, 96, 255 } or ((u.star or 1) >= 3 and PAL.luck or (u.star == 2 and { 255, 214, 118, 255 } or PAL.text)))
+                hc.name:SetText((uDef and uDef.name or u.type) .. (u.dead and "(倒)" or ""))
+                for sIdx = 1, 2 do
+                    local eid = u.equips and u.equips[sIdx]
+                    local badge = hc.badges[sIdx]
+                    badge:SetVisible(eid ~= nil)
+                    if eid then
+                        local eq = Config.EQUIPS[eid]
+                        badge.props.kind = (eq and eq.icon) or eid
+                    end
+                end
+                hc.slotHint:SetText(full and "已满" or (cnt .. "/" .. maxSlots))
+                hc.slotHint:SetFontColor(full and PAL.bad or PAL.good)
+            end
+        end
+        for rIdx, row in ipairs(refs.heroRows or {}) do
+            row:SetVisible(((rIdx - 1) * 3 + 1) <= #units)
+        end
+        refs.equipGoBoxBtn:SetText("惊喜盲盒·" .. tostring(Game.mysteryBoxes or 0))
+        refs.equipGoBoxBtn:SetDisabled(false)
+        applyBtnVariant(refs.equipGoBoxBtn, "primary")
+
+    elseif isRelic then
+        local recipes = Config.RELIC_RECIPES or {}
+        if relicSelIdx < 1 or relicSelIdx > #recipes then relicSelIdx = 1 end
+        local counts = {}
+        for _, eid in ipairs(inv) do counts[eid] = (counts[eid] or 0) + 1 end
+        for i, rec in ipairs(recipes) do
+            local row = refs.relicRows[i]
+            local relic = Config.EQUIPS[rec.id]
+            local eqA, eqB = Config.EQUIPS[rec.a], Config.EQUIPS[rec.b]
+            local ready = (counts[rec.a] or 0) >= 1 and (counts[rec.b] or 0) >= 1
+            row.panel.props.variant = (i == relicSelIdx) and "ui_cell_selected" or "ui_cell"
+            row.iconA.props.kind = (eqA and eqA.icon) or rec.a
+            row.iconB.props.kind = (eqB and eqB.icon) or rec.b
+            row.iconR.props.kind = (relic and relic.icon) or rec.id
+            row.name:SetText(relic and relic.name or rec.id)
+            row.mats:SetText(string.format("%s(%d/1) + %s(%d/1)", eqA and eqA.name or "", math.min(1, counts[rec.a] or 0), eqB and eqB.name or "", math.min(1, counts[rec.b] or 0)))
+            row.status:SetText(ready and "可锻造" or "缺材料")
+            row.status:SetFontColor(ready and PAL.good or PAL.textDim)
+        end
+        local selRec = recipes[relicSelIdx]
+        local selRelic = selRec and Config.EQUIPS[selRec.id]
+        local canCraft = selRec and Game.CanCraftRelic(selRec.id)
+        if selRelic then
+            refs.equipDetailIcon.props.kind = selRelic.icon or selRec.id
+            refs.equipDetailName:SetText(selRelic.name .. " · 传世红装")
+            refs.equipDetailName:SetFontColor(selRelic.col or PAL.bad)
+            refs.equipDetailDesc:SetText(selRelic.desc)
+        end
+        refs.equipGoBoxBtn:SetText(canCraft and "一键锻造圣物" or "材料不足")
+        refs.equipGoBoxBtn:SetDisabled(not canCraft)
+        applyBtnVariant(refs.equipGoBoxBtn, canCraft and "green" or "secondary")
+
+    else
+        if #mInv == 0 then mountSelIdx = 0 elseif mountSelIdx < 1 or mountSelIdx > #mInv then mountSelIdx = 1 end
+        local hasM = #mInv > 0
+        refs.mountEmptyBox:SetVisible(not hasM)
+        refs.mountScroll:SetVisible(hasM)
+        refs.mountInvTitle:SetText(string.format("1. 战魂坐骑栏（共 %d 只，仅 3★ / 4★ 英雄可骑乘）", #mInv))
+        for i = 1, MAX_MOUNT_SLOTS do
+            local cell = refs.mountCells[i]
+            local mid = mInv[i]
+            cell.panel:SetVisible(mid ~= nil)
+            if mid then
+                local m = Config.MOUNTS[mid]
+                cell.frame.props.variant = (i == mountSelIdx) and "ui_cell_selected" or "ui_cell"
+                cell.icon.props.kind = (m and m.icon) or mid
+                cell.name:SetText(m and m.name or mid)
+                cell.tag:SetText(m and m.tag or "坐骑")
+                cell.tag:SetFontColor((m and m.col) or PAL.luck)
+            end
+        end
+        for rIdx, row in ipairs(refs.mountRows or {}) do
+            row:SetVisible(((rIdx - 1) * 3 + 1) <= #mInv)
+        end
+
+        local selMid = mInv[mountSelIdx]
+        local selM = selMid and Config.MOUNTS[selMid]
+        if selM then
+            refs.equipDetailIcon.props.kind = selM.icon or selMid
+            refs.equipDetailName:SetText(selM.name .. " · " .. selM.tag)
+            refs.equipDetailName:SetFontColor(selM.col or PAL.luck)
+            refs.equipDetailDesc:SetText(selM.desc .. "\n→ 点选下方 3★ / 4★ 英雄即可骑乘或替换")
+        else
+            refs.equipDetailIcon.props.kind = "mount_warhorse"
+            refs.equipDetailName:SetText("暂无闲置战魂坐骑")
+            refs.equipDetailName:SetFontColor(PAL.textDim)
+            refs.equipDetailDesc:SetText("第 4 / 8 波凯旋必掉坐骑，开启【惊喜盲盒】亦有概率抽出；不占装备槽，可随时替换！")
+        end
+
+        refs.mountHeroTitle:SetText(string.format("2. 点选 3★ / 4★ 英雄骑乘（场上 %d 名）", #units))
+        refs.mountNoHeroBox:SetVisible(#units == 0)
+        refs.mountHeroScroll:SetVisible(#units > 0)
+        for i = 1, MAX_HERO_SLOTS do
+            local hc = refs.mountHeroCells[i]
+            local u = units[i]
+            hc.panel:SetVisible(u ~= nil)
+            if u then
+                local uDef = Config.UNITS[u.type]
+                local canRide = (u.star or 1) >= 3
+                local hasRide = u.mount and Config.MOUNTS[u.mount]
+                hc.frame.props.variant = (hasM and canRide) and "ui_cell_selected" or "ui_cell"
+                hc.icon.props.kind = u.type
+                hc.star:SetText(heroStarStr(u.star))
+                hc.star:SetFontColor((u.star or 1) >= 4 and { 255, 118, 96, 255 } or ((u.star or 1) >= 3 and PAL.luck or PAL.textDim))
+                hc.name:SetText((uDef and uDef.name or u.type))
+                hc.mountBadge:SetVisible(hasRide ~= nil)
+                if hasRide then hc.mountBadge.props.kind = hasRide.icon or u.mount end
+                hc.slotHint:SetText(hasRide and "已骑乘" or (canRide and "可骑乘" or "需3★"))
+                hc.slotHint:SetFontColor(hasRide and PAL.luck or (canRide and PAL.good or PAL.textDim))
+            end
+        end
+        for rIdx, row in ipairs(refs.mountHeroRows or {}) do
+            row:SetVisible(((rIdx - 1) * 3 + 1) <= #units)
+        end
+        refs.equipGoBoxBtn:SetText("惊喜盲盒·" .. tostring(Game.mysteryBoxes or 0))
+        refs.equipGoBoxBtn:SetDisabled(false)
+        applyBtnVariant(refs.equipGoBoxBtn, "primary")
     end
-    for rIdx, row in ipairs(refs.heroRows or {}) do
-        local startIdx = (rIdx - 1) * 3 + 1
-        row:SetVisible(startIdx <= #units)
-    end
-    refs.equipGoBoxBtn:SetText("惊喜盲盒·" .. tostring(Game.mysteryBoxes or 0))
 end
 
-OpenEquipModal = function()
+OpenEquipModal = function(tab)
     if not refs.equipOverlay then return end
+    if tab then equipTab = tab end
     refreshEquipModal()
     refs.equipOverlay:Show()
 end
 
 local function BuildEquipModal()
-    refs.equipInvTitle = UI.Label { text = "", fontSize = 13, fontWeight = "bold", fontColor = PAL.luck, width = "100%" }
-    refs.equipHeroTitle = UI.Label { text = "", fontSize = 13, fontWeight = "bold", fontColor = PAL.luck, width = "100%" }
+    refs.equipInvTitle = UI.Label { text = "", fontSize = 12, fontWeight = "bold", fontColor = PAL.luck, width = "100%", height = 20 }
+    refs.equipHeroTitle = UI.Label { text = "", fontSize = 12, fontWeight = "bold", fontColor = PAL.luck, width = "100%", height = 20 }
+    refs.mountInvTitle = UI.Label { text = "", fontSize = 12, fontWeight = "bold", fontColor = PAL.luck, width = "100%", height = 20 }
+    refs.mountHeroTitle = UI.Label { text = "", fontSize = 12, fontWeight = "bold", fontColor = PAL.luck, width = "100%", height = 20 }
+
+    refs.eqTabEqBtn = GameButton { text = "装备佩戴", variant = "primary", width = "31.8%", minHeight = 34, height = 36, padH = 4, fontSize = 13,
+        onClick = function() equipTab = "equip"; refreshEquipModal() end }
+    refs.eqTabRelicBtn = GameButton { text = "圣物锻造", variant = "secondary", width = "31.8%", minHeight = 34, height = 36, padH = 4, fontSize = 13,
+        onClick = function() equipTab = "relic"; refreshEquipModal() end }
+    refs.eqTabMountBtn = GameButton { text = "战魂坐骑", variant = "secondary", width = "31.8%", minHeight = 34, height = 36, padH = 4, fontSize = 13,
+        onClick = function() equipTab = "mount"; refreshEquipModal() end }
 
     refs.equipCells = {}
     local eqPanels = {}
@@ -852,7 +974,7 @@ local function BuildEquipModal()
         local name = UI.Label { text = "", fontSize = 11, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" }
         local tag = UI.Label { text = "", fontSize = 10, fontWeight = "bold", fontColor = PAL.luck, textAlign = "center" }
         local panel = UI.Panel {
-            height = 104, backgroundColor = TRANSPARENT, borderWidth = 0, overflow = "hidden",
+            height = 96, backgroundColor = TRANSPARENT, borderWidth = 0, overflow = "hidden",
             onClick = function() clickSfx(); eqSelIdx = i; refreshEquipModal() end,
             children = {
                 frame,
@@ -878,11 +1000,11 @@ local function BuildEquipModal()
     local eqGrid, eqRows = FixedGrid(3, 6, eqPanels)
     refs.equipRows = eqRows
     refs.equipScroll = UI.ScrollView {
-        width = "100%", height = 110, flexShrink = 0, scrollY = true, overflow = "hidden",
+        width = "100%", height = 100, flexShrink = 0, scrollY = true, overflow = "hidden",
         children = { UI.Column { width = "100%", flexShrink = 0, allowOverflow = true, children = { eqGrid } } },
     }
     refs.equipEmptyBox = FramedBox("ui_cell", SLICE_CELL, 8, {
-        width = "100%", height = 110, flexShrink = 0, justifyContent = "center", alignItems = "center", paddingHorizontal = 12,
+        width = "100%", height = 100, flexShrink = 0, justifyContent = "center", alignItems = "center", paddingHorizontal = 12,
     }, {
         UI.Label { text = "装备行囊暂无闲置装备，开启【惊喜盲盒】即可抽取（装备绝不占卡组！）",
             fontSize = 12, fontColor = PAL.textDim, whiteSpace = "normal", textAlign = "center", width = "100%" },
@@ -899,7 +1021,7 @@ local function BuildEquipModal()
         local b2 = Views.Icon { kind = "equip_titan_armor", size = 18 }
         local slotHint = UI.Label { text = "0/2", fontSize = 10, fontWeight = "bold", fontColor = PAL.good, flexShrink = 0 }
         local panel = UI.Panel {
-            height = 112, backgroundColor = TRANSPARENT, borderWidth = 0, overflow = "hidden",
+            height = 102, backgroundColor = TRANSPARENT, borderWidth = 0, overflow = "hidden",
             onClick = function()
                 clickSfx()
                 if eqSelIdx < 1 or not (Game.equipInventory and Game.equipInventory[eqSelIdx]) then
@@ -912,11 +1034,7 @@ local function BuildEquipModal()
                     return
                 end
                 local ok, msg = Game.EquipFromInventory(eqSelIdx, i)
-                if ok then
-                    refreshEquipModal()
-                else
-                    Screens.ShowToast(msg, false)
-                end
+                if ok then refreshEquipModal() else Screens.ShowToast(msg, false) end
             end,
             children = {
                 frame,
@@ -949,15 +1067,181 @@ local function BuildEquipModal()
     local heroGrid, heroRows = FixedGrid(3, 6, heroPanels)
     refs.heroRows = heroRows
     refs.heroScroll = UI.ScrollView {
-        width = "100%", height = 118, flexShrink = 0, scrollY = true, overflow = "hidden",
+        width = "100%", height = 106, flexShrink = 0, scrollY = true, overflow = "hidden",
         children = { UI.Column { width = "100%", flexShrink = 0, allowOverflow = true, children = { heroGrid } } },
     }
     refs.equipNoHeroBox = FramedBox("ui_cell", SLICE_CELL, 8, {
-        width = "100%", height = 118, flexShrink = 0, justifyContent = "center", alignItems = "center", paddingHorizontal = 12,
+        width = "100%", height = 106, flexShrink = 0, justifyContent = "center", alignItems = "center", paddingHorizontal = 12,
     }, {
         UI.Label { text = "当前战场暂无上阵英雄，先「抓一把」召唤战友再佩戴装备吧！",
             fontSize = 12, fontColor = PAL.textDim, whiteSpace = "normal", textAlign = "center", width = "100%" },
     })
+
+    refs.eqTabEquipBox = UI.Column {
+        width = "100%", flexShrink = 0, gap = 5,
+        children = {
+            refs.equipInvTitle, refs.equipScroll, refs.equipEmptyBox,
+            refs.equipHeroTitle, refs.heroScroll, refs.equipNoHeroBox,
+        },
+    }
+
+    -- 圣物锻造页签（6 张红装配方）
+    refs.relicRows = {}
+    local rRowWidgets = {}
+    for i = 1, #(Config.RELIC_RECIPES or {}) do
+        local rec = Config.RELIC_RECIPES[i]
+        local relic = Config.EQUIPS[rec.id]
+        local eqA, eqB = Config.EQUIPS[rec.a], Config.EQUIPS[rec.b]
+        local iconA = Views.Icon { kind = (eqA and eqA.icon) or rec.a, size = 28, flexShrink = 0 }
+        local iconB = Views.Icon { kind = (eqB and eqB.icon) or rec.b, size = 28, flexShrink = 0 }
+        local iconR = Views.Icon { kind = (relic and relic.icon) or rec.id, size = 40, flexShrink = 0 }
+        local rName = UI.Label { text = relic and relic.name or rec.id, fontSize = 13, fontWeight = "bold", fontColor = (relic and relic.col) or PAL.bad, height = 18 }
+        local rMats = UI.Label { text = "", fontSize = 11, fontColor = PAL.textDim, height = 16 }
+        local rStatus = UI.Label { text = "缺材料", fontSize = 11, fontWeight = "bold", fontColor = PAL.textDim, flexShrink = 0 }
+        local row = FramedBox("ui_cell", SLICE_CELL, 10, {
+            width = "100%", height = 62, flexShrink = 0, flexDirection = "row", alignItems = "center", gap = 6, paddingHorizontal = 8,
+            onClick = function()
+                clickSfx()
+                relicSelIdx = i
+                refreshEquipModal()
+            end,
+        }, {
+            iconA,
+            UI.Label { text = "+", fontSize = 12, fontWeight = "bold", fontColor = PAL.textDim, flexShrink = 0 },
+            iconB,
+            UI.Label { text = "→", fontSize = 12, fontWeight = "bold", fontColor = PAL.luck, flexShrink = 0 },
+            iconR,
+            UI.Column { flexGrow = 1, flexBasis = 0, minWidth = 0, gap = 2, children = { rName, rMats } },
+            rStatus,
+        })
+        refs.relicRows[i] = { panel = row, iconA = iconA, iconB = iconB, iconR = iconR, name = rName, mats = rMats, status = rStatus }
+        rRowWidgets[i] = row
+    end
+    refs.relicScroll = UI.ScrollView {
+        width = "100%", height = 250, flexShrink = 0, scrollY = true, overflow = "hidden",
+        children = { UI.Column { width = "100%", flexShrink = 0, allowOverflow = true, gap = 5, children = rRowWidgets } },
+    }
+    refs.eqTabRelicBox = UI.Column {
+        width = "100%", flexShrink = 0, gap = 5,
+        children = {
+            UI.Label { text = "2件基础装备合1件传世红装（占1格，带质变词条）", fontSize = 11.5, fontWeight = "bold", fontColor = PAL.luck, width = "100%", height = 20 },
+            refs.relicScroll,
+        },
+    }
+    refs.eqTabRelicBox:Hide()
+
+    -- 战魂坐骑页签（仅 3★ / 4★ 英雄可骑乘）
+    refs.mountCells = {}
+    local mPanels = {}
+    for i = 1, MAX_MOUNT_SLOTS do
+        local frame = CellFrame(10)
+        local icon = Views.Icon { kind = "mount_warhorse", fill = true, position = "absolute", top = 5, left = 5, right = 5, bottom = 22 }
+        local name = UI.Label { text = "", fontSize = 11, fontWeight = "bold", fontColor = PAL.text, width = "100%", textAlign = "center" }
+        local tag = UI.Label { text = "", fontSize = 10, fontWeight = "bold", fontColor = PAL.luck, textAlign = "center" }
+        local panel = UI.Panel {
+            height = 96, backgroundColor = TRANSPARENT, borderWidth = 0, overflow = "hidden",
+            onClick = function() clickSfx(); mountSelIdx = i; refreshEquipModal() end,
+            children = {
+                frame,
+                icon,
+                UI.Panel {
+                    position = "absolute", top = 5, right = 5,
+                    backgroundColor = BADGE_BG, borderRadius = 5, borderWidth = 0,
+                    paddingHorizontal = 5, paddingVertical = 2,
+                    justifyContent = "center", alignItems = "center",
+                    children = { tag },
+                },
+                UI.Panel {
+                    position = "absolute", left = 4, right = 4, bottom = 4, height = 22,
+                    backgroundColor = CAPTION_BG, borderRadius = 5, borderWidth = 0,
+                    paddingHorizontal = 4, justifyContent = "center", alignItems = "center",
+                    children = { name },
+                },
+            },
+        }
+        refs.mountCells[i] = { panel = panel, frame = frame, icon = icon, name = name, tag = tag }
+        mPanels[i] = panel
+    end
+    local mountGrid, mountRows = FixedGrid(3, 6, mPanels)
+    refs.mountRows = mountRows
+    refs.mountScroll = UI.ScrollView {
+        width = "100%", height = 100, flexShrink = 0, scrollY = true, overflow = "hidden",
+        children = { UI.Column { width = "100%", flexShrink = 0, allowOverflow = true, children = { mountGrid } } },
+    }
+    refs.mountEmptyBox = FramedBox("ui_cell", SLICE_CELL, 8, {
+        width = "100%", height = 100, flexShrink = 0, justifyContent = "center", alignItems = "center", paddingHorizontal = 12,
+    }, {
+        UI.Label { text = "暂无闲置战魂坐骑 · 第 4/8 波凯旋或开启盲盒均有概率获得！",
+            fontSize = 12, fontColor = PAL.textDim, whiteSpace = "normal", textAlign = "center", width = "100%" },
+    })
+
+    refs.mountHeroCells = {}
+    local mHeroPanels = {}
+    for i = 1, MAX_HERO_SLOTS do
+        local frame = CellFrame(10)
+        local icon = Views.Icon { kind = "sword", fill = true, position = "absolute", top = 4, left = 4, right = 4, bottom = 22 }
+        local star = UI.Label { text = "★", fontSize = 10, fontWeight = "bold", fontColor = PAL.luck }
+        local name = UI.Label { text = "", fontSize = 11, fontWeight = "bold", fontColor = PAL.text }
+        local mountBadge = Views.Icon { kind = "mount_warhorse", size = 20, position = "absolute", top = 5, right = 5 }
+        mountBadge:Hide()
+        local slotHint = UI.Label { text = "需3★", fontSize = 10, fontWeight = "bold", fontColor = PAL.textDim, flexShrink = 0 }
+        local panel = UI.Panel {
+            height = 102, backgroundColor = TRANSPARENT, borderWidth = 0, overflow = "hidden",
+            onClick = function()
+                clickSfx()
+                if mountSelIdx < 1 or not (Game.mountInventory and Game.mountInventory[mountSelIdx]) then
+                    Screens.ShowToast("请先从上方选择一只战魂坐骑", false)
+                    return
+                end
+                local ok, msg = Game.EquipMount(mountSelIdx, i)
+                if ok then refreshEquipModal() else Screens.ShowToast(msg, false) end
+            end,
+            children = {
+                frame,
+                icon,
+                UI.Panel {
+                    position = "absolute", top = 5, left = 5,
+                    backgroundColor = BADGE_BG, borderRadius = 5, borderWidth = 0,
+                    paddingHorizontal = 4, paddingVertical = 2,
+                    justifyContent = "center", alignItems = "center",
+                    children = { star },
+                },
+                mountBadge,
+                UI.Panel {
+                    position = "absolute", left = 4, right = 4, bottom = 4, height = 22,
+                    backgroundColor = CAPTION_BG, borderRadius = 5, borderWidth = 0,
+                    flexDirection = "row", justifyContent = "space-between", alignItems = "center", paddingHorizontal = 5,
+                    children = {
+                        UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, overflow = "hidden", children = { name } },
+                        slotHint,
+                    },
+                },
+            },
+        }
+        refs.mountHeroCells[i] = { panel = panel, frame = frame, icon = icon, star = star, name = name, mountBadge = mountBadge, slotHint = slotHint }
+        mHeroPanels[i] = panel
+    end
+    local mHeroGrid, mHeroRows = FixedGrid(3, 6, mHeroPanels)
+    refs.mountHeroRows = mHeroRows
+    refs.mountHeroScroll = UI.ScrollView {
+        width = "100%", height = 106, flexShrink = 0, scrollY = true, overflow = "hidden",
+        children = { UI.Column { width = "100%", flexShrink = 0, allowOverflow = true, children = { mHeroGrid } } },
+    }
+    refs.mountNoHeroBox = FramedBox("ui_cell", SLICE_CELL, 8, {
+        width = "100%", height = 106, flexShrink = 0, justifyContent = "center", alignItems = "center", paddingHorizontal = 12,
+    }, {
+        UI.Label { text = "当前战场暂无上阵英雄，先召唤英雄并升至 3★ 即可骑乘战魂！",
+            fontSize = 12, fontColor = PAL.textDim, whiteSpace = "normal", textAlign = "center", width = "100%" },
+    })
+
+    refs.eqTabMountBox = UI.Column {
+        width = "100%", flexShrink = 0, gap = 5,
+        children = {
+            refs.mountInvTitle, refs.mountScroll, refs.mountEmptyBox,
+            refs.mountHeroTitle, refs.mountHeroScroll, refs.mountNoHeroBox,
+        },
+    }
+    refs.eqTabMountBox:Hide()
 
     refs.equipDetailIcon = Views.Icon { kind = "equip_bag", fill = true, width = "100%", height = "100%" }
     refs.equipDetailName = UI.Label { text = "", fontSize = 15, fontWeight = "bold", fontColor = PAL.luck }
@@ -965,25 +1249,35 @@ local function BuildEquipModal()
 
     local close = function() refs.equipOverlay:Hide() end
     refs.equipGoBoxBtn = GameButton { text = "惊喜盲盒·0", variant = "primary", grow = 2, height = 44, fontSize = 14,
-        onClick = function() close(); OpenMysteryBox() end }
+        onClick = function()
+            if equipTab == "relic" then
+                local rec = Config.RELIC_RECIPES and Config.RELIC_RECIPES[relicSelIdx]
+                if rec then
+                    local ok, msg = Game.CraftRelic(rec.id)
+                    if ok then refreshEquipModal() else Screens.ShowToast(msg or "缺少材料", false) end
+                end
+                return
+            end
+            close(); OpenMysteryBox()
+        end }
 
-    local equipDetailBox = DetailBox(106, refs.equipDetailIcon, {
+    local equipDetailBox = DetailBox(102, refs.equipDetailIcon, {
         UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, overflow = "hidden", children = { refs.equipDetailName } },
     }, refs.equipDetailDesc)
 
-    local card = ModalCard(590, {
+    local card = ModalCard(622, {
         UI.Row { width = "100%", height = 38, flexShrink = 0, alignItems = "center", gap = 8, children = {
             Views.Icon { kind = "equip_bag", size = 26 },
-            UI.Label { text = "装备行囊 · 直接佩戴", fontSize = 19, fontWeight = "bold", fontColor = PAL.luck },
+            UI.Label { text = "军械行囊 · 圣物与坐骑", fontSize = 18, fontWeight = "bold", fontColor = PAL.luck },
             UI.Spacer(),
             CloseBtn(close),
         } },
-        refs.equipInvTitle,
-        refs.equipScroll,
-        refs.equipEmptyBox,
-        refs.equipHeroTitle,
-        refs.heroScroll,
-        refs.equipNoHeroBox,
+        UI.Row { width = "100%", height = 36, flexShrink = 0, justifyContent = "space-between", alignItems = "center", children = {
+            refs.eqTabEqBtn, refs.eqTabRelicBtn, refs.eqTabMountBtn,
+        } },
+        UI.Panel { width = "100%", height = 282, flexShrink = 0, overflow = "hidden", children = {
+            refs.eqTabEquipBox, refs.eqTabRelicBox, refs.eqTabMountBox,
+        } },
         equipDetailBox,
         UI.Row { width = "100%", height = 44, flexShrink = 0, gap = 10, children = {
             GameButton { text = "关闭", variant = "secondary", grow = 1, height = 44, fontSize = 14, onClick = close },
@@ -1942,103 +2236,247 @@ local heroDetailLive = nil
 local heroDetailMode = "codex"
 
 local function heroStarStars(st)
-    return st >= 3 and "★★★ 觉醒" or (st == 2 and "★★ 进阶" or "★ 基础")
+    return st >= 4 and "✦4★神话" or (st == 3 and "★★★觉醒" or (st == 2 and "★★进阶" or "★基础"))
 end
 
 local function refreshHeroDetail()
     local u = Config.UNITS[heroDetailKey]
     if not u or not refs.heroDetailOverlay then return end
-    local st = math.max(1, math.min(3, math.floor(tonumber(heroDetailStar) or 1)))
+    local st = u.mythic and 4 or math.max(1, math.min(4, math.floor(tonumber(heroDetailStar) or 1)))
     heroDetailStar = st
     local s = Config.HeroStarStats(heroDetailKey, st)
     if not s then return end
 
-    refs.heroDetailRankLbl:SetText(u.rank or "?")
+    if refs.heroDetailEmblem then refs.heroDetailEmblem.props.kind = heroDetailKey end
     refs.heroDetailTitle:SetText(string.format("%s · %s", u.name or "", u.archetype or u.role or ""))
     local useAwaken = st >= 3 and Assets.Path("unit_" .. heroDetailKey .. "_awaken") ~= nil
     refs.heroDetailArt.props.kind = useAwaken and ("unit_" .. heroDetailKey .. "_awaken") or heroDetailKey
     refs.heroDetailStarBadge:SetText(heroStarStars(st))
-    refs.heroDetailStarBadge:SetFontColor(st >= 3 and PAL.luck or (st == 2 and { 255, 224, 130, 255 } or PAL.text))
+    refs.heroDetailStarBadge:SetFontColor(st >= 4 and { 255, 118, 96, 255 } or (st == 3 and PAL.luck or (st == 2 and { 255, 224, 130, 255 } or PAL.text)))
 
     local fk = Config.UNIT_FACTION[heroDetailKey]
     local fDef = fk and Config.FACTIONS[fk]
-    refs.heroDetailRole:SetText(string.format("%s · %s · %s", s.role, s.rowLabel, fDef and fDef.name or (u.starter and "初始卡池" or "战后进货")))
-    refs.heroDetailLore:SetText(u.lore or u.desc or "")
+    if refs.heroFactionIcon then
+        refs.heroFactionIcon.props.kind = (fDef and fDef.icon) or heroDetailKey
+        refs.heroFactionIcon.props.emblem = not (fDef and fDef.icon)
+    end
+    if refs.heroFactionLbl then
+        refs.heroFactionLbl:SetText(fDef and fDef.name or (u.starter and "初始卡池" or "战后进货"))
+    end
 
     local live = heroDetailLive and heroDetailLive.type == heroDetailKey and heroDetailLive or nil
-    local liveHp, liveAtk, liveAps
+    local liveHpStr, liveAtk, liveAps, liveDps
+    local hpSub, atkSub, apsSub, dpsSub = "", "", "", ""
+
     if live then
-        local sDef = Config.SUITS[live.suit or "S"]
-        local parts = { string.format("场上 %d★ %s%s", live.star or 1, sDef and sDef.glyph or "", sDef and sDef.name or "") }
-        if (live.shield or 0) > 0 then parts[#parts + 1] = "护盾 " .. math.floor(live.shield + 0.5) end
-        if (live.absorbLv or 0) > 0 then parts[#parts + 1] = "吸收Lv" .. live.absorbLv end
-        if live.equips and #live.equips > 0 then
-            local eqNames = {}
-            for i, eid in ipairs(live.equips) do eqNames[i] = Config.EQUIPS[eid] and Config.EQUIPS[eid].name or eid end
-            parts[#parts + 1] = "装备 " .. table.concat(eqNames, "/")
+        local sk = live.suit or "S"
+        local sDef = Config.SUITS[sk]
+        local sSyn = Game.battle and Game.battle.SuitSynergyActive and Game.battle:SuitSynergyActive(sk)
+        if refs.heroSuitIcon then
+            refs.heroSuitIcon.props.suit = sk
+            refs.heroSuitIcon:Show()
         end
-        if live.imprints and #live.imprints > 0 then
-            local names = {}
-            for i, iid in ipairs(live.imprints) do names[i] = Config.IMPRINTS[iid] and Config.IMPRINTS[iid].name or iid end
-            parts[#parts + 1] = "印记 " .. table.concat(names, "/")
+        if refs.heroSuitLbl then
+            local suitStr = (sDef and sDef.name or "") .. (sSyn and "×2" or "")
+            if live.gilded and live.suit2 then
+                local sDef2 = Config.SUITS[live.suit2]
+                local sSyn2 = Game.battle and Game.battle.SuitSynergyActive and Game.battle:SuitSynergyActive(live.suit2)
+                suitStr = suitStr .. " + " .. (sDef2 and (sDef2.glyph .. sDef2.name) or live.suit2) .. (sSyn2 and "×2" or "") .. " · 镀金"
+            else
+                local sEff = (sk == "S" and (sSyn and "攻+50%(×2)" or "攻+25%"))
+                    or (sk == "H" and (sSyn and "回血8%/s(×2)" or "回血4%/s"))
+                    or (sk == "C" and (sSyn and "毒翻倍(×2)" or "附毒"))
+                    or (sk == "D" and (sSyn and "击杀+2金(×2)" or "击杀+1金")) or ""
+                suitStr = (sDef and sDef.name or "") .. " " .. sEff
+            end
+            refs.heroSuitLbl:SetText(suitStr)
+            refs.heroSuitLbl:Show()
         end
-        if live.promo and Config.PROMO_BY_ID[live.promo] then parts[#parts + 1] = "晋升 " .. Config.PROMO_BY_ID[live.promo].name end
+
+        local statusParts = { string.format("当前 %s · 射程 %d", (live.star or 1) >= 4 and "4★神话" or ((live.star or 1) .. "★"), s.range) }
+        if (live.shield or 0) > 0 then statusParts[#statusParts + 1] = "护盾 " .. math.floor(live.shield + 0.5) end
+        if live.mount and Config.MOUNTS[live.mount] then
+            statusParts[#statusParts + 1] = "坐骑「" .. Config.MOUNTS[live.mount].name .. "」"
+        elseif live.promo and Config.PROMO_BY_ID[live.promo] then
+            statusParts[#statusParts + 1] = "转职「" .. Config.PROMO_BY_ID[live.promo].name .. "」"
+        end
+        refs.heroDetailLiveLbl:SetText(table.concat(statusParts, " · "))
+
         if st == (live.star or 1) and Game.battle and Game.battle.GetUnitStats then
             local maxHp, atk = Game.battle:GetUnitStats(live)
-            liveHp = math.floor(live.hp or maxHp + 0.5)
+            local curHp = math.floor((live.hp or maxHp) + 0.5)
             local liveMaxHp = math.floor(maxHp + 0.5)
             liveAtk = math.floor(atk + 0.5)
             local spdMul = Game.battle.GetUnitSpeedMul and Game.battle:GetUnitSpeedMul(live) or 1
             liveAps = spdMul / math.max(0.1, u.cd or 1)
-            liveHp = liveHp < liveMaxHp and string.format("%d/%d", liveHp, liveMaxHp) or tostring(liveMaxHp)
+            local eb = Battle.UnitBonuses and Battle.UnitBonuses(live) or {}
+            local critFactor = 1 + (eb.critChance or 0) * math.max(0, (eb.critMul or 1) - 1)
+            liveDps = math.floor(atk * liveAps * critFactor + 0.5)
+            liveHpStr = curHp < liveMaxHp and string.format("%d/%d", curHp, liveMaxHp) or tostring(liveMaxHp)
+
+            local absHp = math.floor((live.absorbHp or 0) + 0.5)
+            local absAtk = math.floor((live.absorbAtk or 0) + 0.5)
+            if absHp > 0 then hpSub = "吸+" .. absHp end
+            if absAtk > 0 then atkSub = "吸+" .. absAtk end
+            if (eb.spdPct or 0) > 0 then apsSub = string.format("+%d%%速", math.floor(eb.spdPct * 100 + 0.5)) end
+            if (eb.critChance or 0) > 0 then dpsSub = string.format("暴%d%%", math.floor(eb.critChance * 100 + 0.5)) end
         end
-        refs.heroDetailLiveLbl:SetText(table.concat(parts, " · "))
-        refs.heroDetailLiveLbl:SetFontColor(PAL.good)
     else
-        refs.heroDetailLiveLbl:SetText("3 名同兵种同星自动升星；可献祭给其他英雄吸收养成")
-        refs.heroDetailLiveLbl:SetFontColor(PAL.luck)
+        if refs.heroSuitIcon then refs.heroSuitIcon:Hide() end
+        if refs.heroSuitLbl then refs.heroSuitLbl:Hide() end
+        refs.heroDetailLiveLbl:SetText(string.format("射程 %d · 3 名同星自动升星", s.range))
     end
-    -- 底部按钮：场上本尊 = 献祭吸收 / 确定；图鉴浏览 = 上一位 / 下一位
+
     heroDetailMode = live and "live" or "codex"
     if refs.heroNavPrev then
         if live then
-            local can = Game.CanAbsorb()
-            refs.heroNavPrev:SetText(can and "献祭吸收" or "备战可吸收")
-            refs.heroNavPrev:SetDisabled(not can)
+            local canAbs = Game.CanAbsorb()
+            refs.heroNavPrev:SetText(canAbs and "献祭吸收" or "备战可吸收")
+            refs.heroNavPrev:SetDisabled(not canAbs)
             applyBtnVariant(refs.heroNavPrev, "danger")
             refs.heroNavNext:SetText("确定")
+            if refs.heroGildBtn then
+                local showGild = (live.star or 1) >= 3 and not live.gilded
+                refs.heroGildBtn:SetVisible(showGild)
+                if showGild then
+                    local canGild = Game.CanGildUnit(live)
+                    refs.heroGildBtn:SetText("镀金·" .. (Config.GILD_COST or 18) .. "G")
+                    refs.heroGildBtn:SetDisabled(not canGild)
+                    applyBtnVariant(refs.heroGildBtn, canGild and "green" or "secondary")
+                end
+            end
         else
             refs.heroNavPrev:SetText("‹ 上一位")
             refs.heroNavPrev:SetDisabled(false)
             applyBtnVariant(refs.heroNavPrev, "secondary")
             refs.heroNavNext:SetText("下一位 ›")
+            if refs.heroGildBtn then refs.heroGildBtn:Hide() end
         end
     end
 
+    if refs.heroStarTabRow and refs.heroMythicBanner then
+        local isMyth = u.mythic == true or st >= 4
+        refs.heroStarTabRow:SetVisible(not isMyth)
+        refs.heroMythicBanner:SetVisible(isMyth)
+    end
     for i = 1, 3 do
         applyBtnVariant(refs.heroStarTabs[i], i == st and "primary" or "secondary")
     end
 
-    refs.heroStatVals[1]:SetText(liveHp or tostring(s.hp))
+    local baseDps = math.floor(s.atk * s.aps + 0.5)
+    refs.heroStatVals[1]:SetText(liveHpStr or tostring(s.hp))
     refs.heroStatVals[2]:SetText(tostring(liveAtk or s.atk))
     refs.heroStatVals[3]:SetText(string.format("%.2f/s", liveAps or s.aps))
-    refs.heroStatVals[4]:SetText(tostring(s.range))
-
-    local mulTxt = st >= 3 and "×11.2 · +35%攻速" or (st == 2 and "×3.4 · +15%攻速" or "×1.0 基础面板")
-    refs.heroSkillScaleTag:SetText(mulTxt)
-    refs.heroSkillMechLbl:SetText("【核心机制】" .. (u.skillDesc or u.desc or ""))
-    refs.heroStarEffectLbl:SetText("【" .. st .. "★ 效果】" .. (s.starEffect or ""))
-    local promoTxt, impTxt = {}, {}
-    for i, p in ipairs(Config.PROMOTIONS[heroDetailKey] or {}) do promoTxt[i] = p.name .. "：" .. p.desc end
-    for i, iid in ipairs(Config.CLASS_IMPRINTS[heroDetailKey] or {}) do
-        local im = Config.IMPRINTS[iid]
-        impTxt[i] = im and (im.name .. "：" .. im.desc) or iid
+    refs.heroStatVals[4]:SetText(tostring(liveDps or baseDps))
+    if refs.heroStatSubs then
+        refs.heroStatSubs[1]:SetText(hpSub)
+        refs.heroStatSubs[2]:SetText(atkSub)
+        refs.heroStatSubs[3]:SetText(apsSub)
+        refs.heroStatSubs[4]:SetText(dpsSub)
     end
-    refs.heroScaleNoteLbl:SetText("【3★ 晋升二选一】" .. table.concat(promoTxt, "／")
-        .. "\n【献祭可得印记】" .. table.concat(impTxt, "／")
-        .. "\n【升星倍率】1★×1.0 → 2★×3.4(+15%速) → 3★×11.2(+35%速)")
+
+    local sum = Config.HeroSkillSummary and Config.HeroSkillSummary(heroDetailKey, st)
+        or { skill = u.skillDesc or u.desc or "", passive = "" }
+    local skTxt = sum.skill or ""
+    if string.sub(skTxt, 1, #"【") ~= "【" then skTxt = "【技能】" .. skTxt end
+    if u.counterTag then
+        local rolePrefix = "【定位】" .. u.counterTag
+        if u.weaknessTag then rolePrefix = rolePrefix .. " · 弱点：" .. u.weaknessTag end
+        skTxt = rolePrefix .. "\n" .. skTxt
+    end
+    refs.heroSkillMechLbl:SetText(skTxt)
+    local psTxt = sum.passive or ""
+    if psTxt ~= "" and string.sub(psTxt, 1, #"【") ~= "【" then psTxt = "【机制】" .. psTxt end
+    local pParts = { psTxt }
+    if live and live.promo and Config.PROMO_BY_ID[live.promo] then
+        local pr = Config.PROMO_BY_ID[live.promo]
+        pParts[#pParts + 1] = "【晋升·" .. pr.name .. "】" .. pr.desc
+    elseif st >= 3 then
+        local pt = {}
+        for i, p in ipairs(Config.PROMOTIONS[heroDetailKey] or {}) do pt[i] = p.name .. "(" .. p.desc .. ")" end
+        if #pt > 0 then pParts[#pParts + 1] = "【3★ 转职】" .. table.concat(pt, " / ") end
+    end
+    refs.heroPassiveLbl:SetText(table.concat(pParts, "\n"))
     if refs.heroSkillScroll and refs.heroSkillScroll.ScrollToTop then
         refs.heroSkillScroll:ScrollToTop()
+    end
+
+    -- 已吸收 / 印记 / 装备成效区（图鉴模式预览该兵种作为祭品可提供的印记）
+    local maxImp = Config.MAX_IMPRINTS or 3
+    if live then
+        refs.heroAbsorbHeader:SetText("已吸收与装备效果")
+        local absLv = live.absorbLv or 0
+        local absHp = math.floor((live.absorbHp or 0) + 0.5)
+        local absAtk = math.floor((live.absorbAtk or 0) + 0.5)
+        refs.heroAbsorbTag:SetText(absLv > 0 and string.format("Lv%d · +%dHP +%dATK", absLv, absHp, absAtk) or "未吸收")
+        refs.heroAbsorbTag:SetFontColor(absLv > 0 and PAL.luck or PAL.textDim)
+
+        local imprints = live.imprints or {}
+        local equips = live.equips or {}
+        local mountDef = live.mount and Config.MOUNTS and Config.MOUNTS[live.mount]
+        local hasAny = absLv > 0 or #imprints > 0 or #equips > 0 or mountDef ~= nil
+        refs.heroAbsorbEmptyLbl:SetVisible(not hasAny)
+        if not hasAny then
+            refs.heroAbsorbEmptyLbl:SetText("尚未吸收或佩戴装备；点下方「献祭吸收」可吸取队友属性与印记")
+        end
+        for i = 1, maxImp do
+            local row = refs.heroImprintRows[i]
+            local iid = imprints[i]
+            local tier = (live.imprintTiers and live.imprintTiers[i]) or 1
+            local im = iid and (Config.ImprintScaled and Config.ImprintScaled(iid, tier) or Config.IMPRINTS[iid])
+            row.panel:SetVisible(im ~= nil)
+            if im then
+                row.icon.props.kind = im.icon or "star"
+                row.icon.props.emblem = true
+                local tName = tier > 1 and ("·" .. (im.tierName or "")) or ""
+                row.name:SetText("[" .. im.name .. tName .. "]")
+                row.name:SetFontColor(tier > 1 and (im.tierCol or im.col or PAL.luck) or (im.col or PAL.luck))
+                row.desc:SetText(im.desc)
+            end
+        end
+        if #equips > 0 then
+            local eqDesc = {}
+            for i, eid in ipairs(equips) do
+                local eq = Config.EQUIPS[eid]
+                eqDesc[i] = eq and ((eq.tier == "relic" and "[红]" or "") .. eq.name .. "（" .. eq.desc .. "）") or eid
+            end
+            refs.heroEquipRow:SetText("【装备】" .. table.concat(eqDesc, "；"))
+            refs.heroEquipRow:Show()
+        else
+            refs.heroEquipRow:Hide()
+        end
+        if refs.heroMountRow then
+            if mountDef then
+                refs.heroMountRow:SetText("【战魂】" .. mountDef.name .. "（" .. mountDef.desc .. "）")
+                refs.heroMountRow:Show()
+            else
+                refs.heroMountRow:Hide()
+            end
+        end
+    else
+        if refs.heroMountRow then refs.heroMountRow:Hide() end
+        refs.heroAbsorbHeader:SetText("献祭印记（按祭品星级 ×1.0 / ×1.5 / ×2.0）")
+        refs.heroAbsorbTag:SetText("第 1/3/5 级必出")
+        refs.heroAbsorbTag:SetFontColor(PAL.luck)
+        refs.heroAbsorbEmptyLbl:Hide()
+        local classImp = Config.CLASS_IMPRINTS[heroDetailKey] or {}
+        for i = 1, maxImp do
+            local row = refs.heroImprintRows[i]
+            local iid = classImp[i]
+            local im = iid and (Config.ImprintScaled and Config.ImprintScaled(iid, st) or Config.IMPRINTS[iid])
+            row.panel:SetVisible(im ~= nil)
+            if im then
+                row.icon.props.kind = im.icon or "star"
+                row.icon.props.emblem = true
+                row.name:SetText("[" .. im.name .. (st > 1 and ("·" .. (im.tierName or "")) or "") .. "]")
+                row.name:SetFontColor(st > 1 and (im.tierCol or im.col or PAL.luck) or (im.col or PAL.luck))
+                row.desc:SetText(im.desc)
+            end
+        end
+        refs.heroEquipRow:Hide()
+    end
+    if refs.heroAbsorbScroll and refs.heroAbsorbScroll.ScrollToTop then
+        refs.heroAbsorbScroll:ScrollToTop()
     end
 end
 
@@ -2072,49 +2510,82 @@ OpenHeroDetail = function(unitKey, star, liveUnit)
 end
 
 local function BuildHeroDetailModal()
-    refs.heroDetailRankLbl = UI.Label { text = "J", fontSize = 14, fontWeight = "bold", fontColor = PAL.luck, textAlign = "center" }
-    refs.heroDetailTitle = UI.Label { text = "红锋罗兰 · 剑卫", fontSize = 18, fontWeight = "bold", fontColor = PAL.luck }
-    refs.heroDetailArt = Views.Icon { kind = "sword", fill = true, position = "absolute", top = 4, left = 4, right = 4, bottom = 22 }
-    refs.heroDetailStarBadge = UI.Label { text = "★ 基础", fontSize = 11, fontWeight = "bold", fontColor = PAL.text, textAlign = "center" }
-    refs.heroDetailRole = UI.Label { text = "", fontSize = 12, fontWeight = "bold", fontColor = PAL.good, width = "100%" }
-    refs.heroDetailLore = UI.Label { text = "", fontSize = 11, fontColor = PAL.text, whiteSpace = "normal", lineHeight = 1.26, width = "100%" }
-    refs.heroDetailLiveLbl = UI.Label { text = "", fontSize = 10, fontColor = PAL.luck, whiteSpace = "normal", lineHeight = 1.2, width = "100%" }
+    refs.heroDetailEmblem = Views.Icon { kind = "sword", emblem = true, size = 24 }
+    refs.heroDetailTitle = UI.Label { text = "红锋罗兰 · 剑卫", fontSize = 17, fontWeight = "bold", fontColor = PAL.luck }
+    refs.heroDetailArt = Views.Icon { kind = "sword", fill = true, position = "absolute", top = 3, left = 3, right = 3, bottom = 20 }
+    refs.heroDetailStarBadge = UI.Label { text = "★ 基础", fontSize = 10, fontWeight = "bold", fontColor = PAL.text, textAlign = "center" }
+    refs.heroFactionIcon = Views.Icon { kind = "shield", size = 16, flexShrink = 0 }
+    refs.heroFactionLbl = UI.Label { text = "", fontSize = 12, fontWeight = "bold", fontColor = PAL.text, flexShrink = 0 }
+    refs.heroSuitIcon = Views.SuitIcon { suit = "S", size = 14, flexShrink = 0 }
+    refs.heroSuitLbl = UI.Label { text = "", fontSize = 11, fontWeight = "bold", fontColor = PAL.luck, flexGrow = 1, flexBasis = 0, minWidth = 0 }
+    refs.heroDetailLiveLbl = UI.Label { text = "", fontSize = 11, fontWeight = "bold", fontColor = PAL.text, whiteSpace = "normal", lineHeight = 1.25, width = "100%" }
 
     refs.heroStarTabs = {
-        GameButton { text = "1★ 基础", variant = "primary", width = "31.8%", minHeight = 36, height = 38, padH = 4, fontSize = 13,
+        GameButton { text = "1★ 基础", variant = "primary", width = "31.8%", minHeight = 32, height = 34, padH = 4, padV = 2, fontSize = 13,
             onClick = function() heroDetailStar = 1; refreshHeroDetail() end },
-        GameButton { text = "2★ 进阶", variant = "secondary", width = "31.8%", minHeight = 36, height = 38, padH = 4, fontSize = 13,
+        GameButton { text = "2★ 进阶", variant = "secondary", width = "31.8%", minHeight = 32, height = 34, padH = 4, padV = 2, fontSize = 13,
             onClick = function() heroDetailStar = 2; refreshHeroDetail() end },
-        GameButton { text = "3★ 觉醒", variant = "secondary", width = "31.8%", minHeight = 36, height = 38, padH = 4, fontSize = 13,
+        GameButton { text = "3★ 觉醒", variant = "secondary", width = "31.8%", minHeight = 32, height = 34, padH = 4, padV = 2, fontSize = 13,
             onClick = function() heroDetailStar = 3; refreshHeroDetail() end },
     }
 
     refs.heroStatVals = {}
-    local statLabels = { "生命 HP", "攻击 ATK", "攻速", "射程" }
+    refs.heroStatSubs = {}
+    local statLabels = { "生命 HP", "攻击 ATK", "攻速", "秒伤 DPS" }
     local statBoxes = {}
     for i = 1, 4 do
-        local val = UI.Label { text = "0", fontSize = 14, fontWeight = "bold", fontColor = i == 2 and PAL.luck or PAL.text, width = "100%", height = 20, textAlign = "center" }
+        local val = UI.Label { text = "0", fontSize = 14, fontWeight = "bold",
+            fontColor = (i == 4 and PAL.luck) or (i == 2 and { 255, 224, 130, 255 }) or PAL.text,
+            width = "100%", height = 18, textAlign = "center" }
+        local sub = UI.Label { text = "", fontSize = 10, fontColor = PAL.good, width = "100%", height = 13, textAlign = "center" }
         refs.heroStatVals[i] = val
+        refs.heroStatSubs[i] = sub
         statBoxes[i] = FramedBox("ui_cell", SLICE_CELL, 8, {
-            width = "23.8%", height = 56, flexDirection = "column", alignItems = "center", justifyContent = "center", gap = 2, padding = 4,
+            width = "23.8%", height = 58, flexDirection = "column", alignItems = "center", justifyContent = "center", gap = 1, padding = 3,
         }, {
-            UI.Label { text = statLabels[i], fontSize = 10, fontColor = PAL.textDim, width = "100%", height = 16, textAlign = "center" },
+            UI.Label { text = statLabels[i], fontSize = 10, fontColor = PAL.textDim, width = "100%", height = 14, textAlign = "center" },
             val,
+            sub,
         })
     end
 
-    refs.heroSkillScaleTag = UI.Label { text = "", fontSize = 11, fontWeight = "bold", fontColor = PAL.good, flexShrink = 0 }
-    refs.heroSkillMechLbl = UI.Label { text = "", fontSize = 12, fontColor = PAL.text, whiteSpace = "normal", lineHeight = 1.28, width = "100%" }
-    refs.heroStarEffectLbl = UI.Label { text = "", fontSize = 12, fontColor = PAL.luck, whiteSpace = "normal", lineHeight = 1.28, width = "100%" }
-    refs.heroScaleNoteLbl = UI.Label { text = "", fontSize = 11, fontColor = PAL.textDim, whiteSpace = "normal", lineHeight = 1.24, width = "100%" }
+    refs.heroSkillMechLbl = UI.Label { text = "", fontSize = 11.5, fontColor = PAL.text, whiteSpace = "normal", lineHeight = 1.28, width = "100%" }
+    refs.heroPassiveLbl = UI.Label { text = "", fontSize = 11.5, fontColor = { 214, 240, 200, 255 }, whiteSpace = "normal", lineHeight = 1.28, width = "100%" }
     refs.heroSkillScroll = UI.ScrollView {
-        width = "100%", height = 100, flexShrink = 0, scrollY = true, overflow = "hidden",
+        width = "100%", height = 88, flexShrink = 0, scrollY = true, overflow = "hidden",
         children = {
-            UI.Column { width = "100%", flexShrink = 0, allowOverflow = true, gap = 4, children = {
+            UI.Column { width = "100%", flexShrink = 0, allowOverflow = true, gap = 3, children = {
                 refs.heroSkillMechLbl,
-                refs.heroStarEffectLbl,
-                refs.heroScaleNoteLbl,
+                refs.heroPassiveLbl,
             } },
+        },
+    }
+
+    refs.heroAbsorbHeader = UI.Label { text = "已吸收与装备效果", fontSize = 11.5, fontWeight = "bold", fontColor = PAL.luck, flexGrow = 1, flexBasis = 0, minWidth = 0 }
+    refs.heroAbsorbTag = UI.Label { text = "", fontSize = 10.5, fontWeight = "bold", fontColor = PAL.luck, flexShrink = 0 }
+    refs.heroAbsorbEmptyLbl = UI.Label { text = "", fontSize = 11, fontColor = PAL.textDim, whiteSpace = "normal", lineHeight = 1.25, width = "100%" }
+    refs.heroImprintRows = {}
+    local absorbChildren = { refs.heroAbsorbEmptyLbl }
+    for i = 1, (Config.MAX_IMPRINTS or 3) do
+        local ic = Views.Icon { kind = "sword", emblem = true, size = 18, flexShrink = 0 }
+        local nm = UI.Label { text = "", fontSize = 11.5, fontWeight = "bold", fontColor = PAL.luck, flexShrink = 0 }
+        local ds = UI.Label { text = "", fontSize = 11, fontColor = PAL.text, flexGrow = 1, flexBasis = 0, minWidth = 0 }
+        local row = UI.Row {
+            width = "100%", height = 22, flexShrink = 0, alignItems = "center", gap = 5,
+            backgroundColor = { 28, 16, 12, 160 }, borderRadius = 5, paddingHorizontal = 6,
+            children = { ic, nm, ds },
+        }
+        refs.heroImprintRows[i] = { panel = row, icon = ic, name = nm, desc = ds }
+        absorbChildren[#absorbChildren + 1] = row
+    end
+    refs.heroEquipRow = UI.Label { text = "", fontSize = 11, fontColor = { 170, 226, 255, 255 }, whiteSpace = "normal", lineHeight = 1.25, width = "100%" }
+    refs.heroMountRow = UI.Label { text = "", fontSize = 11, fontColor = { 255, 214, 130, 255 }, whiteSpace = "normal", lineHeight = 1.25, width = "100%" }
+    absorbChildren[#absorbChildren + 1] = refs.heroEquipRow
+    absorbChildren[#absorbChildren + 1] = refs.heroMountRow
+    refs.heroAbsorbScroll = UI.ScrollView {
+        width = "100%", height = 60, flexShrink = 0, scrollY = true, overflow = "hidden",
+        children = {
+            UI.Column { width = "100%", flexShrink = 0, allowOverflow = true, gap = 3, children = absorbChildren },
         },
     }
 
@@ -2131,7 +2602,7 @@ local function BuildHeroDetailModal()
         end
     end
 
-    refs.heroNavPrev = GameButton { text = "‹ 上一位", variant = "secondary", grow = 1, height = 44, fontSize = 14,
+    refs.heroNavPrev = GameButton { text = "‹ 上一位", variant = "secondary", grow = 1, minHeight = 40, height = 42, padH = 6, padV = 2, fontSize = 13,
         onClick = function()
             if heroDetailMode == "live" and heroDetailLive then
                 if refs.beginAbsorb then refs.beginAbsorb(heroDetailLive) end
@@ -2139,55 +2610,86 @@ local function BuildHeroDetailModal()
                 stepHeroDetail(-1)
             end
         end }
-    refs.heroNavNext = GameButton { text = "下一位 ›", variant = "primary", grow = 1, height = 44, fontSize = 14,
+    refs.heroGildBtn = GameButton { text = "镀金·18G", variant = "green", grow = 1, minHeight = 40, height = 42, padH = 4, padV = 2, fontSize = 13,
+        onClick = function()
+            if heroDetailLive then
+                local ok, msg = Game.GildUnit(heroDetailLive)
+                if ok then refreshHeroDetail() else Screens.ShowToast(msg or "无法镀金", false) end
+            end
+        end }
+    refs.heroGildBtn:Hide()
+    refs.heroNavNext = GameButton { text = "下一位 ›", variant = "primary", grow = 1, minHeight = 40, height = 42, padH = 6, padV = 2, fontSize = 13,
         onClick = function()
             if heroDetailMode == "live" then close() else stepHeroDetail(1) end
         end }
 
-    local card = ModalCard(580, {
+    refs.heroStarTabRow = UI.Row { width = "100%", height = 36, flexShrink = 0, justifyContent = "space-between", alignItems = "center", children = refs.heroStarTabs }
+    refs.heroMythicBanner = FramedBox("ui_cell_selected", SLICE_CELL, 8, {
+        width = "100%", height = 36, flexShrink = 0, justifyContent = "center", alignItems = "center", paddingHorizontal = 10,
+    }, {
+        UI.Label { text = "★ 皇冠 4★ 唯一神话 · 双核被动与神级必杀已就绪", fontSize = 12, fontWeight = "bold", fontColor = { 255, 198, 96, 255 }, textAlign = "center", width = "100%" },
+    })
+    refs.heroMythicBanner:Hide()
+
+    local card = ModalCard(608, {
         UI.Row { width = "100%", height = 38, flexShrink = 0, alignItems = "center", gap = 8, children = {
             FramedBox("ui_cell_selected", SLICE_CELL, 8, {
                 width = 30, height = 30, flexShrink = 0, justifyContent = "center", alignItems = "center",
-            }, { refs.heroDetailRankLbl }),
+            }, { refs.heroDetailEmblem }),
             UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, overflow = "hidden", children = { refs.heroDetailTitle } },
             CloseBtn(close),
         } },
         FramedBox("ui_cell_selected", SLICE_CELL, 12, {
-            width = "100%", height = 152, flexShrink = 0, flexDirection = "row", alignItems = "center", gap = 10, padding = 10,
+            width = "100%", height = 94, flexShrink = 0, flexDirection = "row", alignItems = "center", gap = 10, padding = 6,
         }, {
             FramedBox("ui_cell", SLICE_CELL, 10, {
-                width = 108, height = 132, flexShrink = 0, overflow = "hidden",
+                width = 80, height = 82, flexShrink = 0, overflow = "hidden",
             }, {
                 refs.heroDetailArt,
                 UI.Panel {
-                    position = "absolute", left = 4, right = 4, bottom = 3, height = 24,
+                    position = "absolute", left = 3, right = 3, bottom = 2, height = 19,
                     backgroundColor = CAPTION_BG, borderRadius = 5, borderWidth = 0,
-                    justifyContent = "center", alignItems = "center", paddingHorizontal = 4,
+                    justifyContent = "center", alignItems = "center", paddingHorizontal = 3,
                     children = { refs.heroDetailStarBadge },
                 },
             }),
             UI.Column {
-                flexGrow = 1, flexBasis = 0, minWidth = 0, height = 132, justifyContent = "space-between",
+                flexGrow = 1, flexBasis = 0, minWidth = 0, height = 82, justifyContent = "center", gap = 5,
                 children = {
-                    refs.heroDetailRole,
-                    refs.heroDetailLore,
-                    refs.heroDetailLiveLbl,
+                    UI.Panel {
+                        width = "100%", borderRadius = 6, backgroundColor = { 34, 20, 14, 210 },
+                        paddingHorizontal = 8, paddingVertical = 4, flexDirection = "row", alignItems = "center", gap = 5, overflow = "hidden",
+                        children = { refs.heroFactionIcon, refs.heroFactionLbl, refs.heroSuitIcon, refs.heroSuitLbl },
+                    },
+                    UI.Panel {
+                        width = "100%", borderRadius = 6, backgroundColor = { 34, 20, 14, 210 },
+                        paddingHorizontal = 8, paddingVertical = 4,
+                        children = { refs.heroDetailLiveLbl },
+                    },
                 },
             },
         }),
-        UI.Row { width = "100%", height = 38, flexShrink = 0, justifyContent = "space-between", alignItems = "center", children = refs.heroStarTabs },
-        UI.Row { width = "100%", height = 56, flexShrink = 0, justifyContent = "space-between", alignItems = "center", children = statBoxes },
+        refs.heroStarTabRow,
+        refs.heroMythicBanner,
+        UI.Row { width = "100%", height = 58, flexShrink = 0, justifyContent = "space-between", alignItems = "center", children = statBoxes },
         FramedBox("ui_cell", SLICE_CELL, 10, {
-            width = "100%", height = 150, flexShrink = 0, flexDirection = "column", gap = 4, padding = 10, overflow = "hidden",
+            width = "100%", height = 128, flexShrink = 0, flexDirection = "column", gap = 4, padding = 8, overflow = "hidden",
         }, {
-            UI.Row { width = "100%", height = 26, flexShrink = 0, alignItems = "center", justifyContent = "space-between", children = {
-                UI.Label { text = "技能机制与星级效果", fontSize = 13, fontWeight = "bold", fontColor = PAL.luck },
-                refs.heroSkillScaleTag,
-            } },
+            UI.Label { text = "技能与被动", fontSize = 12, fontWeight = "bold", fontColor = PAL.luck, height = 20 },
             refs.heroSkillScroll,
         }),
-        UI.Row { width = "100%", height = 44, flexShrink = 0, gap = 10, children = {
+        FramedBox("ui_cell", SLICE_CELL, 10, {
+            width = "100%", height = 104, flexShrink = 0, flexDirection = "column", gap = 4, padding = 8, overflow = "hidden",
+        }, {
+            UI.Row { width = "100%", height = 24, flexShrink = 0, alignItems = "center", gap = 6, children = {
+                refs.heroAbsorbHeader,
+                refs.heroAbsorbTag,
+            } },
+            refs.heroAbsorbScroll,
+        }),
+        UI.Row { width = "100%", height = 44, flexShrink = 0, alignItems = "center", gap = 6, children = {
             refs.heroNavPrev,
+            refs.heroGildBtn,
             refs.heroNavNext,
         } },
     })
@@ -2212,21 +2714,28 @@ end
 local function OpenImprintPick()
     local pi = Game.pendingImprint
     if not pi or not refs.imprintOverlay then return end
-    local host = pi.host
-    local hDef = Config.UNITS[host.type]
-    refs.imprintHostLbl:SetText(string.format("宿主：%s · 吸收 Lv%d · 已有印记 %d/%d",
-        hDef and hDef.name or "", host.absorbLv or 0, #(host.imprints or {}), Config.MAX_IMPRINTS or 3))
+    local dDef = pi.donorType and Config.UNITS[pi.donorType]
+    local tier = pi.tier or pi.donorStar or 1
+    local tierName = (Config.IMPRINT_TIER_NAME and Config.IMPRINT_TIER_NAME[tier]) or "普通"
+    refs.imprintHostLbl:SetText(string.format("已吸收 %d★ %s（HP +%d · ATK +%d）· %s印记",
+        pi.donorStar or 1, dDef and dDef.name or "",
+        math.floor((pi.gainHp or 0) + 0.5), math.floor((pi.gainAtk or 0) + 0.5), tierName))
     for i = 1, 3 do
         local cell = refs.imprintCells[i]
         local iid = pi.offers[i]
-        local im = iid and Config.IMPRINTS[iid]
+        local im = iid and (Config.ImprintScaled and Config.ImprintScaled(iid, tier) or Config.IMPRINTS[iid])
         cell.panel:SetVisible(im ~= nil)
         if im then
             cell.icon.props.kind = im.icon or "star"
-            cell.name:SetText("「" .. im.name .. "」")
-            cell.name:SetFontColor(im.col or PAL.luck)
+            cell.icon.props.emblem = true
+            cell.name:SetText(tier > 1 and ("「" .. im.name .. " · " .. tierName .. "」") or ("「" .. im.name .. "」"))
+            cell.name:SetFontColor(tier > 1 and (im.tierCol or im.col or PAL.luck) or (im.col or PAL.luck))
             cell.desc:SetText(im.desc)
         end
+    end
+    if refs.imprintConvertBtn then
+        refs.imprintConvertBtn:SetText(string.format("放弃印记 · 改为额外 HP +%d / ATK +%d",
+            math.floor((pi.convertHp or 0) + 0.5), math.floor((pi.convertAtk or 0) + 0.5)))
     end
     Game.paused = true
     Game.dirty = true
@@ -2305,7 +2814,7 @@ local function BuildAbsorbBar()
 end
 
 local function BuildImprintModal()
-    refs.imprintHostLbl = UI.Label { text = "", fontSize = 12, fontColor = PAL.textDim, width = "100%", height = 20 }
+    refs.imprintHostLbl = UI.Label { text = "", fontSize = 11.5, fontWeight = "bold", fontColor = PAL.luck, width = "100%", whiteSpace = "normal", lineHeight = 1.2 }
     refs.imprintCells = {}
     local rows = {}
     for i = 1, 3 do
@@ -2330,6 +2839,13 @@ local function BuildImprintModal()
         refs.imprintCells[i] = { panel = panel, icon = icon, name = name, desc = desc }
         rows[i] = panel
     end
+    refs.imprintConvertBtn = GameButton { text = "放弃印记 · 改为额外属性 +20%", variant = "secondary", width = "100%", height = 44, fontSize = 14,
+        onClick = function()
+            refs.imprintOverlay:Hide()
+            Game.PickImprint("convert")
+            Game.paused = false
+            Game.dirty = true
+        end }
     local card = ModalCard(452, {
         UI.Row { width = "100%", height = 38, flexShrink = 0, alignItems = "center", gap = 8, children = {
             Views.Icon { kind = "crown", size = 24 },
@@ -2337,13 +2853,7 @@ local function BuildImprintModal()
         } },
         refs.imprintHostLbl,
         rows[1], rows[2], rows[3],
-        GameButton { text = "放弃印记 · 改为额外属性 +20%", variant = "secondary", width = "100%", height = 44, fontSize = 14,
-            onClick = function()
-                refs.imprintOverlay:Hide()
-                Game.PickImprint("convert")
-                Game.paused = false
-                Game.dirty = true
-            end },
+        refs.imprintConvertBtn,
     })
     refs.imprintOverlay = Overlay(card, nil)
     return refs.imprintOverlay
@@ -2391,6 +2901,111 @@ local function BuildPromoModal()
     })
     refs.promoOverlay = Overlay(card, nil)
     return refs.promoOverlay
+end
+
+local function refreshMythicModal()
+    if not refs.mythicOverlay then return end
+    local cnt = (Game.battle and Game.battle.CountMythics) and Game.battle:CountMythics() or 0
+    local cap = Config.MYTHIC_CAP or 2
+    refs.mythicSubLbl:SetText(string.format("已融合 %d/%d · 继承双亲装备、坐骑、印记与吸收属性", cnt, cap))
+    local readyMap = {}
+    for _, f in ipairs((Game.battle and Game.battle.FindAvailableFusions) and Game.battle:FindAvailableFusions() or {}) do
+        readyMap[f.recipe.id] = true
+    end
+    local count3 = {}
+    for _, u in ipairs((Game.battle and Game.battle.units) or {}) do
+        if (u.star or 1) == 3 then count3[u.type] = (count3[u.type] or 0) + 1 end
+    end
+    for i, rec in ipairs(Config.MYTHIC_RECIPES or {}) do
+        local row = refs.mythicRows[i]
+        local def = Config.UNITS[rec.id]
+        local ult = Config.HERO_ULTIMATES and Config.HERO_ULTIMATES[rec.id]
+        local rdy = readyMap[rec.id] == true and cnt < cap
+        row.panel.props.variant = rdy and "ui_cell_selected" or "ui_cell"
+        row.name:SetText((def and def.name or rec.id) .. "（4★神话）")
+        row.desc:SetText((rec.desc or "") .. (ult and ("\n必杀「" .. ult.name .. "」：" .. ult.desc) or ""))
+        if rdy then
+            row.status:SetText("融合!")
+            row.status:SetFontColor(PAL.luck)
+        elseif cnt >= cap then
+            row.status:SetText("已满额")
+            row.status:SetFontColor(PAL.bad)
+        else
+            local hasA, hasB = (count3[rec.a] or 0) >= 1, (count3[rec.b] or 0) >= 1
+            row.status:SetText((hasA and "1/2" or (hasB and "1/2" or "需3★")))
+            row.status:SetFontColor(PAL.textDim)
+        end
+    end
+end
+
+OpenMythicModal = function()
+    if not refs.mythicOverlay then return end
+    refreshMythicModal()
+    Game.paused = true
+    Game.dirty = true
+    refs.mythicOverlay:Show()
+end
+
+local function BuildMythicModal()
+    refs.mythicSubLbl = UI.Label { text = "", fontSize = 12, fontColor = PAL.textDim, width = "100%", height = 20 }
+    refs.mythicRows = {}
+    local rows = {}
+    for i, rec in ipairs(Config.MYTHIC_RECIPES or {}) do
+        local def = Config.UNITS[rec.id]
+        local icA = Views.Icon { kind = rec.a, size = 30, flexShrink = 0 }
+        local icB = Views.Icon { kind = rec.b, size = 30, flexShrink = 0 }
+        local icM = Views.Icon { kind = rec.id, size = 50, flexShrink = 0 }
+        local nm = UI.Label { text = def and def.name or rec.id, fontSize = 13, fontWeight = "bold", fontColor = PAL.luck, width = "100%", height = 18 }
+        local ds = UI.Label { text = rec.desc or "", fontSize = 10.5, fontColor = PAL.text, whiteSpace = "normal", lineHeight = 1.2, width = "100%" }
+        local st = UI.Label { text = "需3★", fontSize = 12, fontWeight = "bold", fontColor = PAL.textDim, flexShrink = 0 }
+        local panel = FramedBox("ui_cell", SLICE_CELL, 10, {
+            width = "100%", height = 96, flexShrink = 0, flexDirection = "row", alignItems = "center", gap = 6, paddingHorizontal = 8, paddingVertical = 6,
+            onClick = function()
+                clickSfx()
+                local ok, msg = Game.FuseMythic(rec.id)
+                if ok then
+                    refs.mythicOverlay:Hide()
+                    Game.paused = false
+                    Game.dirty = true
+                else
+                    Screens.ShowToast(msg or "暂不满足融合条件", false)
+                end
+            end,
+        }, {
+            UI.Column { width = 76, flexShrink = 0, alignItems = "center", gap = 2, children = {
+                UI.Row { alignItems = "center", gap = 3, children = {
+                    icA, UI.Label { text = "+", fontSize = 11, fontColor = PAL.luck }, icB,
+                } },
+                UI.Label { text = "3★ + 3★", fontSize = 10, fontColor = PAL.textDim, textAlign = "center" },
+            } },
+            icM,
+            UI.Column { flexGrow = 1, flexBasis = 0, minWidth = 0, justifyContent = "center", gap = 2, overflow = "hidden", children = { nm, ds } },
+            st,
+        })
+        refs.mythicRows[i] = { panel = panel, name = nm, desc = ds, status = st }
+        rows[i] = panel
+    end
+    local close = function()
+        refs.mythicOverlay:Hide()
+        if Game.state == "prep" or Game.state == "battle" then Game.paused = false; Game.dirty = true end
+    end
+    refs.mythicScroll = UI.ScrollView {
+        width = "100%", height = 406, flexShrink = 0, scrollY = true, overflow = "hidden",
+        children = { UI.Column { width = "100%", flexShrink = 0, allowOverflow = true, gap = 6, children = rows } },
+    }
+    local card = ModalCard(580, {
+        UI.Row { width = "100%", height = 38, flexShrink = 0, alignItems = "center", gap = 8, children = {
+            Views.Icon { kind = "crown", size = 24 },
+            UI.Label { text = "4★ 神话融合 · 双核王牌", fontSize = 18, fontWeight = "bold", fontColor = PAL.luck },
+            UI.Spacer(),
+            CloseBtn(close),
+        } },
+        refs.mythicSubLbl,
+        refs.mythicScroll,
+        GameButton { text = "关闭", variant = "secondary", width = "100%", height = 44, fontSize = 14, onClick = close },
+    })
+    refs.mythicOverlay = Overlay(card, close)
+    return refs.mythicOverlay
 end
 
 ---------------------------------------------------------------------------
@@ -2725,24 +3340,36 @@ local function BuildOver()
     refs.overBest = UI.Label { text = "0", fontSize = 20, fontWeight = "bold", fontColor = PAL.luck }
     refs.overMedals = UI.Label { text = "+0", fontSize = 20, fontWeight = "bold", fontColor = PAL.good }
     refs.overIcon = Views.Icon { kind = "crown", size = 60 }
-    refs.overTitle = UI.Label { text = "城墙失守", fontSize = 24, fontWeight = "bold", fontColor = PAL.bad, width = "100%", textAlign = "center" }
+    refs.overTitle = UI.Label { text = "城墙失守", fontSize = 23, fontWeight = "bold", fontColor = PAL.bad, width = "100%", textAlign = "center" }
+    refs.overSub = UI.Label { text = "", fontSize = 12, fontColor = PAL.textDim, whiteSpace = "normal", lineHeight = 1.28, width = "100%", height = 34, textAlign = "center" }
 
-    local card = ModalCard(372, {
-        FramedBox("ui_shrine", { 22, 22, 22, 22 }, 14, { width = 92, height = 92, alignSelf = "center", justifyContent = "center", alignItems = "center" }, {
+    refs.overDefaultRow = UI.Row { width = "100%", height = 44, flexShrink = 0, gap = 8, children = {
+        GameButton { text = "藏宝阁", variant = "secondary", grow = 1, fontSize = 14, onClick = OpenCodex },
+        GameButton { text = "回标题", variant = "secondary", grow = 1, fontSize = 14,
+            onClick = function() refs.overOverlay:Hide(); Game.EnterTitle() end },
+        GameButton { text = "再来一局", variant = "primary", grow = 2, fontSize = 16,
+            onClick = function() refs.overOverlay:Hide(); Game.StartNewRun() end },
+    } }
+    refs.overEndlessRow = UI.Row { width = "100%", height = 46, flexShrink = 0, gap = 8, children = {
+        GameButton { text = "见好就收·2×徽章", variant = "primary", grow = 1, minWidth = 0, padH = 6, fontSize = 13,
+            onClick = function() clickSfx(); Game.ClaimDoubleVictory() end },
+        GameButton { text = "深入无尽魔潮 ›", variant = "green", grow = 1, minWidth = 0, padH = 6, fontSize = 13,
+            onClick = function() clickSfx(); refs.overOverlay:Hide(); Game.EnterEndless() end },
+    } }
+    refs.overEndlessRow:Hide()
+
+    local card = ModalCard(416, {
+        FramedBox("ui_shrine", { 22, 22, 22, 22 }, 14, { width = 88, height = 88, alignSelf = "center", justifyContent = "center", alignItems = "center" }, {
             refs.overIcon,
         }),
         refs.overTitle,
-        UI.Row { width = "100%", height = 40, flexShrink = 0, justifyContent = "center", alignItems = "center", gap = 16, children = {
+        refs.overSub,
+        UI.Row { width = "100%", height = 40, flexShrink = 0, justifyContent = "center", alignItems = "center", gap = 14, children = {
             Stat("flag", refs.overWave), Stat("crown", refs.overBest), Stat("star", refs.overMedals),
         } },
         UI.Spacer(),
-        UI.Row { width = "100%", gap = 8, children = {
-            GameButton { text = "藏宝阁", variant = "secondary", grow = 1, fontSize = 14, onClick = OpenCodex },
-            GameButton { text = "回标题", variant = "secondary", grow = 1, fontSize = 14,
-                onClick = function() refs.overOverlay:Hide(); Game.EnterTitle() end },
-            GameButton { text = "再来一局", variant = "primary", grow = 2, fontSize = 16,
-                onClick = function() refs.overOverlay:Hide(); Game.StartNewRun() end },
-        } },
+        refs.overDefaultRow,
+        refs.overEndlessRow,
     })
     refs.overOverlay = Overlay(card, nil)
     return refs.overOverlay
@@ -2944,10 +3571,20 @@ local function BuildGamePage()
     }
     refs.reveal:Hide()
 
+    refs.fusionPill = FramedBox("ui_cell_selected", SLICE_CELL, 10, {
+        position = "absolute", top = 80, left = 68, right = 68, height = 32,
+        paddingHorizontal = 10, flexDirection = "row", justifyContent = "center", alignItems = "center", gap = 5,
+        onClick = function() clickSfx(); OpenMythicModal() end,
+    }, {
+        Views.Icon { kind = "crown", size = 18 },
+        UI.Label { text = "4★神话可融合 · 点击降临", fontSize = 12, fontWeight = "bold", fontColor = PAL.luck },
+    })
+    refs.fusionPill:Hide()
+
     refs.gamePage = UI.Panel {
         position = "absolute", top = 0, left = 0, width = "100%", height = "100%",
         flexDirection = "column",
-        children = { hud, refs.battle, bottom, refs.reveal },
+        children = { hud, refs.battle, bottom, refs.reveal, refs.fusionPill },
     }
     return refs.gamePage
 end
@@ -3099,6 +3736,7 @@ function Screens.Build()
             BuildHeroDetailModal(),
             BuildImprintModal(),
             BuildPromoModal(),
+            BuildMythicModal(),
             BuildAbsorbBar(),
             BuildCloudFailModal(),
             refs.toastBar,
@@ -3117,6 +3755,7 @@ function Screens.Build()
     refs.heroDetailOverlay:Hide()
     refs.imprintOverlay:Hide()
     refs.promoOverlay:Hide()
+    refs.mythicOverlay:Hide()
     refs.overOverlay:Hide()
     refs.cloudFailOverlay:Hide()
 
@@ -3185,16 +3824,36 @@ function Screens.OnState()
         OpenReward()
     elseif Game.state == "over" or Game.state == "win" then
         local win = Game.state == "win"
-        refs.overTitle:SetText(win and "大胜凯旋！" or "城墙失守")
+        local offerEndless = win and Game.canContinueEndless == true
+        if offerEndless then
+            refs.overTitle:SetText("第 " .. Game.wave .. " 波通关！")
+            refs.overSub:SetText("选择【见好就收】领取双倍徽章凯旋，或携全部神装挑战无尽魔潮！")
+            refs.overSub:SetFontColor(PAL.luck)
+        elseif win then
+            refs.overTitle:SetText("双倍凯旋！")
+            refs.overSub:SetText("已锁定双倍幸运徽章奖励 · 荣耀满载而归")
+            refs.overSub:SetFontColor(PAL.good)
+        elseif Game.endless then
+            refs.overTitle:SetText("无尽魔潮 · 止步第 " .. Game.wave .. " 波")
+            refs.overSub:SetText("历史最高第 " .. (Game.meta.best or Game.wave) .. " 波 · 幸运徽章已结算")
+            refs.overSub:SetFontColor(PAL.textDim)
+        else
+            refs.overTitle:SetText("城墙失守")
+            refs.overSub:SetText("强化卡组与站位后再次挑战厄运军团吧")
+            refs.overSub:SetFontColor(PAL.textDim)
+        end
         refs.overTitle:SetFontColor(win and PAL.luck or PAL.bad)
         refs.overIcon.props.kind = win and "crown" or "heart"
         refs.overWave:SetText("第" .. Game.wave .. "波")
         refs.overBest:SetText("最佳" .. (Game.meta.best or Game.best or 1))
         refs.overMedals:SetText("+" .. (Game.lastRunMedals or 0))
+        refs.overDefaultRow:SetVisible(not offerEndless)
+        refs.overEndlessRow:SetVisible(offerEndless)
         refs.rewardOverlay:Hide()
         if refs.equipOverlay then refs.equipOverlay:Hide() end
         if refs.boxOverlay then refs.boxOverlay:Hide() end
         if refs.heroDetailOverlay then refs.heroDetailOverlay:Hide() end
+        if refs.mythicOverlay then refs.mythicOverlay:Hide() end
         refs.overOverlay:Show()
     else
         refs.rewardOverlay:Hide()
@@ -3277,7 +3936,7 @@ local function syncTutorialLayer()
 end
 
 local MODAL_KEYS = { "rewardOverlay", "bagOverlay", "equipOverlay", "boxOverlay", "comboOverlay", "codexOverlay",
-    "settingsOverlay", "guideOverlay", "notesOverlay", "heroDetailOverlay", "cloudFailOverlay", "resetConfirmOverlay" }
+    "settingsOverlay", "guideOverlay", "notesOverlay", "heroDetailOverlay", "mythicOverlay", "cloudFailOverlay", "resetConfirmOverlay" }
 
 function Screens.Refresh(dt)
     -- 背景音乐按状态切换：标题 → 酒馆主题；Boss 波（备战/战斗）→ 骰魔主题；其余 → 战斗主题
@@ -3360,7 +4019,14 @@ function Screens.Refresh(dt)
     local bagLabel = curses > 0 and ("卡组·" .. #Game.bag .. "!") or ("卡组·" .. #Game.bag)
     setText("bag", refs.bagBtn, bagLabel)
     local eqCnt = #(Game.equipInventory or {})
-    setText("equip", refs.equipBtn, "装备·" .. eqCnt)
+    local mCnt = #(Game.mountInventory or {})
+    setText("equip", refs.equipBtn, mCnt > 0 and ("装" .. eqCnt .. "·骑" .. mCnt) or ("装备·" .. eqCnt))
+    if refs.fusionPill then
+        local canFuse = Game.state == "prep" and not Game.isTutorial and not Game.absorbDonor
+            and Game.resolveT < 0
+            and #( (Game.battle and Game.battle.FindAvailableFusions) and Game.battle:FindAvailableFusions() or {} ) > 0
+        refs.fusionPill:SetVisible(canFuse)
+    end
     local boxCnt = Game.mysteryBoxes or 0
     if shown.boxCnt ~= boxCnt then
         shown.boxCnt = boxCnt
@@ -3396,6 +4062,8 @@ Screens.OpenGuide = OpenGuide
 Screens.OpenUpdateNotes = OpenUpdateNotes
 Screens.SetCodexTab = function(t) codexTab = t; refreshCodex() end
 Screens.SetCombosTab = function(t) combosTab = t; refreshCombosModal() end
+Screens.SetEquipTab = function(t) equipTab = t; refreshEquipModal() end
+Screens.OpenMythicModal = OpenMythicModal
 Screens.OpenHeroDetail = OpenHeroDetail
 Screens.OpenImprintPick = OpenImprintPick
 Screens.OpenPromotion = OpenPromotion
