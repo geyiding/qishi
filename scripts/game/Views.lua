@@ -48,11 +48,15 @@ end
 ---------------------------------------------------------------------------
 local BattleView = UI.Widget:Extend("BattleView")
 local PREP_TEXT = "备战 · 抓一把召唤棋子"
+local PREP_TEXT_INSPECT = "备战 · 点场上英雄查看数值与技能"
+local PREP_TEXT_ABSORB = "备战 · 点场上英雄查数值 / 献祭吸收"
 Views.BattleView = BattleView
 
 function BattleView:Init(props)
     props = props or {}
-    props.pointerEvents = "none"
+    if props.pointerEvents == nil then
+        props.pointerEvents = props.onClick and "auto" or "none"
+    end
     UI.Widget.Init(self, props)
 end
 
@@ -141,6 +145,7 @@ function BattleView:Render(nvg)
     for _, u in ipairs(allies) do
         Art.DrawUnit(nvg, u, ox + u.x * sx, oy + u.y * sy, s, t, rally, skinId)
     end
+    Art.DrawMergeAnim(nvg, b, ox, oy, sx, sy, s, t, skinId)
     if Game.absorbDonor then Art.DrawAbsorbTargets(nvg, b, Game.absorbDonor, ox, oy, sx, sy, s, t) end
     for _, e in ipairs(b.enemies) do
         if e.flying then
@@ -209,8 +214,11 @@ function BattleView:Render(nvg)
         local total = b.spawnTotal > 0 and b.spawnTotal or 1
         local k = 1 - b.killed / total
         Art.HpBar(nvg, l.x + l.w / 2, l.y + 8, l.w * 0.5, 6, k, Config.PAL.doom)
-    elseif Game.state == "prep" then
-        Art.Text(nvg, l.x + l.w / 2, l.y + 18, PREP_TEXT, 15, Config.PAL.luck, 0.75 + 0.25 * sin(t * 3))
+    elseif Game.state == "prep" and not Game.absorbDonor then
+        local hint = (#b.units >= 2 and not Game.isTutorial and PREP_TEXT_ABSORB)
+            or (#b.units >= 1 and PREP_TEXT_INSPECT)
+            or PREP_TEXT
+        Art.Text(nvg, l.x + l.w / 2, l.y + 18, hint, 14, Config.PAL.luck, 0.75 + 0.25 * sin(t * 3))
     end
     if b.boss and not b.boss.dead then
         local by = l.y + 26

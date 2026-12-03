@@ -1966,22 +1966,33 @@ local function refreshHeroDetail()
     refs.heroDetailLore:SetText(u.lore or u.desc or "")
 
     local live = heroDetailLive and heroDetailLive.type == heroDetailKey and heroDetailLive or nil
+    local liveHp, liveAtk, liveAps
     if live then
         local sDef = Config.SUITS[live.suit or "S"]
         local parts = { string.format("场上 %d★ %s%s", live.star or 1, sDef and sDef.glyph or "", sDef and sDef.name or "") }
+        if (live.shield or 0) > 0 then parts[#parts + 1] = "护盾 " .. math.floor(live.shield + 0.5) end
         if (live.absorbLv or 0) > 0 then parts[#parts + 1] = "吸收Lv" .. live.absorbLv end
+        if live.equips and #live.equips > 0 then
+            local eqNames = {}
+            for i, eid in ipairs(live.equips) do eqNames[i] = Config.EQUIPS[eid] and Config.EQUIPS[eid].name or eid end
+            parts[#parts + 1] = "装备 " .. table.concat(eqNames, "/")
+        end
         if live.imprints and #live.imprints > 0 then
             local names = {}
             for i, iid in ipairs(live.imprints) do names[i] = Config.IMPRINTS[iid] and Config.IMPRINTS[iid].name or iid end
             parts[#parts + 1] = "印记 " .. table.concat(names, "/")
         end
         if live.promo and Config.PROMO_BY_ID[live.promo] then parts[#parts + 1] = "晋升 " .. Config.PROMO_BY_ID[live.promo].name end
-        local liveNote = table.concat(parts, " · ")
         if st == (live.star or 1) and Game.battle and Game.battle.GetUnitStats then
-            local liveHp, liveAtk = Game.battle:GetUnitStats(live)
-            liveNote = liveNote .. string.format("（实战 HP %d / ATK %d）", math.floor(liveHp + 0.5), math.floor(liveAtk + 0.5))
+            local maxHp, atk = Game.battle:GetUnitStats(live)
+            liveHp = math.floor(live.hp or maxHp + 0.5)
+            local liveMaxHp = math.floor(maxHp + 0.5)
+            liveAtk = math.floor(atk + 0.5)
+            local spdMul = Game.battle.GetUnitSpeedMul and Game.battle:GetUnitSpeedMul(live) or 1
+            liveAps = spdMul / math.max(0.1, u.cd or 1)
+            liveHp = liveHp < liveMaxHp and string.format("%d/%d", liveHp, liveMaxHp) or tostring(liveMaxHp)
         end
-        refs.heroDetailLiveLbl:SetText(liveNote)
+        refs.heroDetailLiveLbl:SetText(table.concat(parts, " · "))
         refs.heroDetailLiveLbl:SetFontColor(PAL.good)
     else
         refs.heroDetailLiveLbl:SetText("3 名同兵种同星自动升星；可献祭给其他英雄吸收养成")
@@ -2008,9 +2019,9 @@ local function refreshHeroDetail()
         applyBtnVariant(refs.heroStarTabs[i], i == st and "primary" or "secondary")
     end
 
-    refs.heroStatVals[1]:SetText(tostring(s.hp))
-    refs.heroStatVals[2]:SetText(tostring(s.atk))
-    refs.heroStatVals[3]:SetText(string.format("%.2f/s", s.aps))
+    refs.heroStatVals[1]:SetText(liveHp or tostring(s.hp))
+    refs.heroStatVals[2]:SetText(tostring(liveAtk or s.atk))
+    refs.heroStatVals[3]:SetText(string.format("%.2f/s", liveAps or s.aps))
     refs.heroStatVals[4]:SetText(tostring(s.range))
 
     local mulTxt = st >= 3 and "×11.2 · +35%攻速" or (st == 2 and "×3.4 · +15%攻速" or "×1.0 基础面板")
@@ -2257,7 +2268,11 @@ end
 --- 战场点击（吸收模式下）：选中宿主执行献祭
 local function tryAbsorbOnto(host)
     local donor = Game.absorbDonor
-    if not donor or host == donor then return end
+    if not donor then return end
+    if host == donor then
+        Screens.ShowToast("请选择另一名英雄作为吸收宿主", false)
+        return
+    end
     local di, hi
     for i, u in ipairs(Game.battle.units) do
         if u == donor then di = i end
@@ -2870,8 +2885,9 @@ local function BuildGamePage()
             local by = (e.y - l.y) * (Battle.H / l.h)
             local bestU, bestD = nil, 1e9
             for _, u in ipairs(Game.battle.units or {}) do
-                local cy = u.y - Battle.CARD_H * 0.5
-                if math.abs(bx - u.x) <= 28 and math.abs(by - cy) <= 40 then
+                local starScale = ((u.star or 1) >= 3 and 1.12) or (u.star == 2 and 1.05) or 1
+                local cy = u.y - Battle.CARD_H * 0.5 * starScale
+                if math.abs(bx - u.x) <= 31 * starScale and math.abs(by - cy) <= 44 * starScale then
                     local d = (bx - u.x) ^ 2 + (by - cy) ^ 2
                     if d < bestD then bestU, bestD = u, d end
                 end
@@ -3284,7 +3300,8 @@ function Screens.Refresh(dt)
     end
     if Game.state == "prep" and Game.resolveT < 0 and not Game.absorbDonor and refs.promoOverlay
         and not refs.promoOverlay:IsVisible() and not refs.imprintOverlay:IsVisible()
-        and (Game.summonIdx or 1) > #(Game.summonQ or {}) then
+        and (Game.summonIdx or 1) > #(Game.summonQ or {})
+        and not (Game.battle and Game.battle.HasPendingMerge and Game.battle:HasPendingMerge()) then
         local busyModal = false
         for _, key in ipairs(MODAL_KEYS) do
             if refs[key] and refs[key]:IsVisible() then busyModal = true break end
@@ -3297,6 +3314,7 @@ function Screens.Refresh(dt)
 
     -- 结算弹窗显隐（只在状态变化时切换）
     local revealOn = Game.resolveT >= 0 and Game.outcome ~= nil and Game.state == "prep"
+        and (not Game.reveal or Game.resolveT < Game.reveal.close)
     if refs.reveal and shown.revealOn ~= revealOn then
         shown.revealOn = revealOn
         refs.reveal:SetVisible(revealOn)

@@ -455,18 +455,31 @@ function Art.DrawUnit(nvg, u, x, y, s, t, rally, skinId)
     end
     nvgRestore(nvg)
 
-    if not u.dead and u.hp < u.maxHp then
-        Art.HpBar(nvg, x, y + h * 0.125, w * 0.82, 3.5 * s, u.hp / u.maxHp, PAL.good)
+    if not u.dead and not u.merging then
+        local maxHp = max(1, u.maxHp or 1)
+        local hpK = u.hp / maxHp
+        local hpCol = hpK > 0.5 and PAL.good or (hpK > 0.25 and PAL.luck or PAL.bad)
+        local shK = (u.shield and u.shield > 0) and min(1, u.shield / maxHp) or 0
+        Art.HpBar(nvg, x, y + 4 * s, w * 0.86, (isMinion and 3.5 or 4.5) * s, hpK, hpCol, shK)
     end
 end
 
-function Art.HpBar(nvg, cx, cy, w, h, k, c)
+function Art.HpBar(nvg, cx, cy, w, h, k, c, shieldK)
     k = max(0, min(1, k))
     nvgBeginPath(nvg); nvgRoundedRect(nvg, cx - w / 2 - 1, cy - 1, w + 2, h + 2, h * 0.5 + 1)
-    nvgFillColor(nvg, nvgRGBA(20, 12, 24, 200)); nvgFill(nvg)
+    nvgFillColor(nvg, nvgRGBA(16, 10, 22, 220)); nvgFill(nvg)
     if k > 0 then
         nvgBeginPath(nvg); nvgRoundedRect(nvg, cx - w / 2, cy, w * k, h, h * 0.5)
         nvgFillColor(nvg, col(c)); nvgFill(nvg)
+    end
+    if shieldK and shieldK > 0 then
+        local sk = min(1, shieldK)
+        local sw = w * sk
+        local sh = max(1.8, h * 0.45)
+        nvgBeginPath(nvg); nvgRoundedRect(nvg, cx - w / 2, cy, sw, sh, sh * 0.4)
+        nvgFillColor(nvg, nvgRGBA(110, 226, 255, 240)); nvgFill(nvg)
+        nvgBeginPath(nvg); nvgRoundedRect(nvg, cx - w / 2, cy, sw, max(1, h * 0.22), h * 0.2)
+        nvgFillColor(nvg, nvgRGBA(224, 250, 255, 250)); nvgFill(nvg)
     end
 end
 
@@ -1118,6 +1131,81 @@ function Art.DrawFieldLayer(nvg, b, ox, oy, sx, sy, s, t)
         elseif f.type == "arrow_tower" then drawArrowTower(nvg, f, b, ox, oy, sx, sy, s, t) end
     end
     drawFieldChips(nvg, b, ox, oy, sx, sy, s)
+end
+
+--- 战场合星动画：预备共鸣金圈 + 两张副卡升空旋入主卡的汇聚特效
+function Art.DrawMergeAnim(nvg, b, ox, oy, sx, sy, s, t, skinId)
+    local anim = b.mergeAnim
+    if anim and anim.keep and anim.donors then
+        local p = min(1, max(0, (anim.t or 0) / max(0.01, anim.dur or 0.48)))
+        local keep = anim.keep
+        local kx, ky = ox + keep.x * sx, oy + keep.y * sy
+        local ringR = (p < 0.55 and (28 + p * 34) or (46.7 - (p - 0.55) * 65)) * s
+        local pulse = 0.72 + 0.28 * sin(t * 16)
+        nvgBeginPath(nvg); nvgEllipse(nvg, kx, ky - 28 * s, ringR, ringR * 0.48)
+        nvgFillColor(nvg, nvgRGBA(255, 212, 92, floor(46 * pulse))); nvgFill(nvg)
+        nvgStrokeColor(nvg, nvgRGBA(255, 228, 128, floor(225 * pulse))); nvgStrokeWidth(nvg, 2.5 * s); nvgStroke(nvg)
+        for i, d in ipairs(anim.donors) do
+            local dx0, dy0 = ox + d.x * sx, oy + d.y * sy
+            local lift, sc, rot, cx, cy
+            if p < 0.22 then
+                local q = p / 0.22
+                local eq = q * (2 - q)
+                lift = -12 * eq * s
+                sc = 1 + 0.06 * eq
+                rot = ((i % 2 == 1) and -0.06 or 0.06) * eq
+                cx, cy = dx0, dy0 + lift
+            else
+                local q = (p - 0.22) / 0.78
+                local eq = q * q * (3 - 2 * q)
+                local side = (dx0 <= kx) and -1 or 1
+                cx = dx0 + (kx - dx0) * eq
+                cy = dy0 - 12 * s * (1 - eq) + (ky - dy0) * eq - 36 * sin(q * pi) * sy
+                sc = 1.06 - 0.71 * eq
+                rot = side * 0.28 * eq
+            end
+            -- 金色汇聚光束与拖尾辉光
+            local beamA = floor((1 - p * 0.35) * 215)
+            nvgBeginPath(nvg); nvgMoveTo(nvg, cx, cy - 28 * sc * s); nvgLineTo(nvg, kx, ky - 32 * s)
+            nvgStrokeColor(nvg, nvgRGBA(255, 224, 118, beamA)); nvgStrokeWidth(nvg, (4.2 - 2.0 * p) * s); nvgStroke(nvg)
+            nvgBeginPath(nvg); nvgCircle(nvg, cx, cy - 28 * sc * s, 26 * sc * s)
+            nvgFillColor(nvg, nvgRGBA(255, 216, 102, floor(80 * (1 - p * 0.4)))); nvgFill(nvg)
+
+            nvgSave(nvg)
+            nvgTranslate(nvg, cx, cy)
+            nvgRotate(nvg, rot)
+            nvgScale(nvg, sc, sc)
+            Art.DrawUnit(nvg, d, 0, 0, s, t, false, skinId)
+            nvgRestore(nvg)
+        end
+        return
+    end
+    if b.mergePending and not b.summonBusy and (b.mergeDelay or 0) > 0 then
+        local need = Config.MERGE_COUNT or 3
+        local matchType, matchStar
+        for _, cand in ipairs(b.units) do
+            local st = cand.star or 1
+            if st < 3 and b:CountUnits(cand.type, st) >= need then
+                matchType, matchStar = cand.type, st
+                break
+            end
+        end
+        if matchType then
+            local p = 0.6 + 0.4 * sin(t * 14)
+            local drawn = 0
+            for _, u in ipairs(b.units) do
+                if u.type == matchType and (u.star or 1) == matchStar then
+                    local ux, uy = ox + u.x * sx, oy + u.y * sy
+                    nvgBeginPath(nvg); nvgEllipse(nvg, ux, uy, 30 * s, 10 * s)
+                    nvgStrokeColor(nvg, nvgRGBA(255, 220, 96, floor(240 * p))); nvgStrokeWidth(nvg, 2.6 * s); nvgStroke(nvg)
+                    nvgBeginPath(nvg); nvgCircle(nvg, ux, uy - 34 * s, 26 * s)
+                    nvgStrokeColor(nvg, nvgRGBA(255, 230, 130, floor(150 * p))); nvgStrokeWidth(nvg, 2 * s); nvgStroke(nvg)
+                    drawn = drawn + 1
+                    if drawn >= need then break end
+                end
+            end
+        end
+    end
 end
 
 function Art.Banner(nvg, cx, cy, w, h, text, c, scale, a)

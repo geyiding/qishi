@@ -128,6 +128,17 @@ local function runSuite(prefix)
         Game.battle:Summon("necro", 3, "C")
         Game.battle:Summon("priest", 2, "H")
         Game.battle:Summon("bard", 2, "D")
+        -- 分段合星（共鸣待合 + 飞行合星中）零分配平衡渲染检查
+        Game.battle:Summon("sword", 1, "S", false, { deferMerge = true })
+        Game.battle:Summon("sword", 1, "H", false, { deferMerge = true })
+        Game.battle:Summon("sword", 1, "C", false, { deferMerge = true })
+        renderAll()
+        for _ = 1, 30 do
+            Game.Update(0.02)
+            if Game.battle.mergeAnim then break end
+        end
+        renderAll()
+        Game.battle:FlushMerges()
         Game.equipInventory = { "blood_blade", "titan_armor", "arcane_tome", "thorns_crown" }
         Game.EquipFromInventory(1, 1)
         Game.EquipFromInventory(1, 2)

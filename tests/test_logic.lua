@@ -773,5 +773,60 @@ do
         r and r.absorbLv == 1 and r.imprints[1] == "mending" and (r.absorbHp or 0) > 0)
 end
 
+-- 17. 分段召唤→落地→合星动画 & 满排溢出合成 & BattleView 指针响应
+do
+    Game.Reset({ skipTutorial = true })
+    local b = Game.battle
+    b:Summon("sword", 1, "S", false, { deferMerge = true })
+    b:Summon("sword", 1, "H", false, { deferMerge = true })
+    b:Summon("sword", 1, "C", false, { deferMerge = true })
+    check("deferred summon lands all 3 copies before merging", #b.units == 3 and b:HasPendingMerge())
+    -- 推进合星延迟 → 进入 mergeAnim 飞行阶段
+    for _ = 1, 30 do
+        b:Update(0.02)
+        if b.mergeAnim then break end
+    end
+    check("staged merge enters mergeAnim with 2 donors", b.mergeAnim ~= nil and #b.mergeAnim.donors == 2 and #b.units == 1)
+    -- 完成飞行合星 → 变成 1 名 2★
+    for _ = 1, 40 do
+        b:Update(0.02)
+        if not b:HasPendingMerge() then break end
+    end
+    check("staged merge completes to 2-star", not b:HasPendingMerge() and #b.units == 1 and b.units[1].star == 2)
+
+    -- 7 个同排后排延迟召唤（满 6 格溢出落地再逐级合成）
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle
+    for i = 1, 7 do
+        local res = b:Summon("mage", 1, "H", false, { deferMerge = true })
+        assert(res == "summon", "7th mage should overflow-land instead of gold")
+    end
+    check("7 deferred back-row summons all land on field", #b.units == 7 and b:HasPendingMerge())
+    for _ = 1, 120 do
+        b:Update(0.02)
+        if not b:HasPendingMerge() then break end
+    end
+    check("7 deferred mages merge into two 2-star + one 1-star with valid slots",
+        not b:HasPendingMerge() and #b.units == 3 and b:CountUnits("mage", 2) == 2 and b:CountUnits("mage", 1) == 1
+        and (b.units[1].slot or 0) >= 1 and (b.units[2].slot or 0) >= 1 and (b.units[3].slot or 0) >= 1)
+
+    -- FlushMerges 在合星动画途中强制完成合星且不丢单位
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle
+    b:Summon("bow", 1, "S", false, { deferMerge = true })
+    b:Summon("bow", 1, "H", false, { deferMerge = true })
+    b:Summon("bow", 1, "C", false, { deferMerge = true })
+    for _ = 1, 30 do b:Update(0.02); if b.mergeAnim then break end end
+    assert(b.mergeAnim ~= nil)
+    b:FlushMerges()
+    check("FlushMerges finishes mid-animation cleanly", not b:HasPendingMerge() and #b.units == 1 and b.units[1].star == 2)
+
+    local Views = require("game/Views")
+    local bv = Views.BattleView { onClick = function() end }
+    local bvNoClick = Views.BattleView {}
+    check("BattleView defaults pointerEvents=auto when onClick is set",
+        bv.props.pointerEvents == "auto" and bvNoClick.props.pointerEvents == "none")
+end
+
 realPrint(string.format("test_logic: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end

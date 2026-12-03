@@ -117,6 +117,7 @@ function Game.Reset(opts)
     Game.lastRunMedals = 0
     Game.outcome = nil
     Game.resolveT = -1
+    Game.pendingPostResolve = false
     Game.applied = {}
     Game.autoStartT = -1
     Game.autoThrowT = 0.6
@@ -241,6 +242,8 @@ end
 ---------------------------------------------------------------------------
 function Game.Busy()
     return Game.tray.rolling or Game.resolveT >= 0
+        or (Game.summonIdx <= #(Game.summonQ or {}))
+        or (Game.battle and Game.battle.HasPendingMerge and Game.battle:HasPendingMerge())
 end
 
 function Game.CanThrow()
@@ -562,14 +565,7 @@ local function stepResolve(dt)
     end
     if t >= S.close and Game.summonIdx > #Game.summonQ then
         Game.resolveT = -1
-        if Game.isTutorial then
-            Game.tutorialWaitingResolve = false
-            if Game.tutorialStep == 1 then Game.tutorialStep = 2
-            elseif Game.tutorialStep == 3 then Game.tutorialStep = 4
-            elseif Game.tutorialStep == 5 then Game.tutorialStep = 6 end
-        elseif Game.throwsLeft <= 0 then
-            Game.autoStartT = Config.AUTO_START_DELAY
-        end
+        Game.pendingPostResolve = true
         Game.dirty = true
     end
 end
@@ -1056,6 +1052,7 @@ function Game.ExportRun()
     if Game.state == "over" or Game.state == "win" or Game.state == "title" then
         if not Game.HasActiveRun() then return nil end
     end
+    if Game.battle and Game.battle.FlushMerges then Game.battle:FlushMerges() end
     local units = {}
     for _, u in ipairs(Game.battle.units) do
         local eq = {}
@@ -1181,7 +1178,7 @@ local function stepSim(dt)
         while Game.summonT <= 0 and Game.summonIdx <= #Game.summonQ do
             local sq = Game.summonQ[Game.summonIdx]
             Game.summonIdx = Game.summonIdx + 1
-            Game.battle:Summon(sq.unit, sq.star, sq.suit, sq.divine)
+            Game.battle:Summon(sq.unit, sq.star, sq.suit, sq.divine, { deferMerge = true })
             Game.summonT = Game.summonT + gap
         end
         if Game.summonIdx > #Game.summonQ then
@@ -1189,12 +1186,26 @@ local function stepSim(dt)
             Game.summonIdx = 1
         end
     end
+    Game.battle.summonBusy = (Game.summonIdx <= #Game.summonQ)
     for i = 1, Game.tray.count do
         local o = Game.tray.items[i]
         if o.lift and o.lift > 0 then o.lift = o.lift + dt end
     end
 
     Game.battle:Update(dt)
+
+    if Game.pendingPostResolve and not Game.Busy() then
+        Game.pendingPostResolve = false
+        if Game.isTutorial then
+            Game.tutorialWaitingResolve = false
+            if Game.tutorialStep == 1 then Game.tutorialStep = 2
+            elseif Game.tutorialStep == 3 then Game.tutorialStep = 4
+            elseif Game.tutorialStep == 5 then Game.tutorialStep = 6 end
+        elseif Game.throwsLeft <= 0 then
+            Game.autoStartT = Config.AUTO_START_DELAY
+        end
+        Game.dirty = true
+    end
 
     if Game.state == "prep" then
         if Game.autoMode and Game.CanThrow() then

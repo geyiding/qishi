@@ -81,6 +81,10 @@ function Battle:Reset()
     self.shake = 0
     self.time = 0
     self.boss = nil
+    self.mergeAnim = nil
+    self.mergeDelay = 0
+    self.mergePending = false
+    self.summonBusy = false
     self:RecalcSynergy()
 end
 
@@ -435,6 +439,10 @@ function Battle:GetUnitStats(u)
     return unitStats(self, u)
 end
 
+function Battle:GetUnitSpeedMul(u)
+    return unitSpeedMul(self, u)
+end
+
 function Battle:AttachEquip(unitIdx, equipId)
     local u = self.units[unitIdx]
     local eq = Config.EQUIPS and Config.EQUIPS[equipId]
@@ -487,10 +495,132 @@ function Battle:StarUpFx(u)
     if self.game and self.game.Emit then self.game.Emit("merge") end
 end
 
-function Battle:Summon(type, star, suit, divine)
+local function findMergeTriple(self)
+    local need = Config.MERGE_COUNT or 3
+    for _, cand in ipairs(self.units) do
+        local st = cand.star or 1
+        if st < 3 and self:CountUnits(cand.type, st) >= need then
+            local all = {}
+            for i, u in ipairs(self.units) do
+                if u.type == cand.type and (u.star or 1) == st then
+                    all[#all + 1] = i
+                end
+            end
+            local keepIdx = all[1]
+            for _, i in ipairs(all) do
+                local u, ku = self.units[i], self.units[keepIdx]
+                local uReal, kReal = (u.slot or 0) > 0, (ku.slot or 0) > 0
+                if (uReal and not kReal)
+                    or (uReal == kReal and (u.absorbLv or 0) > (ku.absorbLv or 0)) then
+                    keepIdx = i
+                end
+            end
+            local donorIdxs = {}
+            for _, i in ipairs(all) do
+                if i ~= keepIdx and #donorIdxs < need - 1 then
+                    donorIdxs[#donorIdxs + 1] = i
+                end
+            end
+            return keepIdx, donorIdxs
+        end
+    end
+end
+
+local function settleOverflowSlots(self)
+    for _, u in ipairs(self.units) do
+        if not u.slot or u.slot == 0 then
+            local s = freeSlot(self, u.row)
+            if s then
+                u.slot = s
+                u.homeX = Battle.SLOT_X[s]
+                u.homeY = u.row == "front" and Battle.FRONT_Y or Battle.BACK_Y
+                u.x, u.y = u.homeX, u.homeY
+            end
+        end
+    end
+end
+
+local function finishMergeAnim(self)
+    local anim = self.mergeAnim
+    if not anim then return end
+    self.mergeAnim = nil
+    local keep = anim.keep
+    for _, d in ipairs(anim.donors) do
+        d.merging = nil
+        self:Burst(keep.x, keep.y - 16, 10, Config.FACES[keep.type].color, 90, 2.5)
+        absorbEquips(self, keep, d)
+    end
+    keep.star = anim.nextStar
+    refreshUnit(self, keep)
+    keep.summonT = 0.16
+    self:StarUpFx(keep)
+    checkPromotion(self, keep)
+    settleOverflowSlots(self)
+    self:RecalcSynergy()
+    if findMergeTriple(self) then
+        self.mergePending = true
+        self.mergeDelay = 0.28
+    else
+        self.mergePending = false
+        self.mergeDelay = 0
+    end
+end
+
+local function startNextMergeAnim(self)
+    local keepIdx, donorIdxs = findMergeTriple(self)
+    if not keepIdx or not donorIdxs or #donorIdxs == 0 then
+        self.mergePending = false
+        self.mergeDelay = 0
+        return false
+    end
+    local keep = self.units[keepIdx]
+    table.sort(donorIdxs, function(a, b) return a > b end)
+    local donors = {}
+    for _, idx in ipairs(donorIdxs) do
+        local d = table.remove(self.units, idx)
+        d.merging = true
+        self:Burst(d.x, d.y - 16, 10, Config.FACES[d.type].color, 90, 2.5)
+        self:Vfx("teleport_flash", d.x, d.y - Battle.CARD_H * 0.5, { scale = 0.85, silent = true })
+        donors[#donors + 1] = d
+    end
+    self:Particle("ring", keep.x, keep.y - Battle.CARD_H * 0.45, 0, 0, 0.45, 36, Config.PAL.luck)
+    self.mergeAnim = { keep = keep, donors = donors, t = 0, dur = 0.48, nextStar = (keep.star or 1) + 1 }
+    self.mergePending = false
+    return true
+end
+
+function Battle:HasPendingMerge()
+    return self.mergeAnim ~= nil or self.mergePending == true
+end
+
+function Battle:FlushMerges()
+    if self.mergeAnim then finishMergeAnim(self) end
+    while true do
+        local keepIdx, donorIdxs = findMergeTriple(self)
+        if not keepIdx or not donorIdxs or #donorIdxs == 0 then break end
+        local keep = self.units[keepIdx]
+        table.sort(donorIdxs, function(a, b) return a > b end)
+        for _, idx in ipairs(donorIdxs) do
+            local d = table.remove(self.units, idx)
+            self:Burst(d.x, d.y - 16, 10, Config.FACES[d.type].color, 90, 2.5)
+            absorbEquips(self, keep, d)
+        end
+        keep.star = (keep.star or 1) + 1
+        refreshUnit(self, keep)
+        self:StarUpFx(keep)
+        checkPromotion(self, keep)
+    end
+    settleOverflowSlots(self)
+    self.mergeDelay = 0
+    self.mergePending = false
+    self:RecalcSynergy()
+end
+
+function Battle:Summon(type, star, suit, divine, opts)
     star = math.min(star, 3)
     suit = suit or "S"
-    if star < 3 and self:CountUnits(type, star) >= Config.MERGE_COUNT - 1 then
+    local deferMerge = opts and opts.deferMerge == true
+    if not deferMerge and star < 3 and self:CountUnits(type, star) >= Config.MERGE_COUNT - 1 then
         local keep, removeIdx
         for i, u in ipairs(self.units) do
             if u.type == type and u.star == star then
@@ -516,9 +646,23 @@ function Battle:Summon(type, star, suit, divine)
 
     local row = Config.UNITS[type].row
     local slot = freeSlot(self, row)
-    if slot then
-        local hx = Battle.SLOT_X[slot]
-        local hy = row == "front" and Battle.FRONT_Y or Battle.BACK_Y
+    local overflowTwin
+    if not slot and deferMerge and star < 3 and self:CountUnits(type, star) >= (Config.MERGE_COUNT or 3) - 1 then
+        for _, u in ipairs(self.units) do
+            if u.type == type and (u.star or 1) == star then overflowTwin = u break end
+        end
+    end
+    if slot or overflowTwin then
+        local hx, hy
+        if slot then
+            hx = Battle.SLOT_X[slot]
+            hy = row == "front" and Battle.FRONT_Y or Battle.BACK_Y
+        else
+            local oxDir = (overflowTwin.x > Battle.W - 64) and -22 or 22
+            hx = math.max(36, math.min(Battle.W - 36, overflowTwin.x + oxDir))
+            hy = overflowTwin.y + 8
+            slot = 0
+        end
         local u = {
             type = type, star = star, suit = suit, row = row, slot = slot, divine = divine == true,
             equips = {}, actCount = 0,
@@ -533,7 +677,12 @@ function Battle:Summon(type, star, suit, divine)
         self:Vfx("spawn_smoke", u.x, u.y - Battle.CARD_H * 0.5, { scale = 0.7, delay = 0.12, silent = true })
         if self.game and self.game.Emit then self.game.Emit("summon") end
         if star >= 2 then self:StarUpFx(u) end
-        if star < 3 and self:CountUnits(type, star) >= Config.MERGE_COUNT then
+        if deferMerge then
+            if findMergeTriple(self) then
+                self.mergePending = true
+                self.mergeDelay = 0.45
+            end
+        elseif star < 3 and self:CountUnits(type, star) >= Config.MERGE_COUNT then
             self:MergeChain(type, star)
         end
         checkPromotion(self, u)
@@ -592,6 +741,7 @@ end
 -- 波次与敌人
 ---------------------------------------------------------------------------
 function Battle:StartWave(n)
+    self:FlushMerges()
     self.isTutorialWave = (n == 0)
     self.wave = self.isTutorialWave and 1 or n
     self.queue = self.isTutorialWave and { "slime", "slime", "slime", "slime" } or Config.WaveList(n)
@@ -1176,6 +1326,17 @@ end
 
 function Battle:Update(dt)
     self.time = self.time + dt
+    if self.mergeAnim then
+        self.mergeAnim.t = self.mergeAnim.t + dt
+        if self.mergeAnim.t >= self.mergeAnim.dur then
+            finishMergeAnim(self)
+        end
+    elseif self.mergePending and not self.summonBusy then
+        self.mergeDelay = self.mergeDelay - dt
+        if self.mergeDelay <= 0 then
+            startNextMergeAnim(self)
+        end
+    end
     -- 光环攻速（战歌印记 / 战争指挥官）：每帧按距离给周围友军挂加成
     for _, u in ipairs(self.units) do u.auraSpdBonus = 0 end
     for _, src in ipairs(self.units) do
