@@ -104,6 +104,15 @@ local function prepare(out, S)
     else
         P.finalText = "本把没有召唤"
     end
+    if out.total > 0 and nFields > 0 then
+        P.confirmBtnText = string.format("★ 点击召唤 ×%d · 部署地形 ★", out.total)
+    elseif out.total > 0 then
+        P.confirmBtnText = "★ 点击召唤 ×" .. out.total .. " ★"
+    elseif nFields > 0 then
+        P.confirmBtnText = "★ 确认部署地形 ★"
+    else
+        P.confirmBtnText = "★ 确认继续 ★"
+    end
     P.legion = out.total >= 8
 
     -- 老虎机滚轮位置（每次停在目标签上，至少转 2 圈）
@@ -178,6 +187,8 @@ end
 local INK_BROWN = { 82, 42, 18, 255 }
 local GOLD_TEXT = { 255, 220, 102, 255 }
 local RIBBON_INK = { 96, 14, 14, 255 }
+local CONFIRM_TEXT_COL = { 255, 250, 224, 255 }
+local CONFIRM_STROKE_COL = { 84, 34, 6, 255 }
 
 local function imgW(nvg, key, cx, cy, w, a)
     local iw, ih = Assets.GetSize(nvg, key)
@@ -257,7 +268,10 @@ local function easeOutCubic(k) k = 1 - k; return 1 - k * k * k end
 function RevealView:Render(nvg)
     local out, S = Game.outcome, Game.reveal
     if not out or not S or Game.resolveT < 0 then return end
-    if self.prepFor ~= out then self.prep = prepare(out, S); self.prepFor = out end
+    if self.prepFor ~= out then
+        self.prep = prepare(out, S)
+        self.prepFor = out
+    end
     local P = self.prep
     local t = Game.resolveT
     local anchor = self.props.anchor and self.props.anchor()
@@ -266,7 +280,7 @@ function RevealView:Render(nvg)
     if l.w <= 0 or l.h <= 0 then return end
 
     local fade = min(1, t / 0.2)
-    if t > S.close - 0.45 then fade = max(0, (S.close - t) / 0.45) end
+    if Game.revealConfirmed and t > S.close - 0.38 then fade = max(0, (S.close - t) / 0.38) end
     if fade <= 0 then return end
 
     nvgSave(nvg)
@@ -578,18 +592,31 @@ function RevealView:Render(nvg)
         label(nvg, VW / 2, co.cy, #out.coinOrder == 0 and "本把未抓到幸运硬币" or "等待硬币翻面…", 9.5, { 236, 208, 158, 205 }, 1, NVG_ALIGN_CENTER)
     end
 
-    -- 底部木牌「点击跳过」
+    -- 底部动作区：演出中「点击跳过演出」，总览停住后切换为醒目金色「★ 点击召唤 ×N ★」手动确认按钮
     local sk = L.skip
-    local pulse = 0.72 + 0.28 * sin(Game.clock * 4)
-    if not Assets.Draw(nvg, "rv_skip", sk.cx - sk.w / 2, sk.cy - sk.h / 2, sk.w, sk.h, 1) then
-        nvgBeginPath(nvg); nvgRoundedRect(nvg, sk.cx - sk.w / 2, sk.cy - sk.h / 2, sk.w, sk.h, 8)
-        nvgFillColor(nvg, col(PAL.woodDark)); nvgFill(nvg)
-        nvgStrokeColor(nvg, col(PAL.brass)); nvgStrokeWidth(nvg, 1.5); nvgStroke(nvg)
+    local waiting = t >= S.summon and not Game.revealConfirmed
+    local pulse = 0.72 + 0.28 * sin(Game.clock * (waiting and 5 or 4))
+    if waiting then
+        local bw, bh, bcy = 188, 29, 451
+        nvgBeginPath(nvg); nvgRoundedRect(nvg, sk.cx - bw / 2 - 3, bcy - bh / 2 - 3, bw + 6, bh + 6, 13)
+        nvgFillColor(nvg, nvgRGBA(255, 214, 72, floor(55 * pulse))); nvgFill(nvg)
+        nvgBeginPath(nvg); nvgRoundedRect(nvg, sk.cx - bw / 2, bcy - bh / 2, bw, bh, 11)
+        nvgFillPaint(nvg, nvgLinearGradient(nvg, 0, bcy - bh / 2, 0, bcy + bh / 2,
+            nvgRGBA(246, 194, 58, 255), nvgRGBA(186, 112, 22, 255)))
+        nvgFill(nvg)
+        nvgStrokeColor(nvg, nvgRGBA(255, 240, 178, floor(220 + 35 * pulse))); nvgStrokeWidth(nvg, 1.8); nvgStroke(nvg)
+        Art.Text(nvg, sk.cx, bcy, P.confirmBtnText, 11.2, CONFIRM_TEXT_COL, 1, CONFIRM_STROKE_COL)
+    else
+        if not Assets.Draw(nvg, "rv_skip", sk.cx - sk.w / 2, sk.cy - sk.h / 2, sk.w, sk.h, 1) then
+            nvgBeginPath(nvg); nvgRoundedRect(nvg, sk.cx - sk.w / 2, sk.cy - sk.h / 2, sk.w, sk.h, 8)
+            nvgFillColor(nvg, col(PAL.woodDark)); nvgFill(nvg)
+            nvgStrokeColor(nvg, col(PAL.brass)); nvgStrokeWidth(nvg, 1.5); nvgStroke(nvg)
+        end
+        label(nvg, sk.cx, sk.cy, "◆ 点击看总览 ◆", 9.5, PAL.ivory, pulse, NVG_ALIGN_CENTER)
     end
-    label(nvg, sk.cx, sk.cy, t >= S.summon and "◆ 点击立即召唤 ◆" or "◆ 点击看总览 ◆", 9.5, PAL.ivory, pulse, NVG_ALIGN_CENTER)
 
     ---------------- 层 5：召唤庆典绶带 ----------------
-    local fsc = pop(t - S.summon)
+    local fsc = (Game.revealConfirmed and t >= S.summon) and pop(t - S.summon) or 0
     if fsc > 0 then
         local bn = L.banner
         local bw = bn.w * (P.legion and 1.08 or 1)

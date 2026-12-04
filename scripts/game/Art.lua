@@ -485,7 +485,7 @@ function Art.DrawUnit(nvg, u, x, y, s, t, rally, skinId)
             nvgBeginPath(nvg); nvgRoundedRect(nvg, -w / 2 - 1.5, -h - 1.5, w + 3, h + 3, w * 0.1)
             nvgStrokeColor(nvg, nvgRGBA(186, 110, 255, floor(230 * pp))); nvgStrokeWidth(nvg, 2.2); nvgStroke(nvg)
         end
-        -- 吸收等级徽章（卡牌顶边正中，不被相邻卡牌遮挡）+ 两侧印记小圆点
+        -- 吸收等级徽章（卡牌顶边正中，不被相邻卡牌遮挡）
         if (u.absorbLv or 0) > 0 and not isMinion then
             local br = max(7, w * 0.16)
             local bx, by = 0, -h - br * 0.15
@@ -495,13 +495,6 @@ function Art.DrawUnit(nvg, u, x, y, s, t, rally, skinId)
             local lv = min(u.absorbLv, 30)
             ABSORB_TXT[lv] = ABSORB_TXT[lv] or ("+" .. lv)
             Art.Text(nvg, bx, by, ABSORB_TXT[lv], br * 1.15, PAL.text, 1)
-            for i, iid in ipairs(u.imprints or {}) do
-                local im = Config.IMPRINTS[iid]
-                local ix = bx + (br + br * 0.55) * ((i % 2 == 1) and -1 or 1) * (i == 3 and 1.9 or 1)
-                fillCircle(nvg, ix, by, br * 0.42, col((im and im.col) or PAL.luck))
-                nvgBeginPath(nvg); nvgCircle(nvg, ix, by, br * 0.42)
-                nvgStrokeColor(nvg, nvgRGBA(255, 240, 200, 230)); nvgStrokeWidth(nvg, 1); nvgStroke(nvg)
-            end
         end
     end
     nvgRestore(nvg)
@@ -1238,6 +1231,41 @@ local function drawFieldChips(nvg, b, ox, oy, sx, sy, s)
 end
 
 local THREAT_LABEL_CACHE = {}
+--- 英雄/骸卫嘲讽光环可视化（展示实际嘲讽半径，直观辨识空挡漏怪风险）
+function Art.DrawTauntRings(nvg, b, ox, oy, sx, sy, s, t)
+    local fn = b and b.UnitTauntRadius
+    if not fn then return end
+    local pulse = 0.78 + 0.22 * sin((t or 0) * 2.6)
+    for _, u in ipairs(b.units or {}) do
+        if not u.dead and not u.merging then
+            local r = fn(u)
+            if r and r > 0 then
+                local cx, cy = ox + u.x * sx, oy + (u.y - 24) * sy
+                local rx, ry = r * sx, r * sy
+                nvgBeginPath(nvg); nvgEllipse(nvg, cx, cy, rx, ry)
+                nvgFillPaint(nvg, nvgRadialGradient(nvg, cx, cy, min(rx, ry) * 0.55, max(rx, ry),
+                    nvgRGBA(110, 195, 255, 0), nvgRGBA(110, 195, 255, floor(24 * pulse))))
+                nvgFill(nvg)
+                nvgStrokeColor(nvg, nvgRGBA(138, 214, 255, floor(125 * pulse)))
+                nvgStrokeWidth(nvg, 1.6 * s)
+                nvgStroke(nvg)
+            end
+        end
+    end
+    for _, m in ipairs(b.minions or {}) do
+        if not m.dead then
+            local r = fn(m)
+            if r and r > 0 then
+                local cx, cy = ox + m.x * sx, oy + (m.y - 16) * sy
+                nvgBeginPath(nvg); nvgEllipse(nvg, cx, cy, r * sx, r * sy)
+                nvgStrokeColor(nvg, nvgRGBA(182, 160, 224, floor(68 * pulse)))
+                nvgStrokeWidth(nvg, 1.05 * s)
+                nvgStroke(nvg)
+            end
+        end
+    end
+end
+
 --- 左上角「下波敌情预警」状态胶囊（零每帧分配）
 function Art.DrawWaveThreats(nvg, wave, ox, oy, sx, sy, s)
     local threats = Config.WaveThreats and Config.WaveThreats(wave)

@@ -103,6 +103,7 @@ local function runSuite(prefix)
                 renderAll()
                 frames = frames + 1
                 if hi == 3 and Game.resolveT > 1 then Game.SkipReveal() end
+                if Game.IsWaitingRevealConfirm and Game.IsWaitingRevealConfirm() then Game.ConfirmReveal() end
                 if Game.resolveT < 0 and not Game.tray.rolling and frames > 30 then break end
             end
             assert(Game.resolveT < 0, "reveal did not finish for hand " .. hi)

@@ -2401,38 +2401,28 @@ local function refreshHeroDetail()
         refs.heroSkillScroll:ScrollToTop()
     end
 
-    -- 已吸收 / 印记 / 装备成效区（图鉴模式预览该兵种作为祭品可提供的印记）
-    local maxImp = Config.MAX_IMPRINTS or 3
+    -- 已吸收属性与装备效果区（纯 20% 生命/攻击吸收，不附加印记特效）
     if live then
-        refs.heroAbsorbHeader:SetText("已吸收与装备效果")
+        refs.heroAbsorbHeader:SetText("已吸收属性与装备效果")
         local absLv = live.absorbLv or 0
         local absHp = math.floor((live.absorbHp or 0) + 0.5)
         local absAtk = math.floor((live.absorbAtk or 0) + 0.5)
         refs.heroAbsorbTag:SetText(absLv > 0 and string.format("Lv%d · +%dHP +%dATK", absLv, absHp, absAtk) or "未吸收")
         refs.heroAbsorbTag:SetFontColor(absLv > 0 and PAL.luck or PAL.textDim)
 
-        local imprints = live.imprints or {}
         local equips = live.equips or {}
         local mountDef = live.mount and Config.MOUNTS and Config.MOUNTS[live.mount]
-        local hasAny = absLv > 0 or #imprints > 0 or #equips > 0 or mountDef ~= nil
-        refs.heroAbsorbEmptyLbl:SetVisible(not hasAny)
-        if not hasAny then
-            refs.heroAbsorbEmptyLbl:SetText("尚未吸收或佩戴装备；点下方「献祭吸收」可吸取队友属性与印记")
-        end
-        for i = 1, maxImp do
-            local row = refs.heroImprintRows[i]
-            local iid = imprints[i]
-            local tier = (live.imprintTiers and live.imprintTiers[i]) or 1
-            local im = iid and (Config.ImprintScaled and Config.ImprintScaled(iid, tier) or Config.IMPRINTS[iid])
-            row.panel:SetVisible(im ~= nil)
-            if im then
-                row.icon.props.kind = im.icon or "star"
-                row.icon.props.emblem = true
-                local tName = tier > 1 and ("·" .. (im.tierName or "")) or ""
-                row.name:SetText("[" .. im.name .. tName .. "]")
-                row.name:SetFontColor(tier > 1 and (im.tierCol or im.col or PAL.luck) or (im.col or PAL.luck))
-                row.desc:SetText(im.desc)
+        local showSummaryLbl = (#equips == 0 and mountDef == nil)
+        refs.heroAbsorbEmptyLbl:SetVisible(showSummaryLbl)
+        if showSummaryLbl then
+            if absLv > 0 then
+                refs.heroAbsorbEmptyLbl:SetText(string.format("【纯属性吸收】累计 Lv%d：永久生命 +%d、攻击 +%d（无额外印记特效）", absLv, absHp, absAtk))
+            else
+                refs.heroAbsorbEmptyLbl:SetText("尚未吸收或佩戴装备；点下方「献祭吸收」可永久吸收队友 20% 生命与攻击")
             end
+        end
+        for _, row in ipairs(refs.heroImprintRows) do
+            row.panel:SetVisible(false)
         end
         if #equips > 0 then
             local eqDesc = {}
@@ -2455,23 +2445,13 @@ local function refreshHeroDetail()
         end
     else
         if refs.heroMountRow then refs.heroMountRow:Hide() end
-        refs.heroAbsorbHeader:SetText("献祭印记（按祭品星级 ×1.0 / ×1.5 / ×2.0）")
-        refs.heroAbsorbTag:SetText("第 1/3/5 级必出")
+        refs.heroAbsorbHeader:SetText("献祭吸收规则")
+        refs.heroAbsorbTag:SetText("纯属性 +20%")
         refs.heroAbsorbTag:SetFontColor(PAL.luck)
-        refs.heroAbsorbEmptyLbl:Hide()
-        local classImp = Config.CLASS_IMPRINTS[heroDetailKey] or {}
-        for i = 1, maxImp do
-            local row = refs.heroImprintRows[i]
-            local iid = classImp[i]
-            local im = iid and (Config.ImprintScaled and Config.ImprintScaled(iid, st) or Config.IMPRINTS[iid])
-            row.panel:SetVisible(im ~= nil)
-            if im then
-                row.icon.props.kind = im.icon or "star"
-                row.icon.props.emblem = true
-                row.name:SetText("[" .. im.name .. (st > 1 and ("·" .. (im.tierName or "")) or "") .. "]")
-                row.name:SetFontColor(st > 1 and (im.tierCol or im.col or PAL.luck) or (im.col or PAL.luck))
-                row.desc:SetText(im.desc)
-            end
+        refs.heroAbsorbEmptyLbl:SetVisible(true)
+        refs.heroAbsorbEmptyLbl:SetText("备战阶段献祭场上任意队友，令宿主永久吸收其 20% 当前生命与攻击（无额外印记特效，装备与坐骑无损继承/返还）")
+        for _, row in ipairs(refs.heroImprintRows) do
+            row.panel:SetVisible(false)
         end
         refs.heroEquipRow:Hide()
     end
@@ -3776,6 +3756,8 @@ function Screens.Build()
     Game.listeners.win = function() Audio.Play("win"); Audio.Vibrate(35) end
     Game.listeners.lose = function() Audio.Play("lose"); Audio.Vibrate(40) end
     Game.listeners.click = function() Audio.Play("click") end
+    Game.listeners.slot_tick = function() Audio.Play("slot_tick", 0.52) end
+    Game.listeners.slot_stop = function() Audio.Play("slot_stop", 0.72) end
 
     Screens.OnState()
     syncSettingsViews()

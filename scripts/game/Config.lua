@@ -66,9 +66,9 @@ Config.FACES = {
 
 -- 9 大我方英雄（开局默认 3 种：红锋罗兰 J / 晨盾亚瑟 K / 风语希尔 A；其余 6 种通过战后 3 选 1 构筑）+ 古墓骸卫
 Config.UNITS = {
-    sword    = { name = "红锋罗兰", shortName = "罗兰", archetype = "剑卫",     rank = "J", role = "近战",   starter = true,  row = "front", hp = 78,  atk = 14, cd = 0.82, range = 46,  aggroRange = 340, moveSpd = 76, cleaveR = 44, maxTargets = 3, kind = "melee_cleave",
-        canHitAir = false, pierce = false, counterTag = "仅对地 · 克人海横扫", weaknessTag = "不对空、难破重甲",
-        desc = "前排横扫剑士，主动迎敌最多顺劈 3 名敌人",
+    sword    = { name = "红锋罗兰", shortName = "罗兰", archetype = "剑卫",     rank = "J", role = "近战",   starter = true,  row = "front", hp = 92,  atk = 14, cd = 0.82, range = 46,  aggroRange = 135, moveSpd = 76, cleaveR = 44, maxTargets = 3, kind = "melee_cleave",
+        canHitAir = false, pierce = false, taunt = false, tauntR = 0, counterTag = "仅对地 · 克人海横扫", weaknessTag = "无嘲讽漏攻城怪、不对空",
+        desc = "前排横扫剑士，身板扎实但无嘲讽，只能清理正面迎来的巡逻怪",
         lore = "四叶草酒馆最热血的见习剑士，掷出幸运骰便拔剑冲锋，誓守王国第一道防线。",
         skillDesc = "主动迎敌近战横扫，副目标承受 65% 溅射伤害（仅对地）",
         starDesc = {
@@ -76,15 +76,15 @@ Config.UNITS = {
             [2] = "战力 ×3.4、攻速 +15%，顺劈增至共 4 名敌人",
             [3] = "战力 ×11.2、攻速 +35%，觉醒形态，顺劈增至共 5 名敌人",
         } },
-    shield   = { name = "晨盾亚瑟", shortName = "亚瑟", archetype = "圣盾骑士", rank = "K", role = "坦克",   starter = true,  row = "front", hp = 195, atk = 8,  cd = 1.05, range = 42,  aggroRange = 340, moveSpd = 66, taunt = true, knockback = 14, thorns = 0.25, kind = "tank_bash",
-        canHitAir = false, pierce = false, counterTag = "仅对地 · 嘲讽抗突袭", weaknessTag = "不对空、输出偏低",
-        desc = "重甲嘲讽坦克，盾击击退并反弹 25% 伤害（专克掘地突袭）",
+    shield   = { name = "晨盾亚瑟", shortName = "亚瑟", archetype = "圣盾骑士", rank = "K", role = "坦克",   starter = true,  row = "front", hp = 135, atk = 8,  cd = 1.05, range = 42,  aggroRange = 120, moveSpd = 66, taunt = true, tauntR = 135, knockback = 14, thorns = 0.25, kind = "tank_bash",
+        canHitAir = false, pierce = false, counterTag = "中距嘲讽(135) · 仅对地拦截", weaknessTag = "身板中等怕集火、不对空",
+        desc = "中距嘲讽坦克，拉住半径 135 内所有地面敌军与突袭怪，但较脆需队友续航",
         lore = "王城皇家卫队年轻队长，手握镀金四叶草大盾，以身躯挡下厄运军团重击。",
-        skillDesc = "重甲嘲讽拦截突袭与近战，盾击击退（14 距）并反弹 25% 伤害",
+        skillDesc = "开启半径 135 嘲讽光环强拉攻城怪与突袭怪，盾击击退（14 距）并反伤 25%",
         starDesc = {
-            [1] = "前排高血嘲讽反伤 25%，盾击击退近身敌人",
-            [2] = "战力 ×3.4（高额坦度）、攻速 +15%，反伤与击退压制更稳",
-            [3] = "战力 ×11.2、攻速 +35%，觉醒形态，城墙级铁壁盾阵",
+            [1] = "半径 135 嘲讽拉怪，反伤 25% 并击退近身敌人",
+            [2] = "战力 ×3.4、攻速 +15%，受伤触发邻近护盾光环",
+            [3] = "战力 ×11.2、攻速 +35%，觉醒形态，可转职专注硬度或扩圈控场",
         } },
     bow      = { name = "风语希尔", shortName = "希尔", archetype = "神射手",   rank = "A", role = "远程",   starter = true,  row = "back",  hp = 38,  atk = 12, cd = 0.58, range = 290, kind = "arrow",
         canHitAir = true, pierce = true, counterTag = "对空破甲 · 点杀重坦/魔龙", weaknessTag = "纯单体、极脆怕人海",
@@ -156,13 +156,13 @@ Config.UNITS = {
             [2] = "战力 ×3.4、攻速 +15%，鼓舞倍率 ×1.45（攻击 +41%、攻速 +36%）",
             [3] = "战力 ×11.2、攻速 +35%，觉醒形态，鼓舞倍率 ×1.90（攻击 +53%、攻速 +48%）",
         } },
-    minion   = { name = "古墓骸卫", shortName = "骸卫", archetype = "召唤物", role = "召唤物", starter = false, row = "front", hp = 38, atk = 8,  cd = 0.90, range = 38,  aggroRange = 360, moveSpd = 84, cleaveR = 24, maxTargets = 1, kind = "melee_cleave", isMinion = true,
-        canHitAir = false, pierce = false,
-        desc = "幽灯莉丝召唤出的前线古墓骷髅卫士（仅对地）" },
+    minion   = { name = "古墓骸卫", shortName = "骸卫", archetype = "召唤物", role = "召唤物", starter = false, row = "front", hp = 34, atk = 8,  cd = 0.90, range = 38,  aggroRange = 100, moveSpd = 84, cleaveR = 24, maxTargets = 1, kind = "melee_cleave", isMinion = true,
+        canHitAir = false, pierce = false, taunt = true, tauntR = 80,
+        desc = "幽灯莉丝召唤出的前线古墓骷髅卫士（仅对地，自带 80 半径微弱嘲讽拦路）" },
     -- 4 大跨兵种融合 4★ 神话英雄（皇冠★ 唯一王牌，每局上限 2 名；极致特化但保留短板）
     myth_paladin = { name = "圣殿神官", shortName = "神官", archetype = "神话·圣盾+牧师", rank = "MP", role = "神话", mythic = true, starter = false, row = "front",
-        hp = 230, atk = 11, cd = 0.92, range = 50, aggroRange = 350, moveSpd = 74, taunt = true, knockback = 18, thorns = 0.45, kind = "tank_bash",
-        canHitAir = false, pierce = false, counterTag = "仅对地 · 极境全队护盾壁垒", weaknessTag = "不对空、单核清场慢",
+        hp = 185, atk = 11, cd = 0.92, range = 50, aggroRange = 155, moveSpd = 74, taunt = true, tauntR = 185, knockback = 18, thorns = 0.45, kind = "tank_bash",
+        canHitAir = false, pierce = false, counterTag = "大距嘲讽(185) · 仅对地护盾壁垒", weaknessTag = "不对空、单核清场慢",
         desc = "3★晨盾+3★牧师双核融合：极境嘲讽反伤与全队护盾（不对空）",
         lore = "光辉与壁垒合二为一的圣殿化身，以金色大盾守护城邦最后防线。",
         skillDesc = "嘲讽引怪并击退 18 距（反伤 45%，仅对地），持盾期间全队套盾并降地面惩戒",
@@ -253,18 +253,18 @@ end
 --   备战阶段把一名英雄献祭给另一名英雄：宿主永久获得献祭者 40% 生命与攻击，吸收等级 +1；
 --   第 1 / 3 / 5 次吸收时从「献祭者职业」的印记池三选一（或放弃印记换取额外属性）。
 ---------------------------------------------------------------------------
-Config.ABSORB_RATIO = 0.40           -- 1★ 默认转移比例（兼容旧逻辑）
-Config.ABSORB_RATIO_BY_STAR = { 0.40, 0.50, 0.60 } -- 被吸收兵种按星级提升转移比例：1★40% / 2★50% / 3★60%
-Config.ABSORB_CONVERT_RATIO = 0.20   -- 放弃印记时额外转移比例
-Config.IMPRINT_LEVELS = { [1] = true, [3] = true, [5] = true }
-Config.IMPRINT_TIER_MUL = { 1.0, 1.5, 2.0 }        -- 印记品质倍率：1★普通×1.0 / 2★精良×1.5 / 3★传说×2.0
+Config.ABSORB_RATIO = 0.20           -- 献祭固定吸收被献祭英雄当前总属性的 20%（纯属性叠加，无额外特效）
+Config.ABSORB_RATIO_BY_STAR = { 0.20, 0.20, 0.20 }
+Config.ABSORB_CONVERT_RATIO = 0.20
+Config.IMPRINT_LEVELS = {}
+Config.IMPRINT_TIER_MUL = { 1.0, 1.5, 2.0 }
 Config.IMPRINT_TIER_NAME = { "普通", "精良", "传说" }
 Config.IMPRINT_TIER_COL = {
     Config.PAL.text,
     { 196, 136, 255, 255 },
     Config.PAL.luck,
 }
-Config.MAX_IMPRINTS = 3
+Config.MAX_IMPRINTS = 0
 
 -- 每条印记的字段与装备同构（hpPct / atkPct / spdPct / skillPct / lifesteal / dmgRed / critChance / critMul / thorns），
 -- 另有特殊字段：splashPct 溅射 / slowOnHit 命中减速 / bossDmg 首领增伤 / deathSummon 亡语召唤 /
@@ -525,11 +525,11 @@ Config.GILD_COST = 18                 -- 牌面镀金费用：为 3★/4★ 英�
 Config.PROMOTIONS = {
     sword    = {
         { id = "sword_berserk", name = "狂战剑圣", lifesteal = 0.20, splashPct = 0.30, atkPct = 0.20, desc = "吸血 20%，溅射 30%，攻击 +20%" },
-        { id = "sword_oath",    name = "守誓骑士", hpPct = 0.60, dmgRed = 0.20, taunt = true, desc = "生命 +60%，受伤 -20%，获得嘲讽" },
+        { id = "sword_oath",    name = "守誓骑士", hpPct = 0.45, dmgRed = 0.20, taunt = true, tauntR = 120, desc = "生命 +45%，受伤 -20%，获得 120 半径嘲讽" },
     },
     shield   = {
-        { id = "shield_bastion", name = "圣殿壁垒", hpPct = 0.50, startShield = 0.40, desc = "生命 +50%，开战护盾 40%" },
-        { id = "shield_avenger", name = "复仇铁卫", thorns = 0.40, atkPct = 0.50, desc = "反伤 +40%，攻击 +50%" },
+        { id = "shield_bastion", name = "圣殿壁垒", hpPct = 0.55, startShield = 0.40, tauntR = 85, desc = "生命 +55%，开战护盾 40%，嘲讽缩至近身 85" },
+        { id = "shield_avenger", name = "战吼铁卫", thorns = 0.30, tauntR = 210, tauntWeak = 0.15, desc = "嘲讽扩至 210，被嘲讽敌人攻击 -15%，反伤 +30%" },
     },
     bow      = {
         { id = "bow_storm",  name = "风暴游侠", doubleEvery = 3, spdPct = 0.15, desc = "每 3 次出手连射，攻速 +15%" },
@@ -604,10 +604,10 @@ Config.EQUIPS = {
         desc = "技能/召唤/治疗/鼓舞倍率+45%，攻速+12%",
     },
     thorns_crown = {
-        id = "thorns_crown", name = "荆棘王冠", tag = "反伤",
+        id = "thorns_crown", name = "荆棘王冠", tag = "嘲讽·反伤",
         icon = "equip_thorns_crown", col = { 238, 196, 86, 255 },
-        hpPct = 0.25, thorns = 0.35, deathBlastPct = 0.40,
-        desc = "HP+25%，受击反弹 35% 伤害；阵亡爆裂造成 40% 最大生命真伤",
+        hpPct = 0.25, thorns = 0.35, deathBlastPct = 0.40, taunt = true, tauntR = 110,
+        desc = "HP+25%，110 半径嘲讽光环，反伤 35%；阵亡爆裂 40% 最大生命真伤",
     },
     -- 传世红装（2 件基础装备锻造合成，仅占 1 格装备槽，带质变词条）
     relic_crimson_edge = {
@@ -625,8 +625,8 @@ Config.EQUIPS = {
     relic_aegis_crown = {
         id = "relic_aegis_crown", name = "不朽圣铠", tag = "红装·圣铠", tier = "relic",
         icon = "relic_aegis_crown", col = { 255, 152, 76, 255 },
-        hpPct = 0.95, dmgRed = 0.35, thorns = 0.65, startShield = 0.45, deathBlastPct = 0.60,
-        desc = "HP+95%，受伤-35%，反伤65%，开战45%护盾，阵亡60%真伤爆裂",
+        hpPct = 0.95, dmgRed = 0.35, thorns = 0.65, startShield = 0.45, deathBlastPct = 0.60, taunt = true, tauntR = 140,
+        desc = "HP+95%，140 半径嘲讽，受伤-35%，反伤65%，开战45%护盾，阵亡60%真伤爆裂",
     },
     relic_titan_cleaver = {
         id = "relic_titan_cleaver", name = "血狱重斧", tag = "红装·重斧", tier = "relic",
@@ -830,15 +830,15 @@ Config.COMBO_ORDER = { "loose", "pair", "straight", "leopard", "run4", "four", "
 -- 敌人（厄运军）
 ---------------------------------------------------------------------------
 Config.ENEMIES = {
-    slime    = { name = "厄运史莱姆", hp = 36,  spd = 36, atk = 8,  cd = 1.0, radius = 13, wallDmg = 1, gold = 1 },
-    skeleton = { name = "骷髅兵",     hp = 78,  spd = 30, atk = 12, cd = 1.05, radius = 13, wallDmg = 2, gold = 2 },
-    bat      = { name = "噩梦蝠",     hp = 28,  spd = 56, atk = 6,  cd = 0.8, radius = 11, wallDmg = 1, gold = 1, flying = true },
-    imp      = { name = "厄运火魔",   hp = 48,  spd = 32, atk = 11, cd = 1.35, range = 135, ranged = true, radius = 13, wallDmg = 2, gold = 2 },
-    swarm    = { name = "厄运小鬼潮", hp = 19,  spd = 50, atk = 5,  cd = 0.78, radius = 9, wallDmg = 1, gold = 1, isSwarm = true, spawnPack = 3 },
-    armored  = { name = "黑曜石重甲", hp = 150, spd = 22, atk = 17, cd = 1.25, radius = 16, wallDmg = 3, gold = 3, armor = 0.55 },
-    drake    = { name = "厄运魔龙",   hp = 120, spd = 33, atk = 16, cd = 1.20, radius = 16, wallDmg = 4, gold = 3, flying = true },
-    burrower = { name = "掘地毒爆魔", hp = 60,  spd = 45, atk = 14, cd = 0.95, radius = 13, wallDmg = 2, gold = 2, backlineDiver = true, deathBoom = 2.0 },
-    boss     = { name = "厄运骰魔",   hp = 1320, spd = 13, atk = 34, cd = 1.35, radius = 30, wallDmg = 8, gold = 30, boss = true },
+    slime    = { name = "厄运史莱姆", ai = "patrol", aggroR = 78,  hp = 36,  spd = 36, atk = 8,  cd = 1.0, radius = 13, wallDmg = 1, gold = 1 },
+    skeleton = { name = "骷髅兵",     ai = "patrol", aggroR = 96,  hp = 78,  spd = 30, atk = 12, cd = 1.05, radius = 13, wallDmg = 2, gold = 2 },
+    bat      = { name = "噩梦蝠",     ai = "air",    aggroR = 0,   hp = 28,  spd = 56, atk = 6,  cd = 0.8, radius = 11, wallDmg = 1, gold = 1, flying = true },
+    imp      = { name = "厄运火魔",   ai = "ranged", aggroR = 0,   hp = 48,  spd = 32, atk = 11, cd = 1.35, range = 135, ranged = true, radius = 13, wallDmg = 2, gold = 2 },
+    swarm    = { name = "厄运小鬼潮", ai = "siege",  aggroR = 0,   hp = 19,  spd = 50, atk = 5,  cd = 0.78, radius = 9, wallDmg = 1, gold = 1, isSwarm = true, spawnPack = 3 },
+    armored  = { name = "黑曜石重甲", ai = "siege",  aggroR = 0,   hp = 150, spd = 22, atk = 17, cd = 1.25, radius = 16, wallDmg = 3, gold = 3, armor = 0.55 },
+    drake    = { name = "厄运魔龙",   ai = "air",    aggroR = 0,   hp = 120, spd = 33, atk = 16, cd = 1.20, radius = 16, wallDmg = 4, gold = 3, flying = true },
+    burrower = { name = "掘地毒爆魔", ai = "diver",  aggroR = 0,   hp = 60,  spd = 45, atk = 14, cd = 0.95, radius = 13, wallDmg = 2, gold = 2, backlineDiver = true, deathBoom = 2.0 },
+    boss     = { name = "厄运骰魔",   ai = "siege",  aggroR = 52,  hp = 1320, spd = 13, atk = 34, cd = 1.35, radius = 30, wallDmg = 8, gold = 30, boss = true },
 }
 Config.ENEMIES.imp.fxPreset      = "fire_mage"     -- 火魔远程：火球弹道 + 小型爆炸
 Config.ENEMIES.skeleton.fxPreset = "warrior"

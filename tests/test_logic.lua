@@ -299,6 +299,7 @@ do
     local maxWave = 1
     for frame = 1, 30 * 500 do
         if Game.CanThrow() then Game.Throw() end
+        if Game.IsWaitingRevealConfirm() then Game.ConfirmReveal() end
         if Game.state == "reward" then Game.PickReward(math.random(3)) end
         if Game.state == "over" or Game.state == "win" then maxWave = math.max(maxWave, Game.wave); Game.Reset({ skipTutorial = true }) end
         Game.Update(frame % 200 == 0 and 5.0 or 1 / 30)
@@ -317,6 +318,7 @@ do
 
     local function waitStep(target)
         for _ = 1, 60 * 20 do
+            if Game.IsWaitingRevealConfirm() then Game.ConfirmReveal() end
             Game.Update(1 / 60)
             if Game.tutorialStep == target then return end
         end
@@ -525,6 +527,8 @@ do
     Game.reveal = { coins = 0, summon = 1, close = 2, cards = 0, dice = 0, lines = 0, slot = 0, slotEnd = 1, spins = {}, coinAt = {} }
     Game.revealMark = { cards = 0, dice = 0, lines = 0, spins = 0, coins = 0 }
     Game.applied = {}
+    Game.revealConfirmed = false
+    Game.ConfirmReveal()
     Game.Update(0.016)
     check("high dice combo >=3 grants MysteryBox", (Game.mysteryBoxes or 0) >= 1)
 
@@ -655,19 +659,30 @@ do
         { kind = "card", rank = "J", suit = "S" }, { kind = "card", rank = "A", suit = "H" },
         { kind = "die", type = "normal" }, { kind = "die", type = "normal" },
     } end
+    local ticks, stops = 0, 0
+    Game.listeners.slot_tick = function() ticks = ticks + 1 end
+    Game.listeners.slot_stop = function() stops = stops + 1 end
     Game.throwsLeft = 1
     Game.Throw()
     Combo.Grab = orig
     local summonedDuringReveal = false
     local everSummoned = false
-    for _ = 1, 60 * 20 do
+    for _ = 1, 60 * 12 do
+        Game.Update(1 / 60)
+    end
+    check("reveal waits at overview for manual summon without auto-summoning",
+        Game.IsWaitingRevealConfirm() and #Game.battle.units == 0 and ticks >= 4 and stops >= 2)
+    Game.ConfirmReveal()
+    for _ = 1, 60 * 4 do
         Game.Update(1 / 60)
         local revealVisible = Game.resolveT >= 0 and Game.reveal and Game.resolveT < Game.reveal.close
         if revealVisible and #Game.battle.units > 0 then summonedDuringReveal = true end
         if #Game.battle.units > 0 then everSummoned = true end
         if Game.resolveT < 0 and everSummoned then break end
     end
-    check("units are summoned only after the result overlay fades", everSummoned and not summonedDuringReveal)
+    Game.listeners.slot_tick = nil
+    Game.listeners.slot_stop = nil
+    check("units are summoned only after manual confirm and fade-out", everSummoned and not summonedDuringReveal)
 end
 
 -- 14. 全量重置游戏进度 Game.ResetAllProgress()
@@ -732,13 +747,13 @@ do
     check("first SkipReveal pauses at summon overview instead of closing",
         jumped1 and math.abs(Game.resolveT - Game.reveal.summon) < 0.05 and #Game.battle.units == 0)
     local jumped2 = Game.SkipReveal()
-    check("second SkipReveal advances into close fade-out",
-        jumped2 and Game.resolveT >= Game.reveal.close - 0.4)
+    check("second SkipReveal triggers ConfirmReveal into close fade-out",
+        jumped2 and Game.revealConfirmed and Game.resolveT >= Game.reveal.close - 0.4)
     for _ = 1, 60 do Game.Update(1 / 60) end
     check("summon units land after second tap fade-out", Game.resolveT < 0 and #Game.battle.units > 0)
 end
 
--- 16. 流派系统：吸收献祭 / 印记 / 阵营羁绊 / 同花色翻倍 / 3★ 晋升 / 存档往返
+-- 16. 流派系统：纯 20% 献祭吸收 / 阵营羁绊 / 同花色翻倍 / 3★ 晋升 / 存档往返
 do
     local Battle = require("game/Battle")
     Game.Init()
@@ -750,16 +765,13 @@ do
     local hp0, atk0 = b:GetUnitStats(host)
     local ok, _, needImprint = Game.AbsorbUnit(2, 1)
     local hp1, atk1 = b:GetUnitStats(host)
-    check("absorb removes donor and grows host by ~40% of donor stats",
-        ok and #b.units == 1 and host.absorbLv == 1 and hp1 > hp0 and atk1 > atk0
-        and math.abs((hp1 - hp0) - Config.UNITS.bow.hp * 0.4) < 2)
-    check("first absorb offers 3 imprints led by donor class",
-        needImprint and Game.pendingImprint and #Game.pendingImprint.offers == 3
-        and Game.pendingImprint.offers[1] == Config.CLASS_IMPRINTS.bow[1])
-    Game.PickImprint(1)
-    check("picked imprint attaches to host", host.imprints and host.imprints[1] == "rapid" and Game.pendingImprint == nil)
+    check("absorb transfers 20% of donor stats directly without imprint popup",
+        ok and not needImprint and Game.pendingImprint == nil
+        and #b.units == 1 and host.absorbLv == 1 and hp1 > hp0 and atk1 > atk0
+        and math.abs((hp1 - hp0) - Config.UNITS.bow.hp * 0.20) < 2)
     local eb = Battle.UnitBonuses(host)
-    check("imprint bonus flows into unit bonuses", eb.spdPct >= 0.2 - 1e-6)
+    check("pure 20% absorb adds zero dmgRed/thorns/splash/spd imprints",
+        eb.dmgRed == 0 and eb.thorns == 0 and eb.splashPct == 0 and eb.spdPct == 0)
 
     -- 献祭需要备战阶段
     Game.state = "battle"
@@ -788,24 +800,23 @@ do
     local atkAfter = select(2, b:GetUnitStats(m))
     check("promotion applies and leaves queue", m.promo == "mage_star" and atkAfter > atkBefore * 1.5 and Game.NextPendingPromotion() == nil)
 
-    -- 合星继承吸收与印记
+    -- 合星保留吸收数值与等级
     Game.Reset({ skipTutorial = true })
     b = Game.battle
     b:Summon("sword", 1, "S")
     b:Summon("priest", 1, "H")
     Game.AbsorbUnit(2, 1)
-    Game.PickImprint(1)
     b:Summon("sword", 1, "D")
     b:Summon("sword", 1, "C")
     local merged = b.units[1]
-    check("merge keeps absorb level and imprints", #b.units == 1 and merged.star == 2 and merged.absorbLv == 1 and merged.imprints[1] == "mending")
+    check("merge keeps absorb level and pure stats", #b.units == 1 and merged.star == 2 and merged.absorbLv == 1 and (merged.absorbHp or 0) > 0)
 
     -- 存档往返
     local run = Game.ExportRun()
     Game.ImportRun(run)
     local r = Game.battle.units[1]
-    check("save/load preserves absorb, imprints and promo fields",
-        r and r.absorbLv == 1 and r.imprints[1] == "mending" and (r.absorbHp or 0) > 0)
+    check("save/load preserves absorb and promo fields",
+        r and r.absorbLv == 1 and (r.absorbHp or 0) > 0)
 end
 
 -- 17. 分段召唤→落地→合星动画 & 满排溢出合成 & BattleView 指针响应
@@ -863,7 +874,7 @@ do
         bv.props.pointerEvents == "auto" and bvNoClick.props.pointerEvents == "none")
 end
 
--- 18. 星级差异化吸收（1★40%普通 / 2★50%精良×1.5 / 3★60%传说×2.0+继承转职）与技能摘要
+-- 18. 统一 20% 星级属性吸收（无转职继承/无额外特效）与技能摘要
 do
     local Battle = require("game/Battle")
     Game.Reset({ skipTutorial = true })
@@ -871,50 +882,37 @@ do
     b:Summon("bow", 1, "S")
     b:Summon("shield", 2, "H")
     local host = b.units[1]
-    local hp0, atk0 = b:GetUnitStats(host)
-    local ok2, _, need2, info2 = b:Absorb(2, 1)
-    -- 也走 Game.AbsorbUnit 测完整流程（先重新开一局测 Game.AbsorbUnit + PickImprint）
-    Game.Reset({ skipTutorial = true })
-    b = Game.battle
-    b:Summon("bow", 1, "S")
-    b:Summon("shield", 2, "H")
-    host = b.units[1]
-    hp0, atk0 = b:GetUnitStats(host)
-    local ok, _, needImprint = Game.AbsorbUnit(2, 1)
-    local hp1, atk1 = b:GetUnitStats(host)
-    local expGainHp = Config.UNITS.shield.hp * Config.STAR_MUL[2] * 0.50
-    check("2-star donor transfers 50% stats, +2 absorbLv and guaranteed tier-2 imprint",
-        ok and ok2 and need2 and needImprint and host.absorbLv == 2
+    local hp0 = b:GetUnitStats(host)
+    local ok, _, needImprint, info2 = Game.AbsorbUnit(2, 1)
+    local hp1 = b:GetUnitStats(host)
+    local expGainHp = Config.UNITS.shield.hp * Config.STAR_MUL[2] * 0.20
+    check("2-star donor transfers 20% current stats and +2 absorbLv without imprint",
+        ok and not needImprint and host.absorbLv == 2
         and math.abs((hp1 - hp0) - expGainHp) < 2
-        and Game.pendingImprint and Game.pendingImprint.tier == 2 and info2.tier == 2)
-    Game.PickImprint(1) -- shield 1st imprint = bulwark (15% * 1.5 = 22.5%)
-    local eb2 = Battle.UnitBonuses(host)
-    check("tier-2 imprint scales dmgRed by 1.5x",
-        host.imprintTiers[1] == 2 and math.abs(eb2.dmgRed - 0.15 * 1.5) < 1e-5)
+        and Game.pendingImprint == nil and info2 == nil)
 
-    -- 3★ 献祭：60% 属性、absorbLv +3、传说印记(2.0x) 并继承转职
+    -- 3★ 献祭：同样纯吸收 20% 属性、absorbLv +3，不继承转职也不触发印记
     Game.Reset({ skipTutorial = true })
     b = Game.battle
     b:Summon("bow", 1, "S")
     b:Summon("sword", 3, "H")
     host = b.units[1]
     Game.PromoteUnit(b.units[2], 1) -- sword_berserk
-    local hpB, atkB = b:GetUnitStats(host)
+    local hpB = b:GetUnitStats(host)
     local ok3, _, need3 = Game.AbsorbUnit(2, 1)
-    local hpA, atkA = b:GetUnitStats(host)
-    local expHp3 = Config.UNITS.sword.hp * Config.STAR_MUL[3] * 0.60
-    check("3-star donor transfers 60% stats, +3 absorbLv, inherits promo and tier-3 imprint",
-        ok3 and need3 and host.absorbLv == 3 and host.promo == "sword_berserk"
+    local hpA = b:GetUnitStats(host)
+    local expHp3 = Config.UNITS.sword.hp * Config.STAR_MUL[3] * 0.20
+    check("3-star donor transfers 20% stats and +3 absorbLv without promo/imprint",
+        ok3 and not need3 and host.absorbLv == 3 and host.promo == nil
         and math.abs((hpA - hpB) - expHp3) < 2
-        and Game.pendingImprint and Game.pendingImprint.tier == 3)
-    Game.PickImprint(1) -- sword 1st = whirl (远程仅获 +8%*2.0=+16% 攻速，不叠加溅射；仅继承 sword_berserk 30%)
+        and Game.pendingImprint == nil)
     local eb3 = Battle.UnitBonuses(host)
-    check("tier-3 imprint doubles bonus and save/load keeps imprintTiers",
-        math.abs(eb3.spdPct - 0.16) < 1e-5 and math.abs(eb3.splashPct - 0.30) < 1e-5)
+    check("3-star absorb keeps pure stats with zero imprint buffs",
+        eb3.spdPct == 0 and eb3.splashPct == 0 and eb3.dmgRed == 0)
     local saved = Game.ExportRun()
     Game.ImportRun(saved)
     local rl = Game.battle.units[1]
-    check("ImportRun restores imprintTiers", rl and rl.imprintTiers and rl.imprintTiers[1] == 3)
+    check("ImportRun restores pure absorbLv and absorbHp", rl and rl.absorbLv == 3 and (rl.absorbHp or 0) > 0)
 
     -- 全部 9 大英雄 1★~3★ 技能摘要完整
     local allSummaryOk = true
@@ -1056,11 +1054,11 @@ do
     check("FindAvailableFusions detects 3* shield + 3* priest",
         #fusions == 1 and fusions[1].recipe.id == "myth_paladin")
     local okFuse, msgFuse = Game.FuseMythic("myth_paladin")
-    check("FuseMythic creates 4* myth_paladin inheriting equips/imprints/mounts",
+    check("FuseMythic creates 4* myth_paladin inheriting equips/absorb/mounts",
         okFuse and #b.units == 1 and b.units[1].type == "myth_paladin" and b.units[1].star == 4
         and #(b.units[1].equips or {}) == 2 and #Game.equipInventory == 1
         and b.units[1].mount == "mount_warhorse" and #Game.mountInventory == 1
-        and #(b.units[1].imprints or {}) == 1 and b.units[1].absorbLv == 2,
+        and b.units[1].absorbHp == 150 and b.units[1].absorbLv == 2,
         tostring(msgFuse))
 
     -- 再融合第 2 名神话（神射+女巫）→ 成功，并测试每局上限 2 名阻断第 3 名
@@ -1315,6 +1313,95 @@ do
     check("WaveThreats labels waves 3/4/6/7/8/10 accurately and caps at 4",
         hasThreat(wt3, "swarm") and hasThreat(wt4, "armor") and hasThreat(wt6, "air")
         and hasThreat(wt7, "diver") and #wt8 == 4 and #wt10 == 4 and hasThreat(wt10, "boss"))
+end
+
+-- 25) 距离仇恨与嘲讽半径体系（攻城怪无视非嘲讽、巡逻怪看警戒半径、嘲讽半径与肉度取舍）
+do
+    local Battle = require("game/Battle")
+    -- 攻城怪 armored(siege) 贴脸无嘲讽剑卫也会直接无视并撞城墙
+    Game.Reset({ skipTutorial = true })
+    local b = Game.battle; b.active = true; b.queue = {}; b.queueIdx = 1
+    Game.state = "battle"; Game.wave = 4
+    b:Summon("sword", 1, "H")
+    local sw = b.units[1]
+    b:SpawnEnemy("armored")
+    local ar = b.enemies[#b.enemies]
+    ar.hp = 5000; ar.maxHp = 5000
+    ar.x = sw.x + 22; ar.y = b.FRONT_Y - 12
+    for _ = 1, 140 do b:Update(0.05); if b.wallHp < b.wallMax then break end end
+    check("Siege armored bypasses non-taunt sword to hit wall",
+        b.wallHp < b.wallMax and sw.hp == sw.maxHp)
+
+    -- 攻城怪进入晨盾亚瑟嘲讽圈 (135px) 会被强拉停步打坦克
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle; b.active = true; b.queue = {}; b.queueIdx = 1
+    Game.state = "battle"; Game.wave = 4
+    b:Summon("shield", 1, "H")
+    local sh = b.units[1] -- slot 1 x=35, y=286 -> ring center (35, 262), r=135
+    b:SpawnEnemy("armored")
+    local arIn = b.enemies[#b.enemies]
+    arIn.hp = 5000; arIn.maxHp = 5000
+    arIn.x = 130; arIn.y = 250 -- dist = sqrt(95^2 + 12^2) ~ 95.8 <= 135
+    for _ = 1, 60 do b:Update(0.05); if sh.hp < sh.maxHp then break end end
+    check("Taunt shield (r=135) pulls siege armored within radius",
+        sh.hp < sh.maxHp and b.wallHp == b.wallMax)
+
+    -- 攻城怪在嘲讽圈外（另一边路 x=320, dist ~ 285 > 135）不会被拉住，直接撞墙
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle; b.active = true; b.queue = {}; b.queueIdx = 1
+    Game.state = "battle"; Game.wave = 4
+    b:Summon("shield", 1, "H")
+    local shFar = b.units[1]
+    b:SpawnEnemy("armored")
+    local arOut = b.enemies[#b.enemies]
+    arOut.hp = 5000; arOut.maxHp = 5000
+    arOut.x = 320; arOut.y = 250
+    for _ = 1, 160 do b:Update(0.05); if b.wallHp < b.wallMax then break end end
+    check("Siege armored outside taunt radius slips down open lane to wall",
+        b.wallHp < b.wallMax and shFar.hp == shFar.maxHp)
+
+    -- 巡逻怪 slime(aggroR=78)：近路会拐打剑卫，远边路 (>78) 直接漏向城墙
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle; b.active = true; b.queue = {}; b.queueIdx = 1
+    Game.state = "battle"; Game.wave = 1
+    b:Summon("sword", 1, "H")
+    local swP = b.units[1] -- (35, 262)
+    b:SpawnEnemy("slime")
+    local slNear = b.enemies[#b.enemies]
+    slNear.hp = 5000; slNear.maxHp = 5000
+    slNear.x = 75; slNear.y = 240 -- dist ~ 45.7 <= 78
+    for _ = 1, 60 do b:Update(0.05); if swP.hp < swP.maxHp then break end end
+    check("Patrol slime engages nearby sword within aggroR=78", swP.hp < swP.maxHp and b.wallHp == b.wallMax)
+
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle; b.active = true; b.queue = {}; b.queueIdx = 1
+    Game.state = "battle"; Game.wave = 1
+    b:Summon("sword", 1, "H")
+    local swFar = b.units[1]
+    b:SpawnEnemy("slime")
+    local slFar = b.enemies[#b.enemies]
+    slFar.hp = 5000; slFar.maxHp = 5000
+    slFar.x = 325; slFar.y = 240 -- dist from center slot3 (151,262) = 175 > sword.aggroRange(135) & > aggroR(78)
+    for _ = 1, 140 do b:Update(0.05); if b.wallHp < b.wallMax then break end end
+    check("Patrol slime outside aggroR=78 ignores hero and hits wall", b.wallHp < b.wallMax and swFar.hp == swFar.maxHp)
+
+    -- 3★ 转职与装备的嘲讽半径与肉度取舍
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle
+    b:Summon("shield", 3, "H")
+    local shB = b.units[1]
+    check("Base shield taunt radius is 135", Battle.UnitTauntRadius(shB) == 135)
+    Game.PromoteUnit(shB, 1) -- shield_bastion -> 85
+    check("shield_bastion narrows taunt radius to 85", Battle.UnitTauntRadius(shB) == 85)
+    b:Summon("shield", 3, "S")
+    local shA = b.units[2]
+    Game.PromoteUnit(shA, 2) -- shield_avenger -> 210
+    check("shield_avenger expands taunt radius to 210", Battle.UnitTauntRadius(shA) == 210)
+    b:Summon("mage", 1, "C")
+    local mg = b.units[3]
+    check("Mage defaults to zero taunt radius", Battle.UnitTauntRadius(mg) == 0)
+    mg.equips = { "thorns_crown" }
+    check("thorns_crown equips 110 taunt radius", Battle.UnitTauntRadius(mg) == 110)
 end
 
 realPrint(string.format("test_logic: %d passed, %d failed", pass, fail))

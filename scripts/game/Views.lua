@@ -128,6 +128,7 @@ function BattleView:Render(nvg)
     nvgScissor(nvg, l.x, l.y, l.w, l.h)
     Art.DrawField(nvg, ox, oy, sx, sy, W, H, t, b.wallHp / b.wallMax)
     Art.DrawFieldLayer(nvg, b, ox, oy, sx, sy, s, t)
+    if Art.DrawTauntRings then Art.DrawTauntRings(nvg, b, ox, oy, sx, sy, s, t) end
     Art.DrawWallBar(nvg, ox, oy, sx, sy, W, H, b.wallHp, b.wallMax)
     drawParticles(nvg, b, ox, oy, sx, sy, s, true)
     drawVfxLayer(nvg, b, ox, oy, sx, sy, s, true)

@@ -117,6 +117,8 @@ function Game.Reset(opts)
     Game.lastRunMedals = 0
     Game.outcome = nil
     Game.resolveT = -1
+    Game.revealConfirmed = false
+    Game.revealAutoWait = 0
     Game.pendingPostResolve = false
     Game.applied = {}
     Game.autoStartT = -1
@@ -399,9 +401,16 @@ local function buildSchedule(out)
         t = t + REVEAL.emptySlot
     else
         local per = math.max(REVEAL.spinMin, math.min(REVEAL.spinMax, REVEAL.spinBudget / math.max(1, out.draws)))
+        local poolN = math.max(1, #out.pool)
+        local p = 0
         t = t + REVEAL.spinFirst
         for k = 1, out.draws do
-            S.spins[k] = { start = t - (k == 1 and REVEAL.spinFirst or 0), stop = t + per }
+            local sl = out.slots[k]
+            local target = (sl and sl.ticket or 1) - 1
+            local loops = (k == 1) and 3 or 2
+            local steps = loops * poolN + ((target - (p % poolN)) % poolN)
+            S.spins[k] = { start = t - (k == 1 and REVEAL.spinFirst or 0), stop = t + per, steps = steps }
+            p = p + steps
             t = t + per
         end
         S.spinDur = per
@@ -414,7 +423,7 @@ local function buildSchedule(out)
         t = t + REVEAL.coinStep
     end
     S.summon = t
-    S.close = t + REVEAL.summonHold
+    S.close = t + 0.38
     return S
 end
 
@@ -423,8 +432,10 @@ local function beginResolve()
     local out = Combo.Resolve(tray.items, tray.count)
     Game.outcome = out
     Game.reveal = buildSchedule(out)
-    Game.revealMark = { cards = 0, dice = 0, lines = 0, spins = 0, coins = 0 }
+    Game.revealMark = { cards = 0, dice = 0, lines = 0, spins = 0, coins = 0, spinSteps = {} }
     Game.resolveT = 0
+    Game.revealConfirmed = false
+    Game.revealAutoWait = 0
     Game.applied.summon = false
     for i = 1, tray.count do
         local o = tray.items[i]
@@ -441,23 +452,62 @@ local function beginResolve()
         #out.pool, #out.dice, out.draws, out.total, #out.coins))
 end
 
---- 两段式点击弹窗：演出中点击看完整总览；总览中再点击淡出并召唤
+function Game.IsWaitingRevealConfirm()
+    return Game.resolveT >= 0 and Game.reveal ~= nil and not Game.revealConfirmed and Game.resolveT >= Game.reveal.summon
+end
+
+local applySummon
+
+--- 手动确认召唤：总览停留期间由玩家点击触发，淡出并落子
+function Game.ConfirmReveal()
+    if Game.resolveT < 0 or not Game.reveal or Game.revealConfirmed then return false end
+    local out, S, M, tray = Game.outcome, Game.reveal, Game.revealMark, Game.tray
+    Game.revealConfirmed = true
+    Game.resolveT = S.summon
+    if out and M and tray then
+        local nPool, nFieldC = #out.pool, #(out.fieldCards or {})
+        M.cards = nPool + nFieldC + #out.curseIdx
+        M.dice, M.lines, M.spins, M.coins = #out.dice, #out.lines, #S.spins, #out.coinOrder
+        for i = 1, #out.pool do
+            local o = tray.items[out.pool[i].idx]
+            if o then o.glow = Config.PAL.luck; o.glowT = o.glowT or 0 end
+        end
+        for _, fc in ipairs(out.fieldCards or {}) do
+            local o = tray.items[fc.idx]
+            if o then o.glow = (Config.FACES[fc.fieldType] and Config.FACES[fc.fieldType].color) or Config.PAL.good; o.glowT = o.glowT or 0 end
+        end
+        for _, d in ipairs(out.dice) do
+            local o = tray.items[d.idx]
+            if o then o.glow = d.curse and Config.PAL.doom or Config.PAL.luck; o.glowT = o.glowT or 0 end
+        end
+        for _, c in ipairs(out.coinOrder) do
+            local o = tray.items[c.idx]
+            if o then o.glow = c.good and Config.PAL.luck or (c.good == false and Config.PAL.bad or nil); o.glowT = o.glowT or 0 end
+        end
+    end
+    if not Game.applied.summon then
+        applySummon()
+    else
+        Game.dirty = true
+    end
+    return true
+end
+
+--- 两段式点击弹窗：演出中点击直达总览等待确认；总览中再点击立即确认召唤并淡出
 function Game.SkipReveal()
     if Game.resolveT >= 0 and Game.reveal then
         if Game.resolveT < Game.reveal.summon then
             Game.resolveT = Game.reveal.summon
             Game.dirty = true
             return true
-        elseif Game.resolveT < Game.reveal.close - 0.35 then
-            Game.resolveT = Game.reveal.close - 0.35
-            Game.dirty = true
-            return true
+        elseif not Game.revealConfirmed then
+            return Game.ConfirmReveal()
         end
     end
     return false
 end
 
-local function applySummon()
+applySummon = function()
     local out, tray, b = Game.outcome, Game.tray, Game.battle
     Game.applied.summon = true
     if out.gold > 0 then Game.AddGold(out.gold, Battle.W / 2, Battle.WALL_Y - 30) end
@@ -511,8 +561,12 @@ end
 
 local function stepResolve(dt)
     if Game.resolveT < 0 then return end
-    Game.resolveT = Game.resolveT + dt * (Game.autoMode and REVEAL.autoRate or 1)
     local out, S, M, tray = Game.outcome, Game.reveal, Game.revealMark, Game.tray
+    if not Game.revealConfirmed then
+        Game.resolveT = math.min(S.summon, Game.resolveT + dt * (Game.autoMode and REVEAL.autoRate or 1))
+    else
+        Game.resolveT = Game.resolveT + dt
+    end
     local t = Game.resolveT
 
     -- 牌桌联动：牌 / 骰 / 币 依次亮起（和弹窗同步）
@@ -546,9 +600,21 @@ local function stepResolve(dt)
         M.lines = M.lines + 1
         if out.lines[M.lines].key ~= "loose" then Game.Emit("combo") end
     end
+    M.spinSteps = M.spinSteps or {}
+    for k, sp in ipairs(S.spins) do
+        if t >= sp.start and t < sp.stop then
+            local frac = (t - sp.start) / math.max(0.01, sp.stop - sp.start)
+            local e = 1 - (1 - frac) * (1 - frac) * (1 - frac)
+            local step = math.floor(e * (sp.steps or 6))
+            if step > (M.spinSteps[k] or 0) then
+                M.spinSteps[k] = step
+                Game.Emit("slot_tick")
+            end
+        end
+    end
     while M.spins < #S.spins and t >= S.spins[M.spins + 1].stop do
         M.spins = M.spins + 1
-        Game.Emit("click")
+        Game.Emit("slot_stop")
     end
     while M.coins < #out.coinOrder and t >= S.coinAt[M.coins + 1] do
         M.coins = M.coins + 1
@@ -561,13 +627,19 @@ local function stepResolve(dt)
         Game.Emit("coin")
     end
 
-    if not Game.applied.summon and t >= S.summon then
-        -- 跳过时补齐所有亮起状态
+    if t >= S.summon and not Game.revealConfirmed then
         M.cards, M.dice, M.lines, M.spins, M.coins = nCards, #out.dice, #out.lines, #S.spins, #out.coinOrder
-        applySummon()
+        if Game.autoMode then
+            Game.revealAutoWait = (Game.revealAutoWait or 0) + dt
+            if Game.revealAutoWait >= 0.55 then
+                Game.ConfirmReveal()
+                return
+            end
+        end
     end
-    if t >= S.close and Game.summonIdx > #Game.summonQ then
+    if Game.revealConfirmed and t >= S.close and Game.summonIdx > #Game.summonQ then
         Game.resolveT = -1
+        Game.revealConfirmed = false
         Game.pendingPostResolve = true
         Game.dirty = true
     end
@@ -700,80 +772,28 @@ function Game.CanAbsorb()
     return true
 end
 
---- 献祭 donor 给 host；需要选印记时写入 Game.pendingImprint
+--- 献祭 donor 给 host：纯吸收被献祭英雄当前 20% 生命与攻击（无印记弹窗或额外特效）
 function Game.AbsorbUnit(donorIdx, hostIdx)
     local ok, why = Game.CanAbsorb()
     if not ok then return false, why end
     local donor = Game.battle.units[donorIdx]
     local host = Game.battle.units[hostIdx]
     if not donor or not host then return false, "无效目标" end
-    local base = Config.UNITS[donor.type]
-    local mul = Config.STAR_MUL[donor.star or 1] or 1
-    local cr = Config.ABSORB_CONVERT_RATIO or 0.2
-    local convertHp = (base.hp * mul + (donor.absorbHp or 0)) * cr
-    local convertAtk = (base.atk * mul + (donor.absorbAtk or 0)) * cr
-    local donorStar = donor.star or 1
-    local donorType = donor.type
-    local okA, msg, needImprint, info = Game.battle:Absorb(donorIdx, hostIdx)
+    local okA, msg, _, info = Game.battle:Absorb(donorIdx, hostIdx)
     if not okA then return false, msg end
-    if needImprint then
-        local offers, used = {}, {}
-        for _, iid in ipairs(host.imprints or {}) do used[iid] = true end
-        for _, iid in ipairs(Config.CLASS_IMPRINTS[donorType] or {}) do
-            if not used[iid] then offers[#offers + 1] = iid; used[iid] = true end
-        end
-        local pool = {}
-        for _, iid in ipairs(Config.IMPRINT_ORDER) do if not used[iid] then pool[#pool + 1] = iid end end
-        while #offers < 3 and #pool > 0 do
-            offers[#offers + 1] = table.remove(pool, math.random(#pool))
-        end
-        Game.pendingImprint = {
-            host = host, offers = offers, convertHp = convertHp, convertAtk = convertAtk,
-            donorType = donorType, donorStar = (info and info.donorStar) or donorStar,
-            tier = (info and info.tier) or donorStar,
-            gainHp = (info and info.gainHp) or 0, gainAtk = (info and info.gainAtk) or 0,
-        }
-    end
+    Game.pendingImprint = nil
+    local gHp = math.floor((info and info.gainHp or 0) + 0.5)
+    local gAtk = math.floor((info and info.gainAtk or 0) + 0.5)
     Game.dirty = true
     Game.Emit("save")
-    return true, msg, needImprint
+    Game.ShowToast(string.format("吸收成功！+%d 生命 / +%d 攻击", gHp, gAtk), true)
+    return true, msg, false
 end
 
---- 选择印记（idx = 1..3），或 "convert" 放弃印记换取额外属性
-function Game.PickImprint(choice)
-    local pi = Game.pendingImprint
-    if not pi or not pi.host then return false end
-    local host = pi.host
+--- 已取消印记系统：保留安全空接口以防旧引用调用
+function Game.PickImprint(_)
     Game.pendingImprint = nil
-    if not unitIndex(host) then return false end
-    local oldMax = math.max(1, host.maxHp or 1)
-    local ratio = math.max(0, math.min(1, (host.hp or oldMax) / oldMax))
-    local label
-    if choice == "convert" then
-        host.absorbHp = (host.absorbHp or 0) + (pi.convertHp or 0)
-        host.absorbAtk = (host.absorbAtk or 0) + (pi.convertAtk or 0)
-        label = "属性强化"
-    else
-        local iid = pi.offers[choice]
-        if not iid or not Config.IMPRINTS[iid] then return false end
-        host.imprints = host.imprints or {}
-        host.imprintTiers = host.imprintTiers or {}
-        if #host.imprints < (Config.MAX_IMPRINTS or 3) then
-            host.imprints[#host.imprints + 1] = iid
-            host.imprintTiers[#host.imprints] = pi.tier or 1
-        end
-        local scIm = Config.ImprintScaled and Config.ImprintScaled(iid, pi.tier or 1)
-        label = "印记·" .. (scIm and scIm.name or Config.IMPRINTS[iid].name)
-    end
-    local newMax = Game.battle:GetUnitStats(host)
-    host.maxHp = newMax
-    host.hp = math.max(1, math.floor(newMax * ratio + 0.5))
-    Game.battle:Vfx("rune_circle", host.x, host.y - Battle.CARD_H * 0.5, { scale = 0.9 })
-    Game.battle:Float(host.x, host.y - Battle.CARD_H - 10, label, Config.PAL.luck, 14)
-    Game.Emit("combo")
-    Game.dirty = true
-    Game.Emit("save")
-    return true
+    return false
 end
 
 function Game.QueuePromotion(u)

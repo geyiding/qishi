@@ -22,8 +22,10 @@ Audio.SFX = {
     wall_hit = "audio/sfx/core_wall_hit.mp3",
     curse    = "audio/sfx/core_curse.mp3",
     purify   = "audio/sfx/core_purify.mp3",
-    win      = "audio/sfx/core_win.mp3",
-    lose     = "audio/sfx/core_lose.mp3",
+    win       = "audio/sfx/core_win.mp3",
+    lose      = "audio/sfx/core_lose.mp3",
+    slot_tick = "audio/sfx/core_slot_tick.mp3",
+    slot_stop = "audio/sfx/core_slot_stop.mp3",
 }
 
 local scene_ = nil
@@ -51,7 +53,9 @@ local THROTTLE = {
     bounce   = 0.055,
     summon   = 0.055,
     coin     = 0.055,
-    click    = 0.04,
+    click     = 0.04,
+    slot_tick = 0.045,
+    slot_stop = 0.05,
 }
 
 local function ensureSources()

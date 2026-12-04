@@ -288,10 +288,6 @@ local function equipBonuses(u)
     if u.mount and Config.MOUNTS and Config.MOUNTS[u.mount] then
         addBonus(b, Config.MOUNTS[u.mount], false, u)
     end
-    for idx, iid in ipairs(u.imprints or {}) do
-        local tier = (u.imprintTiers and u.imprintTiers[idx]) or 1
-        addBonus(b, Config.ImprintScaled and Config.ImprintScaled(iid, tier) or Config.IMPRINTS[iid], false, u)
-    end
     if u.promo then addBonus(b, Config.PROMO_BY_ID[u.promo], false, u) end
     if u.type ~= "minion" or u.owner then addBonus(b, TEAM, false, u) end
     if u.auraSpdBonus and u.auraSpdBonus > 0 then b.spdPct = b.spdPct + u.auraSpdBonus end
@@ -459,14 +455,14 @@ function Battle:SuitSynergyActive(suit)
     return (SUIT_COUNT[suit] or 0) >= (Config.SUIT_SYNERGY_NEED or 3)
 end
 
---- 吸收献祭：donor 献祭给 host，返回 ok, msg, needImprint, info
+--- 吸收献祭：donor 献祭给 host，固定吸收 20% 当前生命与攻击（无印记弹窗或额外特效）
 function Battle:Absorb(donorIdx, hostIdx)
     local donor, host = self.units[donorIdx], self.units[hostIdx]
     if not donor or not host or donor == host then return false, "请选择另一名英雄作为宿主" end
     local donorStar = math.max(1, math.min(3, math.floor(tonumber(donor.star) or 1)))
     local base = Config.UNITS[donor.type]
     local mul = Config.STAR_MUL[donorStar] or 1
-    local ratio = (Config.ABSORB_RATIO_BY_STAR and Config.ABSORB_RATIO_BY_STAR[donorStar]) or Config.ABSORB_RATIO or 0.4
+    local ratio = Config.ABSORB_RATIO or 0.20
     local gainHp = (base.hp * mul + (donor.absorbHp or 0)) * ratio
     local gainAtk = (base.atk * mul + (donor.absorbAtk or 0)) * ratio
     local oldMax = math.max(1, host.maxHp or 1)
@@ -474,8 +470,7 @@ function Battle:Absorb(donorIdx, hostIdx)
     host.absorbHp = (host.absorbHp or 0) + gainHp
     host.absorbAtk = (host.absorbAtk or 0) + gainAtk
     host.absorbLv = (host.absorbLv or 0) + donorStar
-    if donorStar >= 3 and donor.promo and not host.promo then host.promo = donor.promo end
-    -- 献祭者装备/坐骑/镀金转交宿主（装备满槽进行囊），印记不直接转移而是通过印记选择按献祭星级品质获取
+    -- 献祭者装备/坐骑/镀金转交宿主（装备满槽进行囊）
     local maxSlots = Config.MAX_UNIT_EQUIPS or 2
     host.equips = host.equips or {}
     for _, eid in ipairs(donor.equips or {}) do
@@ -507,10 +502,8 @@ function Battle:Absorb(donorIdx, hostIdx)
     self:Burst(host.x, host.y - Battle.CARD_H * 0.5, 16, dc, 110, 3)
     self:Float(host.x, host.y - Battle.CARD_H - 8, "吸收 Lv" .. host.absorbLv, Config.PAL.luck, 14)
     if self.game and self.game.Emit then self.game.Emit("merge") end
-    local canMoreImprint = #(host.imprints or {}) < (Config.MAX_IMPRINTS or 3)
-    local needImprint = canMoreImprint and (donorStar >= 2 or Config.IMPRINT_LEVELS[host.absorbLv] == true)
     local info = { donorStar = donorStar, donorType = donor.type, gainHp = gainHp, gainAtk = gainAtk, tier = donorStar }
-    return true, "吸收成功", needImprint, info
+    return true, "吸收成功", false, info
 end
 
 function Battle:GetUnitStats(u)
@@ -1040,6 +1033,8 @@ function Battle:SpawnEnemy(kind)
             atk = def.atk * atkGrow * mult, cd = def.cd, cdT = 0,
             range = def.range or 0, ranged = def.ranged == true,
             radius = def.radius, flying = def.flying, isBoss = def.boss,
+            ai = def.ai or (def.flying and "air" or (def.ranged and "ranged" or "patrol")),
+            aggroR = def.aggroR or 0, tauntWeak = 0,
             armor = def.armor or 0, backlineDiver = def.backlineDiver == true,
             deathBoom = def.deathBoom or 0, isSwarm = def.isSwarm == true,
             flash = 0, dead = false, laneOff = (math.random() - 0.5) * 26, phase = math.random() * 6.28,
@@ -1278,6 +1273,9 @@ local function damageUnit(self, u, dmg, attacker)
         local miss = math.max(0, 1 - (u.hp or u.maxHp) / u.maxHp)
         totalRed = math.min(0.75, totalRed + miss * 0.40)
     end
+    if attacker and (attacker.tauntWeak or 0) > 0 then
+        dmg = dmg * (1 - attacker.tauntWeak)
+    end
     if totalRed > 0 then
         dmg = dmg * (1 - totalRed)
     end
@@ -1346,65 +1344,129 @@ local function forEachLivingAlly(self, fn)
     end
 end
 
-local function isTauntUnit(u)
+local function getUnitTauntInfo(u)
+    if not u then return 0, 0 end
     local def = Config.UNITS[u.type]
-    return (def and def.taunt) or (u.promo and Config.PROMO_BY_ID[u.promo] and Config.PROMO_BY_ID[u.promo].taunt) == true
+    local r = (def and def.taunt and (def.tauntR or 135)) or 0
+    local weak = 0
+    if u.promo and Config.PROMO_BY_ID and Config.PROMO_BY_ID[u.promo] then
+        local pr = Config.PROMO_BY_ID[u.promo]
+        if pr.tauntR ~= nil then r = pr.tauntR
+        elseif pr.taunt and r == 0 then r = 120 end
+        if pr.tauntWeak then weak = math.max(weak, pr.tauntWeak) end
+    end
+    for _, eid in ipairs(u.equips or {}) do
+        local eq = Config.EQUIPS and Config.EQUIPS[eid]
+        if eq and eq.tauntR and eq.tauntR > r then r = eq.tauntR end
+    end
+    return r, weak
+end
+Battle.UnitTauntRadius = function(u)
+    local r = getUnitTauntInfo(u)
+    return r
+end
+
+local function isTauntUnit(u)
+    return getUnitTauntInfo(u) > 0
+end
+
+local function allyDist(u, e)
+    local uy = u.y - (u.type == "minion" and 16 or 24)
+    local dx, dy = u.x - e.x, uy - e.y
+    return math.sqrt(dx * dx + dy * dy)
 end
 
 local function pickBlocker(self, e)
-    local best, bestD = nil, 1e9
-    if e.backlineDiver then
-        -- 掘地毒爆魔：优先被有「嘲讽」的铁壁前排拦截；否则直接绕过前排与召唤物直扑后排
-        for _, u in ipairs(self.units) do
-            if not u.dead and u.row == "front" and isTauntUnit(u) then
-                local d = math.abs(u.x - e.x) + math.max(0, u.y - e.y) * 0.35
-                if d < bestD then best, bestD = u, d end
+    local ai = e.ai or (e.backlineDiver and "diver" or "patrol")
+    -- 第一步：所有地面敌军先检测「嘲讽半径」强拉（掘地突袭仅限前排嘲讽拦截）
+    local bestTaunt, bestTD, bestWeak = nil, 1e9, 0
+    for _, u in ipairs(self.units) do
+        if not u.dead and (ai ~= "diver" or u.row == "front") then
+            local tr, tw = getUnitTauntInfo(u)
+            if tr > 0 then
+                local d = allyDist(u, e)
+                if d <= tr and d < bestTD then
+                    bestTaunt, bestTD, bestWeak = u, d, tw
+                end
             end
         end
-        if best then return best end
-        for pass = 1, 2 do
-            local row = pass == 1 and "back" or "front"
+    end
+    if ai ~= "diver" then
+        for _, m in ipairs(self.minions or {}) do
+            if not m.dead then
+                local tr, tw = getUnitTauntInfo(m)
+                if tr > 0 then
+                    local d = allyDist(m, e)
+                    if d <= tr and d < bestTD then
+                        bestTaunt, bestTD, bestWeak = m, d, tw
+                    end
+                end
+            end
+        end
+    end
+    if bestTaunt then
+        e.tauntWeak = bestWeak
+        return bestTaunt
+    end
+    e.tauntWeak = 0
+
+    -- 第二步：未被嘲讽时按怪物本性与警戒距离决断（攻城怪无视英雄直冲城墙，巡逻怪只打路过警戒圈内目标）
+    local best, bestD = nil, 1e9
+    if ai == "diver" then
+        if e.y > Battle.FRONT_Y - 140 then
             for _, u in ipairs(self.units) do
-                if not u.dead and u.row == row then
-                    local d = math.abs(u.x - e.x) + math.max(0, u.y - e.y) * 0.35
+                if not u.dead and u.row == "back" then
+                    local d = allyDist(u, e)
                     if d < bestD then best, bestD = u, d end
                 end
             end
             if best then return best end
-        end
-        return nil
-    end
-    -- 常规地面敌军：先看前排与召唤物，再看后排
-    for _, m in ipairs(self.minions or {}) do
-        if not m.dead then
-            local d = math.abs(m.x - e.x) + math.max(0, m.y - e.y) * 0.35 - 20
-            if d < bestD then best, bestD = m, d end
-        end
-    end
-    for pass = 1, 2 do
-        local row = pass == 1 and "front" or "back"
-        for _, u in ipairs(self.units) do
-            if not u.dead and u.row == row then
-                local d = math.abs(u.x - e.x) + math.max(0, u.y - e.y) * 0.35
-                if isTauntUnit(u) then d = d - 90 end
-                if d < bestD then best, bestD = u, d end
+            for _, u in ipairs(self.units) do
+                if not u.dead and u.row == "front" then
+                    local d = allyDist(u, e)
+                    if d <= 85 and d < bestD then best, bestD = u, d end
+                end
             end
         end
-        if best then return best end
+        return best
     end
+
+    local aggroR = e.aggroR or (ai == "patrol" and 80 or 0)
+    if aggroR <= 0 then return nil end
+
+    for _, m in ipairs(self.minions or {}) do
+        if not m.dead then
+            local d = allyDist(m, e)
+            if d <= aggroR and d < bestD then best, bestD = m, d end
+        end
+    end
+    for _, u in ipairs(self.units) do
+        if not u.dead then
+            local d = allyDist(u, e)
+            if d <= aggroR and d < bestD then best, bestD = u, d end
+        end
+    end
+    return best
 end
 
 local function pickRangedAllyTarget(self, e)
+    local bestTaunt, bestTD, bestWeak = nil, 1e9, 0
     local best, bestD = nil, 1e9
     forEachLivingAlly(self, function(u)
-        local uy = u.y - Battle.CARD_H * 0.5
-        local dx, dy = u.x - e.x, uy - e.y
-        local d = math.sqrt(dx * dx + dy * dy)
+        local d = allyDist(u, e)
         if d <= e.range then
-            local score = d - (isTauntUnit(u) and 80 or 0)
-            if score < bestD then best, bestD = u, score end
+            local tr, tw = getUnitTauntInfo(u)
+            if tr > 0 and d <= tr and d < bestTD then
+                bestTaunt, bestTD, bestWeak = u, d, tw
+            end
+            if d < bestD then best, bestD = u, d end
         end
     end)
+    if bestTaunt then
+        e.tauntWeak = bestWeak
+        return bestTaunt
+    end
+    e.tauntWeak = 0
     return best
 end
 
@@ -2157,7 +2219,7 @@ function Battle:Update(dt)
             else
             local curSpd = e.spd * ((frost and e.y >= 75 and e.y <= 265) and frostMul or 1) * (e.slowMul or 1)
             local rangedTarget = e.ranged and e.y >= Battle.ENGAGE_Y and pickRangedAllyTarget(self, e) or nil
-            local blocker = (not e.flying) and (not e.ranged) and e.y > Battle.FRONT_Y - 125 and pickBlocker(self, e) or nil
+            local blocker = (not e.flying) and (not e.ranged) and e.y > 40 and pickBlocker(self, e) or nil
             if rangedTarget then
                 e.cdT = e.cdT - dt
                 if e.cdT <= 0 then

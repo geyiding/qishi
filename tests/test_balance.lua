@@ -49,6 +49,9 @@ for run = 1, N do
         elseif Game.state == "reward" then
             Game.PickReward(math.random(3))
         end
+        if Game.IsWaitingRevealConfirm and Game.IsWaitingRevealConfirm() then
+            Game.ConfirmReveal()
+        end
         Game.Update(1 / 30)
     end
     if Game.state == "win" then wins = wins + 1 end
