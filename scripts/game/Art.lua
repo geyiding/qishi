@@ -649,6 +649,27 @@ function Art.DrawEnemy(nvg, e, x, y, s, t)
     if not Assets.Draw(nvg, "card_frame_enemy", -w / 2, -h, w, h, 1) then
         drawCardFrameFallback(nvg, w, h, ENEMY_WIN, true)
     end
+    if e.ai == "siege" or e.ai == "air" or fly then
+        local gp = 0.55 + 0.45 * sin(t * 5.2 + (e.phase or 0))
+        local cy = -h * 0.50
+        local auraR = w * 0.42
+        local cr, cg, cb = fly and 110 or 255, fly and 220 or 108, fly and 255 or 54
+        nvgBeginPath(nvg); nvgCircle(nvg, 0, cy, auraR)
+        nvgFillPaint(nvg, nvgRadialGradient(nvg, 0, cy, auraR * 0.08, auraR,
+            nvgRGBA(cr, cg, cb, floor(96 * gp)), nvgRGBA(cr, cg, cb, 0)))
+        nvgFill(nvg)
+        local dr = w * (0.17 + 0.035 * gp)
+        local ir = dr * 0.34
+        nvgBeginPath(nvg)
+        nvgMoveTo(nvg, 0, cy - dr); nvgLineTo(nvg, ir, cy - ir)
+        nvgLineTo(nvg, dr, cy);     nvgLineTo(nvg, ir, cy + ir)
+        nvgLineTo(nvg, 0, cy + dr); nvgLineTo(nvg, -ir, cy + ir)
+        nvgLineTo(nvg, -dr, cy);    nvgLineTo(nvg, -ir, cy - ir)
+        nvgClosePath(nvg)
+        nvgFillColor(nvg, nvgRGBA(255, 244, 210, floor(150 * gp))); nvgFill(nvg)
+        nvgStrokeColor(nvg, nvgRGBA(cr, cg, cb, floor(220 * gp))); nvgStrokeWidth(nvg, max(1, s)); nvgStroke(nvg)
+        fillCircle(nvg, 0, cy, dr * 0.24, nvgRGBA(255, 255, 240, floor(210 * gp)))
+    end
     if e.isBoss then
         Art.DrawStars(nvg, 3, 0, -h * 0.055, w * 0.095, 1, true)
     else
@@ -922,17 +943,25 @@ function Art.MiniCard(nvg, cx, cy, w, rank, suit, tilt)
 end
 
 local GLYPHS = {
-    loose    = { { "d", 1 }, { "d", 3 }, { "d", 6 } },
-    pair     = { { "d", 5 }, { "d", 5 } },
-    straight = { { "d", 3 }, { "d", 4 }, { "d", 5 } },
-    leopard  = { { "d", 4 }, { "d", 4 }, { "d", 4 } },
-    run4     = { { "d", 2 }, { "d", 3 }, { "d", 4 }, { "d", 5 } },
-    four     = { { "d", 6 }, { "d", 6 }, { "d", 6 }, { "d", 6 } },
-    run5     = { { "d", 1 }, { "d", 2 }, { "d", 3 }, { "d", 4 }, { "d", 5 } },
-    five     = { { "d", 5 }, { "d", 5 }, { "d", 5 }, { "d", 5 }, { "d", 5 } },
-    lucky    = { { "d", 6 }, { "d", 6 } },
-    run6     = { { "d", 1 }, { "d", 2 }, { "d", 3 }, { "d", 4 }, { "d", 5 }, { "d", 6 } },
-    sixkind  = { { "d", 6 }, { "d", 6 }, { "d", 6 }, { "d", 6 }, { "d", 6 }, { "d", 6 } },
+    normal_die  = { { "d", 3 } },
+    lead_die    = { { "d", 5 } },
+    gold_die    = { { "d", 6 } },
+    double_die  = { { "d", 4 }, { "d", 2 } },
+    haste_die   = { { "d", 2 }, { "d", 6 } },
+    doom_die    = { { "d", 1 } },
+    mystery_six = { { "d", 6 } },
+    coin_boost  = { { "d", 5 }, { "d", 5 } },
+    loose       = { { "d", 1 }, { "d", 3 }, { "d", 6 } },
+    pair        = { { "d", 5 }, { "d", 5 } },
+    straight    = { { "d", 3 }, { "d", 4 }, { "d", 5 } },
+    leopard     = { { "d", 4 }, { "d", 4 }, { "d", 4 } },
+    run4        = { { "d", 2 }, { "d", 3 }, { "d", 4 }, { "d", 5 } },
+    four        = { { "d", 6 }, { "d", 6 }, { "d", 6 }, { "d", 6 } },
+    run5        = { { "d", 1 }, { "d", 2 }, { "d", 3 }, { "d", 4 }, { "d", 5 } },
+    five        = { { "d", 5 }, { "d", 5 }, { "d", 5 }, { "d", 5 }, { "d", 5 } },
+    lucky       = { { "d", 6 } },
+    run6        = { { "d", 1 }, { "d", 2 }, { "d", 3 }, { "d", 4 }, { "d", 5 }, { "d", 6 } },
+    sixkind     = { { "d", 6 }, { "d", 6 }, { "d", 6 }, { "d", 6 }, { "d", 6 }, { "d", 6 } },
 }
 Art.GLYPHS = GLYPHS
 

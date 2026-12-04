@@ -52,6 +52,42 @@ function RevealView:Init(props)
     UI.Widget.Init(self, props)
     self.prepFor = nil
     self.prep = nil
+    self.inspectInfo = nil
+    self.hits = {
+        confirm = { x = 86, y = 434, w = 188, h = 32 },
+        items = {},
+        nItems = 0,
+    }
+end
+
+local function pushHit(hits, x, y, w, h, info)
+    if not info then return end
+    local idx = hits.nItems + 1
+    hits.nItems = idx
+    local slot = hits.items[idx]
+    if not slot then
+        slot = {}
+        hits.items[idx] = slot
+    end
+    slot.x, slot.y, slot.w, slot.h, slot.info = x, y, w, h, info
+end
+
+local function wrapLines(str, maxChars)
+    if not str or str == "" then return {} end
+    local lines, cur, cnt = {}, {}, 0
+    for _, cp in utf8.codes(str) do
+        local ch = utf8.char(cp)
+        local w = (cp < 128) and 0.55 or 1.0
+        if cnt + w > maxChars and #cur > 0 then
+            lines[#lines + 1] = table.concat(cur)
+            cur, cnt = { ch }, w
+        else
+            cur[#cur + 1] = ch
+            cnt = cnt + w
+        end
+    end
+    if #cur > 0 then lines[#lines + 1] = table.concat(cur) end
+    return lines
 end
 
 ---------------------------------------------------------------------------
@@ -64,33 +100,29 @@ local function utf8Width(s, size)
 end
 
 local function prepare(out, S)
-    local P = { addedAt = {}, removedAt = {}, starAt = {}, coins = {}, moreText = {} }
-    local best
-    local sumBonus = 0
-    local parts = { "保底 " .. out.base }
+    local P = {
+        addedAt = {}, removedAt = {}, starAt = {}, coins = {}, moreText = {},
+        cardInfo = {}, dieInfo = {}, resInfo = {}, coinInfo = {},
+    }
+    local badgeTxt = "无骰子"
     if #out.dice == 0 then
-        parts[#parts + 1] = "无骰子 +0"
+        P.formulaLeft = "无骰子保底 ="
     else
-        for _, l in ipairs(out.lines) do
-            sumBonus = sumBonus + (l.bonus or 0)
-            local info = Config.COMBOS[l.key]
-            local name = info and info.name or l.key
-            local txt = name .. " +" .. l.bonus
-            if not best or l.bonus > best.bonus then
-                best = { bonus = l.bonus, text = txt, at = S.lines, key = l.key }
-            end
+        local parts = { "骰点 " .. tostring(out.diePips or out.draws or 1) }
+        if (out.dieExtraDraws or 0) > 0 then
+            parts[#parts + 1] = "骰效 +" .. out.dieExtraDraws
         end
-        if #out.lines == 1 then
-            local l = out.lines[1]
-            local info = Config.COMBOS[l.key]
-            parts[#parts + 1] = (info and info.name or l.key) .. " +" .. sumBonus
+        if out.dieFxText then
+            badgeTxt = out.dieFxText
         else
-            parts[#parts + 1] = "骰子加成 +" .. sumBonus
+            local d1 = out.dice[1]
+            local dt = d1 and Config.DICE_TYPES[d1.type or "normal"]
+            badgeTxt = (dt and dt.name or "普通骰") .. " · " .. tostring(d1 and d1.value or out.draws) .. "点"
         end
+        P.formulaLeft = table.concat(parts, " + ") .. " ="
     end
-    P.formulaLeft = table.concat(parts, " + ") .. " ="
     P.formulaW = utf8Width(P.formulaLeft, 12.5) * 0.90
-    P.combo = best or { text = #out.dice == 0 and "无骰子" or "散骰 +1", at = S.lines, key = "none" }
+    P.combo = { text = badgeTxt, at = S.lines, key = "die" }
     P.totalText = "抽 ×" .. (#out.pool > 0 and out.draws or 0)
     P.noPool = #out.pool == 0
     local nFields = #(out.fields or {})
@@ -105,15 +137,74 @@ local function prepare(out, S)
         P.finalText = "本把没有召唤"
     end
     if out.total > 0 and nFields > 0 then
-        P.confirmBtnText = string.format("★ 点击召唤 ×%d · 部署地形 ★", out.total)
+        P.confirmBtnText = string.format("立即召唤 ×%d · 地形", out.total)
     elseif out.total > 0 then
-        P.confirmBtnText = "★ 点击召唤 ×" .. out.total .. " ★"
+        P.confirmBtnText = "立即召唤 ×" .. out.total
     elseif nFields > 0 then
-        P.confirmBtnText = "★ 确认部署地形 ★"
+        P.confirmBtnText = "确认部署地形"
     else
-        P.confirmBtnText = "★ 确认继续 ★"
+        P.confirmBtnText = "确认继续"
     end
     P.legion = out.total >= 8
+
+    -- 预生成可点击查看的详情文本（渲染零分配）
+    local nPool, nFieldC = #out.pool, #(out.fieldCards or {})
+    for i = 1, nPool do
+        local tk = out.pool[i]
+        local u = Config.UNITS[tk.unit]
+        local sd = Config.SUITS[tk.suit or "S"]
+        local desc = (u and u.counterTag or "") .. (u and u.weaknessTag and ("｜弱点：" .. u.weaknessTag) or "")
+        P.cardInfo[i] = {
+            title = (u and u.name or tk.unit) .. " · " .. (sd and sd.name or ""),
+            tag = (u and u.role or "英雄") .. (tk.wild and " · 万能签" or ""),
+            lines = wrapLines((sd and sd.desc or "") .. "。" .. desc, 23),
+        }
+    end
+    for i = 1, nFieldC do
+        local fc = out.fieldCards[i]
+        local fd = Config.FIELDS[fc.fieldType]
+        P.cardInfo[nPool + i] = {
+            title = fd and fd.name or fc.fieldType,
+            tag = "地形/机关",
+            lines = wrapLines(fd and fd.desc or "战场地形生效", 23),
+        }
+    end
+    for i = 1, #out.curseIdx do
+        P.cardInfo[nPool + nFieldC + i] = {
+            title = "骷髅诅咒",
+            tag = "厄运牌",
+            lines = wrapLines("抓到无法召唤且令城墙 -1，可在备战阶段花金币净化。", 23),
+        }
+    end
+    for i, d in ipairs(out.dice) do
+        local dt = Config.DICE_TYPES[d.type or "normal"]
+        P.dieInfo[i] = {
+            title = dt and dt.name or "骰子",
+            tag = tostring(d.value) .. " 点",
+            lines = wrapLines(dt and dt.desc or "掷出几点就抽几次召唤几名英雄", 23),
+        }
+    end
+    for j, r in ipairs(out.results or {}) do
+        local u = Config.UNITS[r.unit]
+        local sd = Config.SUITS[r.suit or "S"]
+        local st = Config.HeroStarStats and Config.HeroStarStats(r.unit, r.star or 1)
+        local statTxt = st and string.format("生命 %d / 攻击 %d。", st.hp, st.atk) or ""
+        P.resInfo[j] = {
+            title = (u and u.name or r.unit) .. " · " .. tostring(r.star or 1) .. "★",
+            tag = (sd and sd.name or "") .. " · " .. (u and u.role or ""),
+            lines = wrapLines(statTxt .. (u and u.counterTag or u and u.desc or ""), 23),
+        }
+    end
+    for k, c in ipairs(out.coinOrder or {}) do
+        local cd = Config.COINS[c.coinType]
+        local sideTxt = c.heads and "【本次正面】" or "【本次反面】"
+        local body = sideTxt .. "正面：" .. (cd and cd.heads or "无") .. "；反面：" .. (cd and cd.tails or "无")
+        P.coinInfo[k] = {
+            title = cd and cd.name or c.coinType,
+            tag = c.text or "",
+            lines = wrapLines(body, 23),
+        }
+    end
 
     -- 老虎机滚轮位置（每次停在目标签上，至少转 2 圈）
     local n = max(1, #out.pool)
@@ -187,8 +278,64 @@ end
 local INK_BROWN = { 82, 42, 18, 255 }
 local GOLD_TEXT = { 255, 220, 102, 255 }
 local RIBBON_INK = { 96, 14, 14, 255 }
-local CONFIRM_TEXT_COL = { 255, 250, 224, 255 }
-local CONFIRM_STROKE_COL = { 84, 34, 6, 255 }
+local CONFIRM_TEXT_COL = { 255, 232, 124, 255 }
+local CONFIRM_STROKE_COL = { 62, 24, 6, 255 }
+local SLICE_BTN = { 26, 66, 26, 66 }
+local SLICE_BTN_DST = { 7, 16, 7, 16 }
+local SLICE_PANEL = { 64, 64, 64, 64 }
+local SLICE_PANEL_DST = { 18, 18, 18, 18 }
+local TIP_HINT_COL = { 244, 216, 158, 255 }
+local TIP_HINT_STROKE = { 34, 16, 6, 235 }
+
+local function inRect(r, x, y)
+    return r and x >= r.x and x <= r.x + r.w and y >= r.y and y <= r.y + r.h
+end
+
+--- 结算界面点击处理：演播中点任意处直达总览；等待确认时仅点「立即召唤」触发召唤，点卡牌/骰子/硬币查看详情
+function RevealView:HandleClick(e)
+    if Game.resolveT < 0 or not Game.reveal then return end
+    if Game.resolveT < Game.reveal.summon then
+        self.inspectInfo = nil
+        Game.SkipReveal()
+        return
+    end
+    if not Game.IsWaitingRevealConfirm() then return end
+    if not e or not e.x or not e.y then
+        self.inspectInfo = nil
+        Game.ConfirmReveal()
+        return
+    end
+    local anchor = self.props.anchor and self.props.anchor()
+    if not anchor then return end
+    local l = anchor:GetAbsoluteLayout()
+    if l.w <= 0 or l.h <= 0 then return end
+    local s = min(l.w / VW, l.h / VH)
+    local ox = l.x + (l.w - VW * s) / 2
+    local oy = l.y + (l.h - VH * s) / 2
+    local vx, vy = (e.x - ox) / s, (e.y - oy) / s
+
+    if inRect(self.hits.confirm, vx, vy) then
+        self.inspectInfo = nil
+        Game.ConfirmReveal()
+        return
+    end
+    for i = self.hits.nItems, 1, -1 do
+        local h = self.hits.items[i]
+        if inRect(h, vx, vy) then
+            if self.inspectInfo == h.info then
+                self.inspectInfo = nil
+            else
+                self.inspectInfo = h.info
+            end
+            Game.Emit("click")
+            return
+        end
+    end
+    if self.inspectInfo then
+        self.inspectInfo = nil
+        Game.Emit("click")
+    end
+end
 
 local function imgW(nvg, key, cx, cy, w, a)
     local iw, ih = Assets.GetSize(nvg, key)
@@ -271,7 +418,9 @@ function RevealView:Render(nvg)
     if self.prepFor ~= out then
         self.prep = prepare(out, S)
         self.prepFor = out
+        self.inspectInfo = nil
     end
+    self.hits.nItems = 0
     local P = self.prep
     local t = Game.resolveT
     local anchor = self.props.anchor and self.props.anchor()
@@ -406,6 +555,7 @@ function RevealView:Render(nvg)
             local sc = pop(t - at)
             if sc > 0 then
                 local cx = x0 + (i - 1) * gap
+                pushHit(self.hits, cx - cw / 2 - 2, po.cy - ch / 2 - 2, cw + 4, ch + 4, P.cardInfo[i])
                 nvgSave(nvg); nvgTranslate(nvg, cx, po.cy); nvgScale(nvg, sc, sc)
                 if i <= nPool then
                     local tk = out.pool[i]
@@ -434,7 +584,7 @@ function RevealView:Render(nvg)
 
     -- ② 骰子区
     local diceA = (t >= S.dice - 0.1) and min(1, (t - S.dice + 0.1) / 0.2) or 0
-    Art.Text(nvg, L.diceRib.cx, L.diceRib.cy, "② 骰定抽数", 9.5, PAL.ivory, max(0.4, diceA), RIBBON_INK)
+    Art.Text(nvg, L.diceRib.cx, L.diceRib.cy, "② 骰点数", 9.5, PAL.ivory, max(0.4, diceA), RIBBON_INK)
     local db = L.diceBox
     if diceA > 0 then
         local nd = #out.dice
@@ -442,7 +592,7 @@ function RevealView:Render(nvg)
             label(nvg, db.x + db.w / 2, db.y + 18, "没抓到骰子", 10, INK_BROWN, diceA, NVG_ALIGN_CENTER)
         else
             local perRow = nd <= 3 and nd or 3
-            local size = nd <= 3 and 21 or 18
+            local size = nd <= 3 and 24 or 18
             local gap = size + 4
             for i, d in ipairs(out.dice) do
                 local sc = pop(t - P.dieAt[i])
@@ -452,6 +602,7 @@ function RevealView:Render(nvg)
                     local ci = (i - 1) % perRow
                     local cx = db.x + db.w / 2 - (inRow - 1) * gap / 2 + ci * gap
                     local cy = db.y + (nd <= 3 and 16 or 11) + row * (size + 3)
+                    pushHit(self.hits, cx - size / 2 - 4, cy - size / 2 - 4, size + 8, size + 8, P.dieInfo[i])
                     nvgSave(nvg); nvgTranslate(nvg, cx, cy); nvgScale(nvg, sc, sc)
                     Art.MiniDie(nvg, 0, 0, size, d.value, 0)
                     if d.curse then
@@ -492,11 +643,7 @@ function RevealView:Render(nvg)
         if tsc > 0 then
             local rx = lx + P.formulaW + 6 + totalBox / 2
             nvgSave(nvg); nvgTranslate(nvg, rx, -0.5); nvgScale(nvg, tsc, tsc)
-            local strokeC = { 104, 42, 8, 255 }
-            label(nvg, -0.6, 0.8, P.totalText, 15.5, strokeC, 1, NVG_ALIGN_CENTER)
-            label(nvg, 0.8, 0.8, P.totalText, 15.5, strokeC, 1, NVG_ALIGN_CENTER)
-            label(nvg, 0, -0.6, P.totalText, 15.5, strokeC, 1, NVG_ALIGN_CENTER)
-            label(nvg, 0, 0, P.totalText, 15.5, { 255, 206, 48, 255 }, 1, NVG_ALIGN_CENTER)
+            Art.Text(nvg, 0, 0, P.totalText, 15.5, { 255, 208, 44, 255 }, 1, { 72, 26, 4, 255 })
             nvgRestore(nvg)
         end
         nvgRestore(nvg)
@@ -531,6 +678,7 @@ function RevealView:Render(nvg)
                     local sc = pop(t - at)
                     local removed = P.removedAt[j] and t >= P.removedAt[j]
                     local starNow = (P.starAt[j] and t >= P.starAt[j]) and r.star or (r.star or 1)
+                    pushHit(self.hits, cx - R.cell / 2, cy - R.cell / 2, R.cell, R.cell, P.resInfo[j])
                     nvgSave(nvg); nvgTranslate(nvg, cx, cy); nvgScale(nvg, sc, sc)
                     resultCell(nvg, r, starNow, 0, 0, R.cell, 1, (t - at < 0.5), removed)
                     nvgRestore(nvg)
@@ -567,6 +715,7 @@ function RevealView:Render(nvg)
             local sc = pop(t - cv.at)
             if sc > 0 then
                 local cx, cy = cx0 + (k - 1) * slotW, co.cy - 5
+                pushHit(self.hits, cx - 18, cy - 16, 36, 36, P.coinInfo[k])
                 nvgSave(nvg); nvgTranslate(nvg, cx, cy); nvgScale(nvg, sc, sc)
                 if cv.good then
                     nvgBeginPath(nvg); nvgCircle(nvg, 0, 0, 16)
@@ -592,20 +741,21 @@ function RevealView:Render(nvg)
         label(nvg, VW / 2, co.cy, #out.coinOrder == 0 and "本把未抓到幸运硬币" or "等待硬币翻面…", 9.5, { 236, 208, 158, 205 }, 1, NVG_ALIGN_CENTER)
     end
 
-    -- 底部动作区：演出中「点击跳过演出」，总览停住后切换为醒目金色「★ 点击召唤 ×N ★」手动确认按钮
+    -- 底部动作区：演出中「点击看总览」，总览停住后统一使用「藏宝阁」风木金雕框按钮「立即召唤 ×N」
     local sk = L.skip
     local waiting = t >= S.summon and not Game.revealConfirmed
     local pulse = 0.72 + 0.28 * sin(Game.clock * (waiting and 5 or 4))
     if waiting then
-        local bw, bh, bcy = 188, 29, 451
-        nvgBeginPath(nvg); nvgRoundedRect(nvg, sk.cx - bw / 2 - 3, bcy - bh / 2 - 3, bw + 6, bh + 6, 13)
-        nvgFillColor(nvg, nvgRGBA(255, 214, 72, floor(55 * pulse))); nvgFill(nvg)
-        nvgBeginPath(nvg); nvgRoundedRect(nvg, sk.cx - bw / 2, bcy - bh / 2, bw, bh, 11)
-        nvgFillPaint(nvg, nvgLinearGradient(nvg, 0, bcy - bh / 2, 0, bcy + bh / 2,
-            nvgRGBA(246, 194, 58, 255), nvgRGBA(186, 112, 22, 255)))
-        nvgFill(nvg)
-        nvgStrokeColor(nvg, nvgRGBA(255, 240, 178, floor(220 + 35 * pulse))); nvgStrokeWidth(nvg, 1.8); nvgStroke(nvg)
-        Art.Text(nvg, sk.cx, bcy, P.confirmBtnText, 11.2, CONFIRM_TEXT_COL, 1, CONFIRM_STROKE_COL)
+        local c = self.hits.confirm
+        nvgBeginPath(nvg); nvgRoundedRect(nvg, c.x - 3, c.y - 3, c.w + 6, c.h + 6, 11)
+        nvgFillColor(nvg, nvgRGBA(255, 214, 78, floor(48 * pulse))); nvgFill(nvg)
+        if not Assets.DrawNineSlice(nvg, "ui_btn_secondary", c.x, c.y, c.w, c.h, SLICE_BTN, SLICE_BTN_DST, 1) then
+            nvgBeginPath(nvg); nvgRoundedRect(nvg, c.x, c.y, c.w, c.h, 10)
+            nvgFillColor(nvg, col(PAL.woodDark)); nvgFill(nvg)
+        end
+        nvgBeginPath(nvg); nvgRoundedRect(nvg, c.x, c.y, c.w, c.h, 10)
+        nvgStrokeColor(nvg, nvgRGBA(255, 218, 96, floor(195 + 60 * pulse))); nvgStrokeWidth(nvg, 1.4); nvgStroke(nvg)
+        Art.Text(nvg, c.x + c.w / 2, c.y + c.h / 2, P.confirmBtnText, 12.2, CONFIRM_TEXT_COL, 1, CONFIRM_STROKE_COL)
     else
         if not Assets.Draw(nvg, "rv_skip", sk.cx - sk.w / 2, sk.cy - sk.h / 2, sk.w, sk.h, 1) then
             nvgBeginPath(nvg); nvgRoundedRect(nvg, sk.cx - sk.w / 2, sk.cy - sk.h / 2, sk.w, sk.h, 8)
@@ -613,6 +763,27 @@ function RevealView:Render(nvg)
             nvgStrokeColor(nvg, col(PAL.brass)); nvgStrokeWidth(nvg, 1.5); nvgStroke(nvg)
         end
         label(nvg, sk.cx, sk.cy, "◆ 点击看总览 ◆", 9.5, PAL.ivory, pulse, NVG_ALIGN_CENTER)
+    end
+
+    -- 浮层查看卡片（点击卡/骰/币时展示效果，绝不误触召唤）
+    local info = waiting and self.inspectInfo or nil
+    if info then
+        local tx, ty, tw, th = 24, 276, 312, 112
+        nvgBeginPath(nvg); nvgRoundedRect(nvg, tx + 2, ty + 4, tw, th, 12)
+        nvgFillColor(nvg, nvgRGBA(8, 4, 12, 145)); nvgFill(nvg)
+        if not Assets.DrawNineSlice(nvg, "ui_panel", tx, ty, tw, th, SLICE_PANEL, SLICE_PANEL_DST, 1) then
+            nvgBeginPath(nvg); nvgRoundedRect(nvg, tx, ty, tw, th, 10)
+            nvgFillColor(nvg, col(PAL.woodDark)); nvgFill(nvg)
+            nvgStrokeColor(nvg, col(PAL.brass)); nvgStrokeWidth(nvg, 2); nvgStroke(nvg)
+        end
+        nvgBeginPath(nvg); nvgRoundedRect(nvg, tx + 10, ty + 10, tw - 20, 22, 5)
+        nvgFillColor(nvg, nvgRGBA(44, 24, 12, 235)); nvgFill(nvg)
+        label(nvg, tx + 16, ty + 21, info.title, 12.2, GOLD_TEXT, 1, NVG_ALIGN_LEFT)
+        label(nvg, tx + tw - 16, ty + 21, info.tag or "", 10.2, PAL.good, 1, NVG_ALIGN_RIGHT)
+        for li = 1, min(3, #(info.lines or {})) do
+            label(nvg, tx + 16, ty + 43 + (li - 1) * 16, info.lines[li], 10.6, PAL.ivory, 1, NVG_ALIGN_LEFT)
+        end
+        Art.Text(nvg, tx + tw / 2, ty + th - 19, "点任意空白关闭 · 点下方「立即召唤」出战", 9.2, TIP_HINT_COL, 1, TIP_HINT_STROKE)
     end
 
     ---------------- 层 5：召唤庆典绶带 ----------------

@@ -14,6 +14,7 @@ local function collectSaveData()
     return {
         meta = Game.ExportMeta(),
         run = Game.ExportRun(),
+        prefs = Save.ExportPrefs(),
     }
 end
 

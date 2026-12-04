@@ -8,6 +8,7 @@ local Combo = require("game/Combo")
 local Tray = require("game/Tray")
 local Game = require("game/Game")
 local Save = require("game/Save")
+local Audio = require("game/Audio")
 local UpdateNotes = require("data/UpdateNotes")
 local RedeemCodes = require("data/RedeemCodes")
 
@@ -46,23 +47,30 @@ do -- 没骰子 = 保底 1 次；每抽一次召唤 1 个 1★
     local out = Combo.Resolve(items, n)
     check("no dice -> 1 draw", out.draws == 1 and out.total == 1 and out.squads[1].unit == "sword" and out.squads[1].star == 1)
 end
-do -- 一颗骰子散骰 = 2 次；对子 = 3 次
+do -- 单骰制：掷出几点就召唤几个 + 骰子自带额外效果
     local items, n = table_({ { kind = "card", rank = "K", suit = "H" }, { kind = "die", type = "normal", value = 3 } })
-    check("one die loose -> 2 draws", Combo.Resolve(items, n).draws == 2)
-    items, n = table_({ { kind = "card", rank = "K", suit = "H" }, { kind = "die", type = "normal", value = 5 }, { kind = "die", type = "normal", value = 5 } })
     local out = Combo.Resolve(items, n)
-    check("pair -> 3 draws, all knights", out.draws == 3 and countUnits(out, "shield") == 3)
+    check("normal die 3 -> 3 draws, 3 knights", out.draws == 3 and countUnits(out, "shield") == 3)
+    items, n = table_({ { kind = "card", rank = "K", suit = "H" }, { kind = "die", type = "gold", value = 4 } })
+    out = Combo.Resolve(items, n)
+    check("gold die 4 -> 4 draws + 4 gold", out.draws == 4 and out.gold == 4)
+    items, n = table_({ { kind = "card", rank = "K", suit = "H" }, { kind = "die", type = "double", value = 3 } })
+    out = Combo.Resolve(items, n)
+    check("double die 3 -> 3 + 2 = 5 draws", out.draws == 5 and countUnits(out, "shield") == 5)
+    items, n = table_({ { kind = "card", rank = "K", suit = "H" }, { kind = "die", type = "haste", value = 4 } })
+    out = Combo.Resolve(items, n)
+    check("haste die 4 -> 4 draws + 0.25 haste", out.draws == 4 and math.abs(out.haste - 0.25) < 1e-6)
 end
 do -- 没牌 = 本把无法召唤（骰子再好也没用）
-    local items, n = table_({ { kind = "die", type = "normal", value = 6 }, { kind = "die", type = "normal", value = 6 }, { kind = "die", type = "normal", value = 6 } })
+    local items, n = table_({ { kind = "die", type = "normal", value = 6 } })
     local out = Combo.Resolve(items, n)
-    check("no cards -> nothing summoned", out.draws == 5 and out.total == 0 and #out.slots == 0)
+    check("no cards -> nothing summoned", out.draws == 6 and out.total == 0 and #out.slots == 0)
 end
 do -- 卡池抽签：两张 J 一张 Q，J 的概率约 2/3；花色跟着签走
     math.randomseed(11)
     local items, n = table_({
         { kind = "card", rank = "J", suit = "S" }, { kind = "card", rank = "J", suit = "H" }, { kind = "card", rank = "Q", suit = "C" },
-        { kind = "die", type = "normal", value = 1 }, { kind = "die", type = "normal", value = 2 }, { kind = "die", type = "normal", value = 3 },
+        { kind = "die", type = "normal", value = 6 },
     })
     local j, q, suitOk = 0, 0, true
     for _ = 1, 600 do
@@ -90,17 +98,17 @@ do -- 硬币：幸运币多抽 2 → 复制 → 命运币翻倍 → 皇冠升星
         { kind = "coin", type = "copper", heads = true },
     })
     local out = Combo.Resolve(items, n)
-    -- 抽 1 次 → 幸运 +2 = 3 → 命运 ×2 = 6；皇冠让其中 1 个 2★
+    -- 无骰保底 1 次 → 幸运 +2 = 3 → 命运 ×2 = 6；皇冠让其中 1 个 2★
     check("coin ops order: 1 + lucky 2 = 3, x2 = 6", out.total == 6, out.total)
     local stars = 0
     for _, sq in ipairs(out.squads) do if sq.star == 2 then stars = stars + 1 end end
     check("crown upgrades exactly one", stars == 1, stars)
     check("copper +3 gold", out.gold == 3, out.gold)
-    items, n = table_({ { kind = "card", rank = "A", suit = "S" }, { kind = "die", type = "normal", value = 4 }, { kind = "die", type = "normal", value = 4 },
+    items, n = table_({ { kind = "card", rank = "A", suit = "S" }, { kind = "die", type = "normal", value = 3 },
         { kind = "coin", type = "gambler", heads = false } })
     out = Combo.Resolve(items, n)
     check("gambler tails keeps ceil(half): 3 -> 2", out.total == 2, out.total)
-    items, n = table_({ { kind = "card", rank = "J", suit = "S" }, { kind = "card", rank = "K", suit = "S" }, { kind = "die", type = "normal", value = 4 },
+    items, n = table_({ { kind = "card", rank = "J", suit = "S" }, { kind = "card", rank = "K", suit = "S" }, { kind = "die", type = "normal", value = 2 },
         { kind = "coin", type = "copy", heads = true } })
     out = Combo.Resolve(items, n)
     check("copy duplicates most common unit", out.total >= 3 and out.total <= 4, out.total)
@@ -111,7 +119,6 @@ do
     local items, n = table_({
         { kind = "card", rank = "J", suit = "S" },
         { kind = "card", rank = "X", suit = "S", curse = true },
-        { kind = "die", type = "normal", value = 6 },
         { kind = "die", type = "doom", value = 5, curse = true },
         { kind = "coin", type = "holy", heads = true },
         { kind = "coin", type = "thunder", heads = true },
@@ -120,16 +127,16 @@ do
     local out = Combo.Resolve(items, n)
     check("skull curse -1 wall, +2 holy = +1 net", out.curseCards == 1 and out.wallDelta == 1, out.wallDelta)
     check("skull is not in the pool", #out.pool == 1)
-    check("doom die records doomPips and is excluded from combos", out.doomPips == 5 and out.draws == 2, out.draws)
+    check("doom die records doomPips and reduces draws by 1 (5 -> 4)", out.doomPips == 5 and out.draws == 4, out.draws)
     check("holy shield + thunder + crown star", out.shieldBuff == 1 and out.thunderStrike == 1 and out.squads[1].star == 2, out.squads[1].star)
 end
 
--- 3. 抓一把：保底至少 1 张牌 + 1 颗骰，其余槽位全随机不放回
+-- 3. 抓一把：独立骰子池固定抽 1 颗骰子，其余槽位从牌币池抽（保底至少 1 张正常牌，剩余全随机）
 do
     math.randomseed(3)
     local bag = {}
     for _, it in ipairs(Config.START_BAG) do bag[#bag + 1] = it end
-    local ok, noCard, noDie, multiDie, hasCoin = true, 0, 0, 0, 0
+    local ok, noCard, notOneDie, hasCoin = true, 0, 0, 0
     for _ = 1, 3000 do
         local hand = Combo.Grab(bag, Config.HAND_SIZE)
         local c, d, co, seen = 0, 0, 0, {}
@@ -142,15 +149,14 @@ do
         end
         if #hand ~= math.min(Config.HAND_SIZE, #bag) then ok = false end
         if c == 0 then noCard = noCard + 1 end
-        if d == 0 then noDie = noDie + 1 end
-        if d >= 2 then multiDie = multiDie + 1 end
+        if d ~= 1 then notOneDie = notOneDie + 1 end
         if co >= 1 then hasCoin = hasCoin + 1 end
     end
     check("grab has no duplicates and right size", ok)
-    check("grab guarantees >=1 card and >=1 die while remaining slots stay random",
-        noCard == 0 and noDie == 0 and multiDie > 0 and hasCoin > 0)
+    check("grab draws exactly 1 die and >=1 card while remaining slots stay random",
+        noCard == 0 and notOneDie == 0 and hasCoin > 0)
 
-    -- 后期卡组膨胀场景：25 张英雄牌 + 2 地形牌 + 2 厄运物 + 5 硬币 + 1 正常骰
+    -- 后期卡组膨胀场景：25 张英雄牌 + 2 地形牌 + 1 骷髅 + 5 硬币 + 2 颗骰子（1正常+1黑骰）
     local bloated = {}
     for i = 1, 25 do bloated[#bloated + 1] = { kind = "card", rank = (i % 2 == 0) and "J" or "A", suit = "S" } end
     bloated[#bloated + 1] = { kind = "card", rank = "T1", suit = "H" }
@@ -159,27 +165,28 @@ do
     bloated[#bloated + 1] = { kind = "die", type = "doom" }
     for _ = 1, 5 do bloated[#bloated + 1] = { kind = "coin", type = "copper" } end
     bloated[#bloated + 1] = { kind = "die", type = "normal" }
-    local bloatedOk, bCoins, bMultiCards = true, 0, 0
+    local bloatedOk, bCoins, bMultiCards, sawNorm, sawDoom = true, 0, 0, 0, 0
     for _ = 1, 500 do
         local hand = Combo.Grab(bloated, Config.HAND_SIZE)
-        local heroC, normD, coins, seen = 0, 0, 0, {}
+        local heroC, diceN, coins, seen = 0, 0, 0, {}
         for _, it in ipairs(hand) do
             if seen[it] then bloatedOk = false end
             seen[it] = true
             if it.kind == "card" and not Combo.IsCurseItem(it) and not (Config.RANKS[it.rank] and Config.RANKS[it.rank].field) then
                 heroC = heroC + 1
-            elseif it.kind == "die" and not Combo.IsCurseItem(it) then
-                normD = normD + 1
+            elseif it.kind == "die" then
+                diceN = diceN + 1
+                if it.type == "doom" then sawDoom = sawDoom + 1 else sawNorm = sawNorm + 1 end
             elseif it.kind == "coin" then
                 coins = coins + 1
             end
         end
-        if #hand ~= Config.HAND_SIZE or heroC < 1 or normD < 1 then bloatedOk = false end
+        if #hand ~= Config.HAND_SIZE or heroC < 1 or diceN ~= 1 then bloatedOk = false end
         if coins > 0 then bCoins = bCoins + 1 end
         if heroC >= 2 then bMultiCards = bMultiCards + 1 end
     end
-    check("bloated 35-item bag still guarantees >=1 hero card and >=1 normal die every grab",
-        bloatedOk and bCoins > 0 and bMultiCards > 0)
+    check("bloated bag always draws 1 die from dice pool + >=1 hero card",
+        bloatedOk and sawNorm > 0 and sawDoom > 0 and bCoins > 0 and bMultiCards > 0)
 end
 
 -- 4. 净化、精简袋子、藏宝阁解锁与皮肤、2x 倍速
@@ -222,7 +229,7 @@ do
                     Fetch = function(self, cb)
                         if cloudFailMode == "error" then cb.error(-1, "net") return end
                         if cloudFailMode == "hang" then return end
-                        cb.ok({ dk_save_body = cloudStore.dk_save_body }, { dk_has_save = cloudStore.dk_has_save or 0 })
+                        cb.ok({ dk_save_body = cloudStore.dk_save_body, dk_prefs = cloudStore.dk_prefs }, { dk_has_save = cloudStore.dk_has_save or 0 })
                     end,
                 }
             end,
@@ -241,10 +248,17 @@ do
     }
 
     Save.prefs.music = false
+    Save.prefs.sfx = false
+    Save.prefs.vibrate = false
     Save.SavePrefs()
     Save.prefs.music = true
+    Save.prefs.sfx = true
+    Save.prefs.vibrate = true
     Save.LoadPrefs()
-    check("prefs save/load persists music=false", Save.prefs.music == false)
+    check("prefs save/load persists music/sfx/vibrate=false", Save.prefs.music == false and Save.prefs.sfx == false and Save.prefs.vibrate == false)
+    Audio.ApplySettings(Save.prefs)
+    check("Audio.Play muted when sfx=false", Audio.Play("click") == false)
+    check("cloud dk_prefs synced on SavePrefs", cloudStore.dk_prefs ~= nil)
 
     -- 无本地档 + 云读失败 → overwriteBlocked = true + onCloudFail
     cloudFailMode = "error"
@@ -277,6 +291,8 @@ do
     local adopted
     Save.Startup({ onReady = function(env) adopted = env end, onCloudFail = function() end })
     check("cloud save adopted with original timestamp", adopted and adopted.body.meta.medals == 88 and files["dk_save.json"] ~= nil)
+    check("cloud prefs restored after fresh device wipe", Save.prefs.music == false and Save.prefs.sfx == false and Save.prefs.vibrate == false and files["dk_prefs.json"] ~= nil)
+    Audio.ApplySettings({ music = true, sfx = true, vibrate = true })
 end
 
 -- 6. 兑换码 & 更新公告未读红点
@@ -323,7 +339,7 @@ do
             if Game.tutorialStep == target then return end
         end
     end
-    -- 第 1 把固定：J + 1 颗骰 + 铜钱正面 -> 保底 1 + 散骰 1 = 抽 2 次 → 2 名 1★ 剑卫，+3 金
+    -- 第 1 把固定：J + 2 点骰 + 铜钱正面 -> 2 名 1★ 剑卫，+3 金
     assert(Game.Throw(), "tut throw 1 failed")
     waitStep(2)
     check("tut step 2 reached with fixed gold=3 and 2 swords",
@@ -332,19 +348,19 @@ do
 
     assert(Game.AdvanceTutorial() and Game.tutorialStep == 3, "tut advance to 3 failed")
 
-    -- 第 2 把固定：J + J + 4 + 4 -> 对子 +2 → 抽 3 次 → 3 名剑卫，场上 5 个 1★ 合成出 1 个 2★
+    -- 第 2 把固定：J + J + 灌铅骰 4 点 -> 4 抽 → 4 名剑卫，场上共 6 个合成 2★
     assert(Game.Throw(), "tut throw 2 failed")
     waitStep(4)
-    check("tut step 4: pair -> 3 draws, sword merged to 2-star",
-        Game.tutorialStep == 4 and Game.outcome.draws == 3 and Game.outcome.lines[1].key == "pair" and Game.battle:CountUnits("sword", 2) == 1,
-        string.format("step=%d draws=%s", Game.tutorialStep, tostring(Game.outcome and Game.outcome.draws)))
+    check("tut step 4: lead die 4 -> 4 draws, swords merge to 2-star",
+        Game.tutorialStep == 4 and Game.outcome.draws == 4 and Game.outcome.lines[1].key == "lead" and Game.battle:CountUnits("sword", 2) == 2,
+        string.format("step=%d draws=%s count2=%s", Game.tutorialStep, tostring(Game.outcome and Game.outcome.draws), tostring(Game.battle:CountUnits("sword", 2))))
 
     assert(Game.AdvanceTutorial() and Game.tutorialStep == 5, "tut advance to 5 failed")
 
-    -- 第 3 把固定：Q + 6 + 6 + 6 + 幸运币正面 -> 豹子 +4 → 抽 5 次，幸运币 +2 → 7 名女巫
+    -- 第 3 把固定：Q + 5 点骰 + 幸运币正面 -> 5 + 2 = 7 名女巫
     assert(Game.Throw(), "tut throw 3 failed")
     waitStep(6)
-    check("tut step 6: leopard + lucky -> 7 witches", Game.tutorialStep == 6 and Game.outcome.lines[1].key == "leopard" and Game.outcome.total == 7,
+    check("tut step 6: 5 pips + lucky -> 7 witches", Game.tutorialStep == 6 and Game.outcome.lines[1].key == "normal" and Game.outcome.total == 7,
         string.format("step=%d total=%s", Game.tutorialStep, tostring(Game.outcome and Game.outcome.total)))
 
     assert(Game.StartBattle() and Game.tutorialStep == 7, "tut start battle failed")
@@ -512,13 +528,11 @@ do
     check("box jackpot grants equip + 15 gold + wallMax+4",
         ok4 and p4.kind == "jackpot" and Game.gold == goldBefore + 15 and Game.battle.wallMax == wallBefore + 4)
 
-    -- 投出顺子/豹子高阶骰型（diceBonus >= 3）触发盲盒
+    -- 投出 6 点触发惊喜盲盒
     Game.Reset({ skipTutorial = true })
     local items, n = table_({
         { kind = "card", rank = "J", suit = "S" },
-        { kind = "die", type = "normal", value = 2 },
-        { kind = "die", type = "normal", value = 3 },
-        { kind = "die", type = "normal", value = 4 },
+        { kind = "die", type = "normal", value = 6 },
     })
     Game.outcome = Combo.Resolve(items, n)
     Game.battle.units = {}
@@ -1402,6 +1416,15 @@ do
     check("Mage defaults to zero taunt radius", Battle.UnitTauntRadius(mg) == 0)
     mg.equips = { "thorns_crown" }
     check("thorns_crown equips 110 taunt radius", Battle.UnitTauntRadius(mg) == 110)
+
+    -- 攻城怪/空军入场触发 siege_warn 警报音效事件
+    local siegeWarned = 0
+    Game.listeners.siege_warn = function() siegeWarned = siegeWarned + 1 end
+    b:SpawnEnemy("armored")
+    b:SpawnEnemy("drake")
+    b:SpawnEnemy("slime")
+    Game.listeners.siege_warn = nil
+    check("SpawnEnemy emits siege_warn only for wall-rushers (siege/air)", siegeWarned == 2)
 end
 
 realPrint(string.format("test_logic: %d passed, %d failed", pass, fail))

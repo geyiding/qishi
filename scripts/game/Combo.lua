@@ -143,24 +143,59 @@ function Combo.Resolve(items, count)
         t.unit = (rk and rk.unit) or "sword"
     end
 
-    -- ② 骰子
+    -- ② 骰子（每次固定投 1 颗：几点就召唤几个 + 骰子自带额外效果）
+    out.base = 0
+    out.diePips, out.dieExtraDraws, out.maxPip, out.dieFxText = 0, 0, 0, nil
+    out.lines = {}
     local values = {}
     for i = 1, count do
         local o = items[i]
         if o.kind == "die" and o.value then
-            local def = Config.DICE_TYPES[o.src.type]
+            local dt = o.src and o.src.type or "normal"
+            local def = Config.DICE_TYPES[dt]
             local curse = def and def.curse or false
-            out.dice[#out.dice + 1] = { idx = i, value = o.value, type = o.src.type or "normal", curse = curse }
+            out.dice[#out.dice + 1] = { idx = i, value = o.value, type = dt, curse = curse }
             if curse then
                 out.doomPips = out.doomPips + o.value
+                local net = max(1, o.value - 1)
+                out.diePips = out.diePips + net
+                out.dieFxText = string.format("厄运-%d·敌+%d%%", o.value - net, o.value * 3)
+                out.lines[#out.lines + 1] = {
+                    key = dt, name = def and def.name or "厄运黑骰",
+                    bonus = net, value = o.value, extraDraws = 0, curse = true,
+                }
             else
                 values[#values + 1] = o.value
-                if def and def.goldPips then out.gold = out.gold + o.value end
+                out.diePips = out.diePips + o.value
+                out.maxPip = max(out.maxPip, o.value)
+                local ex = (def and def.extraDraws) or 0
+                local gd = (def and def.goldPips) and o.value or 0
+                local hs = (def and def.hasteBonus) or 0
+                if ex > 0 then out.dieExtraDraws = out.dieExtraDraws + ex end
+                if gd > 0 then out.gold = out.gold + gd end
+                if hs > 0 then out.haste = out.haste + hs end
+                if ex > 0 then
+                    out.dieFxText = "狂欢 +" .. ex .. "抽"
+                elseif gd > 0 then
+                    out.dieFxText = "黄金 +" .. gd .. "金"
+                elseif hs > 0 then
+                    out.dieFxText = string.format("迅捷 +%d%%速", floor(hs * 100 + 0.5))
+                end
+                out.lines[#out.lines + 1] = {
+                    key = dt, name = (def and def.name) or "普通骰",
+                    bonus = o.value + ex, value = o.value, extraDraws = ex,
+                    gold = gd, haste = hs, curse = false,
+                }
             end
         end
     end
-    out.lines, out.diceBonus = Combo.DiceBonus(values)
-    out.draws = out.base + out.diceBonus
+    if #out.dice == 0 then
+        out.draws = 1
+        out.diceBonus = 1
+    else
+        out.draws = max(1, out.diePips + out.dieExtraDraws)
+        out.diceBonus = out.draws
+    end
 
     -- ③ 老虎机抽签（每张牌一支签，等概率，可重复抽到）
     local results = out.results
@@ -287,50 +322,52 @@ local function pickOneUnused(lists, used)
     return nil
 end
 
---- 抓一把：保底至少 1 张正常牌 + 1 颗正常骰，其余槽位全袋随机不放回
+--- 抓一把：固定从「骰子池」抽 1 颗骰子，其余槽位从「牌/硬币池」抽（保底至少 1 张正常牌，剩余全随机不放回）
 function Combo.Grab(bag, n)
     if not bag or #bag == 0 or not n or n <= 0 then return {} end
-    local target = min(n, #bag)
-    local hand, used = {}, {}
+    local dicePool, ccPool = {}, {}
+    for i = 1, #bag do
+        local it = bag[i]
+        if it.kind == "die" then dicePool[#dicePool + 1] = i
+        else ccPool[#ccPool + 1] = i end
+    end
 
-    if target >= 2 then
+    local hand = {}
+    if #dicePool > 0 then
+        hand[#hand + 1] = bag[dicePool[math.random(#dicePool)]]
+    end
+
+    local ccNeed = min(#ccPool, max(0, n - #hand))
+    local used = {}
+    if ccNeed >= 1 then
         local heroCards, normCards, anyCards = {}, {}, {}
-        local normDice, anyDice = {}, {}
-        for i = 1, #bag do
-            local it = bag[i]
-            local isCurse = Combo.IsCurseItem(it)
+        for _, idx in ipairs(ccPool) do
+            local it = bag[idx]
             if it.kind == "card" then
-                anyCards[#anyCards + 1] = i
-                if not isCurse then
-                    normCards[#normCards + 1] = i
+                anyCards[#anyCards + 1] = idx
+                if not Combo.IsCurseItem(it) then
+                    normCards[#normCards + 1] = idx
                     local rk = Config.RANKS and Config.RANKS[it.rank]
                     if not (rk and rk.field) then
-                        heroCards[#heroCards + 1] = i
+                        heroCards[#heroCards + 1] = idx
                     end
                 end
-            elseif it.kind == "die" then
-                anyDice[#anyDice + 1] = i
-                if not isCurse then normDice[#normDice + 1] = i end
             end
         end
         local cIdx = pickOneUnused({ heroCards, normCards, anyCards }, used)
         if cIdx then hand[#hand + 1] = bag[cIdx] end
-        if #hand < target then
-            local dIdx = pickOneUnused({ normDice, anyDice }, used)
-            if dIdx then hand[#hand + 1] = bag[dIdx] end
-        end
     end
 
     local rest = {}
-    for i = 1, #bag do
-        if not used[i] then rest[#rest + 1] = i end
+    for _, idx in ipairs(ccPool) do
+        if not used[idx] then rest[#rest + 1] = idx end
     end
     for i = #rest, 2, -1 do
         local j = math.random(i)
         rest[i], rest[j] = rest[j], rest[i]
     end
     for k = 1, #rest do
-        if #hand >= target then break end
+        if #hand >= min(n, #dicePool > 0 and (1 + #ccPool) or #ccPool) then break end
         hand[#hand + 1] = bag[rest[k]]
     end
     for i = #hand, 2, -1 do

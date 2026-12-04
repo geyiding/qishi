@@ -9,14 +9,18 @@
 
 local Save = {}
 
-local okJson, cjson = pcall(require, "cjson")
+local cjson = rawget(_G, "cjson")
+if not cjson then
+    local ok, mod = pcall(require, "cjson")
+    if ok and type(mod) == "table" then cjson = mod end
+end
 
 Save.VERSION = 1
 Save.LOCAL_INTERVAL = 30
 Save.CLOUD_INTERVAL = 120
 Save.CLOUD_TIMEOUT = 10
 
-Save.prefs = { music = true, sfx = true, vibrate = true }
+Save.prefs = { music = true, sfx = true, vibrate = true, updatedAt = 0 }
 Save.localTime = nil
 Save.cloudTime = nil
 Save.localFail = false
@@ -43,13 +47,13 @@ local function serverNow()
 end
 
 local function encode(t)
-    if not okJson then return nil end
+    if not cjson then return nil end
     local ok, s = pcall(cjson.encode, t)
     return ok and s or nil
 end
 
 local function decode(s)
-    if not okJson or type(s) ~= "string" or s == "" then return nil end
+    if not cjson or type(s) ~= "string" or s == "" then return nil end
     local ok, t = pcall(cjson.decode, s)
     return ok and type(t) == "table" and t or nil
 end
@@ -61,6 +65,7 @@ local function baseDir()
         local ok, dir = pcall(function() return fs:GetAppPreferencesDir("taptap", "dice_knight") end)
         if ok and type(dir) == "string" and dir ~= "" then
             if dir:sub(-1) ~= "/" and dir:sub(-1) ~= "\\" then dir = dir .. "/" end
+            if fs.CreateDir then pcall(function() fs:CreateDir(dir) end) end
             return dir
         end
     end
@@ -105,7 +110,7 @@ local function writeRaw(name, content)
     local okWrite = ft:WriteString(content)
     if ft.Flush then ft:Flush() end
     ft:Close()
-    if not okWrite then return false end
+    if okWrite == false then return false end
 
     local verifyF = F(tmp, FILE_READ)
     if not verifyF or not verifyF:IsOpen() then return false end
@@ -136,7 +141,7 @@ local function writeRaw(name, content)
     local okMain = fp:WriteString(content)
     if fp.Flush then fp:Flush() end
     fp:Close()
-    return okMain == true
+    return okMain ~= false
 end
 
 local function readWithBackup(name)
@@ -146,22 +151,83 @@ local function readWithBackup(name)
 end
 
 ---------------------------------------------------------------------------
--- 偏好（独立文件，随时即时生效）
+-- 偏好（独立文件 + 云端 dk_prefs 同步，随时即时生效）
 ---------------------------------------------------------------------------
+function Save.ExportPrefs()
+    return {
+        music = Save.prefs.music ~= false,
+        sfx = Save.prefs.sfx ~= false,
+        vibrate = Save.prefs.vibrate ~= false,
+        updatedAt = tonumber(Save.prefs.updatedAt) or 0,
+    }
+end
+
 function Save.LoadPrefs()
     local t = readWithBackup("dk_prefs.json")
     if t then
         if t.music ~= nil then Save.prefs.music = t.music == true end
         if t.sfx ~= nil then Save.prefs.sfx = t.sfx == true end
         if t.vibrate ~= nil then Save.prefs.vibrate = t.vibrate == true end
+        if t.updatedAt ~= nil then Save.prefs.updatedAt = tonumber(t.updatedAt) or 0 end
     end
     return Save.prefs
 end
 
-function Save.SavePrefs()
-    local s = encode(Save.prefs)
-    if s then return writeRaw("dk_prefs.json", s) end
-    return false
+local function cloudObj()
+    if Save.backend and Save.backend.cloud ~= nil then
+        return Save.backend.cloud or nil
+    end
+    return rawget(_G, "clientCloud")
+end
+
+local function cloudAvailable()
+    local c = cloudObj()
+    if not c then return false end
+    if c.userId ~= nil and tonumber(c.userId) == 0 then return false end
+    return type(c.BatchGet) == "function" and type(c.BatchSet) == "function"
+end
+
+local function pushCloudPrefs()
+    if not cloudAvailable() then return end
+    local s = encode(Save.ExportPrefs())
+    if not s then return end
+    local c = cloudObj()
+    pcall(function()
+        c:BatchSet()
+            :Set("dk_prefs", s)
+            :Save("prefs", {
+                ok = function() end,
+                error = function() end,
+            })
+    end)
+end
+
+function Save.SavePrefs(skipCloud)
+    if not skipCloud then
+        Save.prefs.updatedAt = math.max(serverNow(), (tonumber(Save.prefs.updatedAt) or 0) + 1)
+    end
+    local s = encode(Save.ExportPrefs())
+    local okLocal = s and writeRaw("dk_prefs.json", s) or false
+    if not skipCloud then
+        pushCloudPrefs()
+    end
+    return okLocal
+end
+
+function Save.ApplyCloudPrefs(raw)
+    local t = type(raw) == "string" and decode(raw) or raw
+    if type(t) ~= "table" then return false end
+    local localAt = tonumber(Save.prefs.updatedAt) or 0
+    local cloudAt = tonumber(t.updatedAt) or 0
+    if localAt > 0 and cloudAt <= localAt then
+        return false
+    end
+    if t.music ~= nil then Save.prefs.music = t.music ~= false end
+    if t.sfx ~= nil then Save.prefs.sfx = t.sfx ~= false end
+    if t.vibrate ~= nil then Save.prefs.vibrate = t.vibrate ~= false end
+    Save.prefs.updatedAt = cloudAt > 0 and cloudAt or serverNow()
+    Save.SavePrefs(true)
+    return true
 end
 
 ---------------------------------------------------------------------------
@@ -247,22 +313,8 @@ function Save.WriteLocal(env, opts)
 end
 
 ---------------------------------------------------------------------------
--- 云端同步（clientCloud 三键）
+-- 云端同步（clientCloud 三键 + dk_prefs）
 ---------------------------------------------------------------------------
-local function cloudObj()
-    if Save.backend and Save.backend.cloud ~= nil then
-        return Save.backend.cloud or nil
-    end
-    return rawget(_G, "clientCloud")
-end
-
-local function cloudAvailable()
-    local c = cloudObj()
-    if not c then return false end
-    if c.userId ~= nil and tonumber(c.userId) == 0 then return false end
-    return type(c.BatchGet) == "function" and type(c.BatchSet) == "function"
-end
-
 local function newRequest(onTimeout)
     Save.reqId = Save.reqId + 1
     Save.pending = { id = Save.reqId, t = 0, onTimeout = onTimeout }
@@ -311,6 +363,7 @@ function Save.Startup(cb)
             :Key("dk_has_save")
             :Key("dk_save_meta")
             :Key("dk_save_body")
+            :Key("dk_prefs")
             :Fetch({
                 ok = function(values, iscores)
                     if not finishRequest(id) then return end
@@ -323,6 +376,7 @@ function Save.Startup(cb)
                         if not cloudEnv then
                             Save.cloudState = "failed"
                             Save.cloudFail = true
+                            Save.ApplyCloudPrefs(values and values.dk_prefs)
                             if localEnv then
                                 Save.envelope = localEnv
                                 if cb and cb.onReady then cb.onReady(localEnv) end
@@ -342,6 +396,11 @@ function Save.Startup(cb)
                         Save.seq = math.max(Save.seq, cloudEnv.saveSeq or 0)
                         Save.WriteLocal(cloudEnv, { keepTimestamp = true })
                         Save.localTime = cloudEnv.savedAt
+                    end
+                    local rawPrefs = values and values.dk_prefs or (pick and pick.body and pick.body.prefs)
+                    Save.ApplyCloudPrefs(rawPrefs)
+                    if not (values and values.dk_prefs) and (tonumber(Save.prefs.updatedAt) or 0) > 0 then
+                        pushCloudPrefs()
                     end
                     Save.envelope = pick
                     if cb and cb.onReady then cb.onReady(pick) end
@@ -396,12 +455,16 @@ function Save.WriteCloud(env, done)
         if done then done(false) end
     end)
     local c = cloudObj()
+    local prefsStr = (tonumber(Save.prefs.updatedAt) or 0) > 0 and encode(Save.ExportPrefs()) or nil
     local okCall = pcall(function()
-        c:BatchSet()
+        local batch = c:BatchSet()
             :SetInt("dk_has_save", 1)
             :Set("dk_save_meta", env.summary)
             :Set("dk_save_body", bodyStr)
-            :Save("autosave", {
+        if prefsStr then
+            batch:Set("dk_prefs", prefsStr)
+        end
+        batch:Save("autosave", {
                 ok = function()
                     if not finishRequest(id) then return end
                     Save.cloudState = "ready"
@@ -437,11 +500,13 @@ function Save.FetchCloud(done)
             :Key("dk_has_save")
             :Key("dk_save_meta")
             :Key("dk_save_body")
+            :Key("dk_prefs")
             :Fetch({
                 ok = function(values, iscores)
                     if not finishRequest(id) then return end
                     local has = iscores and iscores.dk_has_save or 0
                     if has ~= 1 and not (values and values.dk_save_body) then
+                        Save.ApplyCloudPrefs(values and values.dk_prefs)
                         if done then done(true, nil) end
                         return
                     end
@@ -450,9 +515,11 @@ function Save.FetchCloud(done)
                     local env = Save.NormalizeEnvelope(rawBody)
                     if not env then
                         Save.cloudFail = true
+                        Save.ApplyCloudPrefs(values and values.dk_prefs)
                         if done then done(false, nil) end
                         return
                     end
+                    Save.ApplyCloudPrefs(values and values.dk_prefs or (env.body and env.body.prefs))
                     Save.cloudState = "ready"
                     Save.cloudFail = false
                     Save.cloudTime = env.savedAt
@@ -525,7 +592,7 @@ function Save.FormatTime(t)
 end
 
 function Save.ResetForTest()
-    Save.prefs = { music = true, sfx = true, vibrate = true }
+    Save.prefs = { music = true, sfx = true, vibrate = true, updatedAt = 0 }
     Save.localTime, Save.cloudTime = nil, nil
     Save.localFail, Save.cloudFail = false, false
     Save.cloudState = "off"

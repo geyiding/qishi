@@ -1048,6 +1048,9 @@ function Battle:SpawnEnemy(kind)
         end
         self.enemies[#self.enemies + 1] = e
     end
+    if (def.ai == "siege" or def.ai == "air") and self.game and self.game.Emit then
+        self.game.Emit("siege_warn")
+    end
 end
 
 function Battle:TriggerThunder()

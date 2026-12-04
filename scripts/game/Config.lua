@@ -746,10 +746,12 @@ Config.GROUP_KEY = { [2] = "pair", [3] = "leopard", [4] = "four", [5] = "five", 
 Config.RUN_KEY = { [3] = "straight", [4] = "run4", [5] = "run5", [6] = "run6" }
 Config.LUCKY_COIN_DRAWS = 2                            -- 幸运币正面：多抽 2 次
 Config.DICE_TYPES = {
-    normal = { name = "骰子",     faces = { 1, 2, 3, 4, 5, 6 } },
-    lead   = { name = "灌铅骰",   faces = { 4, 4, 5, 5, 6, 6 }, tint = { 120, 120, 130, 255 } },
-    gold   = { name = "黄金骰",   faces = { 1, 2, 3, 4, 5, 6 }, tint = { 240, 196, 80, 255 }, goldPips = true },
-    doom   = { name = "厄运黑骰", faces = { 1, 2, 3, 4, 5, 6 }, tint = { 74, 44, 118, 255 }, curse = true },
+    normal = { name = "普通骰",   faces = { 1, 2, 3, 4, 5, 6 }, desc = "掷出 1~6 点，几点就召唤几个英雄" },
+    lead   = { name = "灌铅骰",   faces = { 4, 4, 5, 5, 6, 6 }, tint = { 132, 138, 152, 255 }, desc = "只出 4~6 点，稳定召唤 4~6 个英雄" },
+    gold   = { name = "黄金骰",   faces = { 1, 2, 3, 4, 5, 6 }, tint = { 240, 196, 80, 255 }, goldPips = true, desc = "按点数召唤，并额外获得等额金币" },
+    double = { name = "狂欢骰",   faces = { 1, 2, 3, 4, 5, 6 }, tint = { 236, 94, 138, 255 }, extraDraws = 2, desc = "按点数召唤，并额外多抽 +2 次" },
+    haste  = { name = "迅捷骰",   faces = { 2, 2, 3, 4, 5, 6 }, tint = { 92, 212, 240, 255 }, hasteBonus = 0.25, desc = "掷出 2~6 点召唤，且本波全军攻速 +25%" },
+    doom   = { name = "厄运黑骰", faces = { 1, 2, 3, 4, 5, 6 }, tint = { 74, 44, 118, 255 }, curse = true, desc = "每点使敌军+3%属性，且召唤数 -1（至少 1），可净化" },
 }
 Config.DOOM_BUFF_PER_PIP = 0.03
 Config.DOOM_BUFF_MAX = 0.30
@@ -790,14 +792,12 @@ Config.START_BAG = {
     { kind = "card", rank = "A", suit = "S" },
     { kind = "card", rank = "A", suit = "C" },
     { kind = "die", type = "normal" },
-    { kind = "die", type = "normal" },
-    { kind = "die", type = "normal" },
     { kind = "coin", type = "copper" },
     { kind = "coin", type = "lucky" },
 }
 Config.HAND_SIZE = 5
 Config.MAX_HAND = 7
-Config.THROWS_PER_WAVE = 1                -- 正式关卡每波只抓一把（2026-12-02 由 3 把改为 1 把；单把的抽数等规则不变）
+Config.THROWS_PER_WAVE = 1                -- 正式关卡每波只抓一把
 Config.TUTORIAL_THROWS = 3                -- 教学关沿用原来的三把固定脚本
 Config.RAISE_COST = 6
 Config.RAISE_STEP = 4
@@ -805,26 +805,34 @@ Config.PURIFY_COST = 12
 Config.PURIFY_STEP = 4
 Config.AUTO_START_DELAY = 1.6
 Config.LUCK_MAX = 3
-Config.LUCK_BAD = 1                       -- 本把召唤 ≤ 1 个兵 → 转运槽 +1；满 3 格下一把骰子全部落成 6
+Config.LUCK_BAD = 1                       -- 本把召唤 ≤ 1 个兵 → 转运槽 +1；满 3 格下一把骰子必落 6 点
 
 ---------------------------------------------------------------------------
--- 组合说明（3×3）
+-- 骰子池与核心规则说明（3×3 图鉴）
 ---------------------------------------------------------------------------
 Config.COMBOS = {
-    loose    = { name = "散骰",   short = "+1 抽",  desc = "抓到了骰子但没凑成组合：多抽 1 次" },
-    pair     = { name = "对子",   short = "+2 抽",  desc = "两颗同点：多抽 2 次。每多一组对子再 +2（两对 = +4）" },
-    straight = { name = "顺子",   short = "+3 抽",  desc = "三颗连号（如 3-4-5）：多抽 3 次。可与对子叠加" },
-    leopard  = { name = "豹子",   short = "+4 抽",  desc = "三颗同点：多抽 4 次" },
-    run4     = { name = "四连顺", short = "+5 抽",  desc = "四颗连号：多抽 5 次" },
-    four     = { name = "四条",   short = "+10 抽", desc = "四颗同点：多抽 10 次" },
-    run5     = { name = "五连顺", short = "+9 抽",  desc = "五颗连号：多抽 9 次（六颗 1~6 大顺 +14）" },
-    five     = { name = "五条",   short = "+16 抽", desc = "五颗同点：多抽 16 次（六条 +25）" },
-    lucky    = { name = "转运",   short = "保底",   desc = "连续 3 把只召唤 0~1 个兵：下一把骰子全部落成 6" },
-    -- 以下只用于结算弹窗文字，不进组合表
-    run6     = { name = "大顺",   short = "+14 抽", desc = "六颗 1~6 连号：多抽 14 次" },
-    sixkind  = { name = "六条",   short = "+25 抽", desc = "六颗同点：多抽 25 次" },
+    normal_die  = { name = "普通骰",   short = "1~6抽",   desc = "每次必从骰子池抽 1 颗投出：几点就抽几次召唤几名英雄" },
+    lead_die    = { name = "灌铅骰",   short = "4~6抽",   desc = "保底高点骰子：只出 4、5、6 点，稳定召唤 4~6 名英雄" },
+    gold_die    = { name = "黄金骰",   short = "点数+金", desc = "按点数召唤英雄，并额外获得等额金币（如 5 点 = 5 抽 + 5 金）" },
+    double_die  = { name = "狂欢骰",   short = "点数+2抽", desc = "按点数召唤，并额外叠加 +2 次抽签（配合 6 点可一次 8 抽！）" },
+    haste_die   = { name = "迅捷骰",   short = "2~6·速",  desc = "保底 2~6 点召唤，且令本波全军攻速额外 +25%" },
+    doom_die    = { name = "厄运黑骰", short = "负面骰",  desc = "混入骰子池会稀释好骰：召唤 -1 且敌军强化；建议花金币净化" },
+    mystery_six = { name = "6点大吉",  short = "送盲盒",  desc = "非教学局骰子掷出 6 点时，额外赠送【惊喜盲盒】×1" },
+    coin_boost  = { name = "硬币修正", short = "滚雪球",  desc = "骰点决定基础抽数后，硬币正面（幸运/复制/命运/皇冠）再放大收益" },
+    lucky       = { name = "转运",     short = "必出6点", desc = "连续 3 把仅召唤 0~1 个兵：下一把投出的好骰必定落成 6 点" },
+    -- 兼容旧 key（若无头测试/旧文案引用）
+    loose    = { name = "散骰",   short = "+1 抽",  desc = "掷出多少点就抽几次" },
+    pair     = { name = "对子",   short = "+2 抽",  desc = "旧版对子" },
+    straight = { name = "顺子",   short = "+3 抽",  desc = "旧版顺子" },
+    leopard  = { name = "豹子",   short = "+4 抽",  desc = "旧版豹子" },
+    run4     = { name = "四连顺", short = "+5 抽",  desc = "旧版四连顺" },
+    four     = { name = "四条",   short = "+10 抽", desc = "旧版四条" },
+    run5     = { name = "五连顺", short = "+9 抽",  desc = "旧版五连顺" },
+    five     = { name = "五条",   short = "+16 抽", desc = "旧版五条" },
+    run6     = { name = "大顺",   short = "+14 抽", desc = "旧版大顺" },
+    sixkind  = { name = "六条",   short = "+25 抽", desc = "旧版六条" },
 }
-Config.COMBO_ORDER = { "loose", "pair", "straight", "leopard", "run4", "four", "run5", "five", "lucky" }
+Config.COMBO_ORDER = { "normal_die", "lead_die", "gold_die", "double_die", "haste_die", "doom_die", "mystery_six", "coin_boost", "lucky" }
 
 ---------------------------------------------------------------------------
 -- 敌人（厄运军）
@@ -965,10 +973,11 @@ Config.REWARDS = {
     { id = "fieldForge",  name = "烈焰战阵",   tag = "地形·焰", slot = "field", icon = "field_forge", desc = "抓到即生效：战阵使我方攻击 +28% 且附带灼烧", item = { kind = "card", rank = "TW", suit = "S" } },
     { id = "fieldSpike",  name = "穿刺地刺",   tag = "机关·刺", slot = "field", icon = "field_spike", desc = "抓到即生效：前线周期弹出尖刺重创并震退敌军", item = { kind = "card", rank = "TS", suit = "D" } },
     { id = "fieldTower",  name = "齿轮连弩",   tag = "机关·弩", slot = "field", icon = "field_tower", desc = "抓到即生效：架设自动连弩塔持续点射地面与空中敌军", item = { kind = "card", rank = "TT", suit = "H" } },
-    -- 骰子 / 硬币 / 强化
-    { id = "dieN",        name = "骰子",       tag = "+1骰",    slot = "util",  icon = "die",         desc = "更常抓到骰子，更容易凑组合多抽", item = { kind = "die", type = "normal" } },
-    { id = "dieLead",     name = "灌铅骰",     tag = "4~6",     slot = "util",  icon = "die",         desc = "只出 4、5、6，更容易凑对子和豹子", item = { kind = "die", type = "lead" } },
-    { id = "dieGold",     name = "黄金骰",     tag = "生金",    slot = "util",  icon = "die",         desc = "掷出点数同步变成金币", item = { kind = "die", type = "gold" } },
+    -- 骰子 / 硬币 / 强化（放入独立骰子池或卡池）
+    { id = "dieLead",     name = "灌铅骰",     tag = "骰·4~6",   slot = "util",  icon = "die",         desc = "加入骰子池：只出 4~6 点，稳出高召唤数", item = { kind = "die", type = "lead" } },
+    { id = "dieGold",     name = "黄金骰",     tag = "骰·生金",  slot = "util",  icon = "die",         desc = "加入骰子池：按点数召唤并同步获得等额金币", item = { kind = "die", type = "gold" } },
+    { id = "dieDouble",   name = "狂欢骰",     tag = "骰·抽+2",  slot = "util",  icon = "die",         desc = "加入骰子池：按点数召唤后，额外再多抽 +2 次", item = { kind = "die", type = "double" } },
+    { id = "dieHaste",    name = "迅捷骰",     tag = "骰·2~6速", slot = "util",  icon = "die",         desc = "加入骰子池：出 2~6 点召唤且全军攻速 +25%", item = { kind = "die", type = "haste" } },
     { id = "coinGam",     name = "命运币",     tag = "×2",      slot = "util",  icon = "coin_gambler", desc = "正面召唤数 ×2，反面召唤数 ×0.5", item = { kind = "coin", type = "gambler" } },
     { id = "coinCopy",    name = "复制币",     tag = "复制",    slot = "util",  icon = "coin_copy",    desc = "正面：本把召唤最多的兵种再来一份", item = { kind = "coin", type = "copy" } },
     { id = "coinEag",     name = "双头鹰",     tag = "+5",      slot = "util",  icon = "coin_eagle",   desc = "两面都是正面：每把 +5 金", item = { kind = "coin", type = "eagle" } },

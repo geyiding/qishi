@@ -59,11 +59,11 @@ local PARCH_BAD  = { 196, 46, 42, 255 }
 local PARCH_WARN = { 176, 102, 14, 255 }
 
 local BTN_COLORS = {
-    primary   = { bg = { 236, 172, 44, 255 }, hover = { 246, 188, 64, 255 }, press = { 206, 146, 28, 255 }, fg = { 62, 26, 8, 255 },   tex = "ui_btn_primary" },
-    secondary = { bg = { 92, 62, 46, 255 },   hover = { 108, 74, 56, 255 },  press = { 72, 48, 36, 255 },   fg = { 255, 244, 220, 255 }, tex = "ui_btn_secondary" },
-    green     = { bg = { 58, 166, 85, 255 },  hover = { 72, 186, 98, 255 },  press = { 44, 134, 68, 255 },  fg = { 255, 250, 232, 255 }, tex = "ui_btn_green" },
-    danger    = { bg = { 200, 66, 58, 255 },  hover = { 218, 82, 74, 255 },  press = { 168, 52, 46, 255 },  fg = { 255, 244, 236, 255 }, tex = "ui_btn_danger" },
-    hero_cta  = { bg = { 186, 36, 34, 255 },  hover = { 208, 52, 46, 255 },  press = { 148, 26, 24, 255 },  fg = { 255, 234, 146, 255 }, tex = "ui_btn_hero_cta" },
+    primary   = { bg = { 92, 62, 46, 255 }, hover = { 108, 74, 56, 255 }, press = { 72, 48, 36, 255 }, fg = { 255, 224, 112, 255 }, tex = "ui_btn_secondary" },
+    secondary = { bg = { 92, 62, 46, 255 }, hover = { 108, 74, 56, 255 }, press = { 72, 48, 36, 255 }, fg = { 255, 244, 220, 255 }, tex = "ui_btn_secondary" },
+    green     = { bg = { 92, 62, 46, 255 }, hover = { 108, 74, 56, 255 }, press = { 72, 48, 36, 255 }, fg = { 134, 242, 152, 255 }, tex = "ui_btn_secondary" },
+    danger    = { bg = { 92, 62, 46, 255 }, hover = { 108, 74, 56, 255 }, press = { 72, 48, 36, 255 }, fg = { 255, 146, 138, 255 }, tex = "ui_btn_secondary" },
+    hero_cta  = { bg = { 186, 36, 34, 255 }, hover = { 208, 52, 46, 255 }, press = { 148, 26, 24, 255 }, fg = { 255, 234, 146, 255 }, tex = "ui_btn_hero_cta" },
 }
 
 local function clickSfx()
@@ -110,6 +110,7 @@ local function GameButton(opts)
     local lbl = UI.Label {
         text = opts.text or "", fontSize = opts.fontSize or 16, fontWeight = "bold",
         fontColor = c.fg, textAlign = "center",
+        textStroke = variant == "primary" and { width = 1.5, color = "#3A1806" } or nil,
     }
     local ch = { frame }
     if opts.icon then
@@ -404,6 +405,7 @@ local function collectSnapshot()
     return {
         meta = Game.ExportMeta(),
         run = Game.ExportRun(),
+        prefs = Save.ExportPrefs(),
     }
 end
 
@@ -431,7 +433,19 @@ local function SelectReward(i)
         refs.rewardDetailIcon.props.kind = r.icon
         refs.rewardDetailName:SetText(r.name)
         refs.rewardDetailTag:SetText(r.tag or "")
-        refs.rewardDetailDesc:SetText(r.desc)
+        local descTxt = r.desc or ""
+        local rk = r.item and r.item.kind == "card" and Config.RANKS and Config.RANKS[r.item.rank]
+        local uKey = rk and rk.unit
+        if uKey and Config.HeroStarStats then
+            local s1 = Config.HeroStarStats(uKey, 1)
+            local s2 = Config.HeroStarStats(uKey, 2)
+            local s3 = Config.HeroStarStats(uKey, 3)
+            if s1 and s2 and s3 then
+                descTxt = string.format("伤害 %d/%d/%d · 生命 %d/%d/%d\n%s",
+                    s1.atk, s2.atk, s3.atk, s1.hp, s2.hp, s3.hp, descTxt)
+            end
+        end
+        refs.rewardDetailDesc:SetText(descTxt)
         if refs.rewardDetailScroll then refs.rewardDetailScroll:ScrollToTop() end
     end
 end
@@ -470,7 +484,7 @@ local function OpenBagModal(mode)
                     local dt = Config.DICE_TYPES[it.type or "normal"]
                     iconKind = "die"
                     shortName = dt and dt.name or "骰子"
-                    badge = it.type == "lead" and "4~6" or (it.type == "gold" and "生金" or "1~6")
+                    badge = it.type == "lead" and "4~6" or (it.type == "gold" and "生金" or (it.type == "double" and "抽+2" or (it.type == "haste" and "速+25%" or "1~6")))
                 end
             else
                 coins = coins + 1
@@ -495,7 +509,7 @@ local function OpenBagModal(mode)
         local hasAny = (Game.bag[base + 1] or Game.bag[base + 2] or Game.bag[base + 3]) ~= nil
         row:SetVisible(hasAny)
     end
-    refs.bagSummary:SetText(string.format("共 %d 件 · 牌%d 骰%d 币%d · 诅咒 %d", #Game.bag, cards, dice, coins, curses))
+    refs.bagSummary:SetText(string.format("牌币池 %d（牌%d/币%d）· 骰子池 %d 颗 · 诅咒 %d", cards + coins, cards, coins, dice, curses))
     refs.selectBagSlot(1)
     refs.bagOverlay:Show()
 end
@@ -539,7 +553,7 @@ local function BuildReward()
     refs.rewardDetailTag = UI.Label { text = "", fontSize = 12, fontWeight = "bold", fontColor = PAL.good, flexShrink = 0 }
     refs.rewardDetailDesc = UI.Label { text = "", fontSize = 13, fontColor = PAL.text, whiteSpace = "normal",
         lineHeight = 1.32, width = "100%" }
-    local detailBox, detailScroll = DetailBox(102, refs.rewardDetailIcon, {
+    local detailBox, detailScroll = DetailBox(112, refs.rewardDetailIcon, {
         UI.Panel { flexGrow = 1, flexBasis = 0, minWidth = 0, overflow = "hidden", children = { refs.rewardDetailName } },
         refs.rewardDetailTag,
     }, refs.rewardDetailDesc)
@@ -555,7 +569,7 @@ local function BuildReward()
         end }
 
     local grid = FixedGrid(3, 8, cells)
-    local card = ModalCard(448, {
+    local card = ModalCard(458, {
         UI.Row { width = "100%", height = 40, flexShrink = 0, alignItems = "center", justifyContent = "center", gap = 8,
             children = { Views.Icon { kind = "clover", size = 26 }, refs.rewardTitle } },
         grid,
@@ -606,10 +620,10 @@ local function itemDetail(it)
     elseif it.kind == "die" then
         local dt = Config.DICE_TYPES[it.type or "normal"]
         if Combo.IsCurseItem(it) then
-            return "doom_die", "厄运黑骰", "掷出的点数会增强本波厄运军血量与攻击（每点 +3%）。可花费金币净化。"
+            return "doom_die", "厄运黑骰", "从骰子池抽出时令召唤数 -1（至少 1），且每点使敌军+3%。可在备战阶段净化。"
         end
         return "die", dt and dt.name or "骰子",
-            it.type == "lead" and "只掷出 4、5、6 点，更容易凑对子和豹子。" or (it.type == "gold" and "掷出点数同时转化为金币，也参与凑组合。" or "抓到就多抽 1 次；凑成对子 / 顺子 / 豹子抽得更多。")
+            (dt and dt.desc) or "加入独立骰子池：每次随机投 1 颗，掷出几点就召唤几个英雄。"
     else
         local cd = Config.COINS[it.type or "copper"]
         return "coin_" .. (it.type or "copper"), cd and cd.name or "硬币",
@@ -1941,10 +1955,10 @@ local function BuildSettings()
     refs.toggleSfx = Views.FantasyToggle {
         value = Save.prefs.sfx,
         onChange = function(_, val)
-            clickSfx()
             Save.prefs.sfx = val
             Save.SavePrefs()
             Audio.ApplySettings(Save.prefs)
+            if val then clickSfx() end
             syncSettingsViews()
         end,
     }
@@ -1954,6 +1968,7 @@ local function BuildSettings()
             clickSfx()
             Save.prefs.vibrate = val
             Save.SavePrefs()
+            Audio.ApplySettings(Save.prefs)
             syncSettingsViews()
         end,
     }
@@ -1993,6 +2008,7 @@ local function BuildSettings()
                     else
                         Game.Reset({ title = true })
                     end
+                    Audio.ApplySettings(Save.prefs)
                     Save.WriteLocal(env, { keepTimestamp = true })
                     Save.localTime = env.savedAt
                     refs.settingsOverlay:Hide()
@@ -3446,38 +3462,46 @@ local function BuildTitlePage()
 end
 
 local function BuildGamePage()
-    refs.wave = NumLabel(15)
-    refs.wall = NumLabel(15)
-    refs.gold = NumLabel(15, PAL.luck)
+    refs.wave = NumLabel(12, PAL.text)
+    refs.gold = NumLabel(12, PAL.luck)
+    refs.wall = nil
+
+    local function HudChip(iconKind, lbl, onTap, extra)
+        local ch = { Views.Icon { kind = iconKind, size = 14 }, lbl }
+        if extra then ch[#ch + 1] = extra end
+        return UI.Panel {
+            height = 28, paddingHorizontal = 6, borderRadius = 8, flexShrink = 0,
+            flexDirection = "row", alignItems = "center", gap = 3, overflow = "visible",
+            backgroundColor = { 42, 24, 14, 238 }, borderWidth = 1.2, borderColor = { 216, 168, 76, 235 },
+            onClick = onTap,
+            children = ch,
+        }
+    end
 
     local hudDot = Views.RedDot { position = "absolute", top = -3, right = -3, size = 11 }
     refs.unreadDots = refs.unreadDots or {}
     refs.unreadDots[#refs.unreadDots + 1] = hudDot
     local hudSetBtn = GameButton {
         text = "设置", variant = "secondary",
-        width = 48, minHeight = 28, height = 28, padH = 4, padV = 2, fontSize = 12,
+        width = 76, minHeight = 30, height = 30, padH = 8, padV = 2, fontSize = 13,
         overflow = "visible", children = { hudDot },
         onClick = OpenSettings,
     }
 
-    refs.hudBoxLabel = NumLabel(13, PAL.luck)
+    refs.hudBoxLabel = NumLabel(12, PAL.luck)
     refs.hudBoxDot = Views.RedDot { position = "absolute", top = -3, right = -3, size = 10 }
     refs.hudBoxDot:Hide()
-    refs.hudBoxBtn = UI.Panel {
-        height = 26, paddingHorizontal = 6, borderRadius = 9, flexShrink = 0,
-        flexDirection = "row", alignItems = "center", gap = 3, overflow = "visible",
-        backgroundColor = { 78, 46, 24, 235 }, borderWidth = 1, borderColor = { 224, 178, 86, 245 },
-        onClick = function() clickSfx(); OpenMysteryBox() end,
-        children = { Views.Icon { kind = "mystery_box", size = 16 }, refs.hudBoxLabel, refs.hudBoxDot },
-    }
+    local hudWaveChip = HudChip("flag", refs.wave)
+    local hudGoldChip = HudChip("coin", refs.gold)
+    refs.hudBoxBtn = HudChip("mystery_box", refs.hudBoxLabel, function() clickSfx(); OpenMysteryBox() end, refs.hudBoxDot)
 
     local hud = UI.Row {
         width = "100%", height = 44, flexShrink = 0, alignItems = "center",
-        paddingLeft = 12, paddingRight = 82, gap = 4, overflow = "visible",
+        paddingLeft = 6, paddingRight = 76, gap = 3, overflow = "visible",
         backgroundColor = TRANSPARENT,
         children = {
             Views.NineSliceFrame { variant = "ui_hud_bar", slice = SLICE_HUD, dstSlice = SLICE_HUD_DST, radius = 8 },
-            Stat("flag", refs.wave), Stat("heart", refs.wall), Stat("coin", refs.gold), refs.hudBoxBtn, UI.Spacer(), hudSetBtn,
+            hudWaveChip, hudGoldChip, refs.hudBoxBtn, UI.Spacer(), hudSetBtn,
         },
     }
 
@@ -3547,7 +3571,9 @@ local function BuildGamePage()
     refs.reveal = RevealView {
         position = "absolute", top = 0, left = 0, width = "100%", height = "100%",
         anchor = function() return refs.battle end,
-        onClick = function() Game.SkipReveal() end,
+        onClick = function(w, e)
+            if w and w.HandleClick then w:HandleClick(e) else Game.SkipReveal() end
+        end,
     }
     refs.reveal:Hide()
 
@@ -3758,6 +3784,7 @@ function Screens.Build()
     Game.listeners.click = function() Audio.Play("click") end
     Game.listeners.slot_tick = function() Audio.Play("slot_tick", 0.52) end
     Game.listeners.slot_stop = function() Audio.Play("slot_stop", 0.72) end
+    Game.listeners.siege_warn = function() Audio.Play("siege_warn", 0.68) end
 
     Screens.OnState()
     syncSettingsViews()
@@ -3772,6 +3799,7 @@ function Screens.StartCloudCheck()
                 if env.body.meta then Game.ImportMeta(env.body.meta) end
                 if env.body.run then Game.ImportRun(env.body.run) end
             end
+            Audio.ApplySettings(Save.prefs)
             syncSettingsViews()
             Game.dirty = true
         end,
@@ -3968,16 +3996,15 @@ function Screens.Refresh(dt)
     Game.dirty = false
 
     local b = Game.battle
-    local waveStr = Game.isTutorial and "教学" or tostring(Game.wave)
+    local waveStr = Game.isTutorial and "教学关"
+        or (Game.endless and ("无尽" .. tostring(Game.wave) .. "波")
+            or (tostring(Game.wave) .. "/" .. tostring(Config.RUN_WAVES or 10) .. "波"))
     if shown.waveStr ~= waveStr then shown.waveStr = waveStr; setText("wave", refs.wave, waveStr) end
-    if shown.wallHp ~= b.wallHp or shown.wallMax ~= b.wallMax then
-        shown.wallHp, shown.wallMax = b.wallHp, b.wallMax
-        setText("wall", refs.wall, b.wallHp .. "/" .. b.wallMax)
-    end
     if shown.goldN ~= Game.gold then
         shown.goldN = Game.gold
         local g = Game.gold
-        setText("gold", refs.gold, g >= 10000 and string.format("%.1f万", g / 10000) or tostring(g))
+        local goldStr = g >= 10000 and string.format("金%.1f万", g / 10000) or ("金" .. tostring(g))
+        setText("gold", refs.gold, goldStr)
     end
 
     local mode, n = Game.state, Game.throwsLeft
@@ -4012,7 +4039,7 @@ function Screens.Refresh(dt)
     local boxCnt = Game.mysteryBoxes or 0
     if shown.boxCnt ~= boxCnt then
         shown.boxCnt = boxCnt
-        setText("hudBox", refs.hudBoxLabel, tostring(boxCnt))
+        setText("hudBox", refs.hudBoxLabel, "盲盒" .. tostring(boxCnt))
         if refs.hudBoxDot then refs.hudBoxDot:SetVisible(boxCnt > 0) end
     end
 

@@ -24,8 +24,9 @@ Audio.SFX = {
     purify   = "audio/sfx/core_purify.mp3",
     win       = "audio/sfx/core_win.mp3",
     lose      = "audio/sfx/core_lose.mp3",
-    slot_tick = "audio/sfx/core_slot_tick.mp3",
-    slot_stop = "audio/sfx/core_slot_stop.mp3",
+    slot_tick  = "audio/sfx/core_slot_tick.mp3",
+    slot_stop  = "audio/sfx/core_slot_stop.mp3",
+    siege_warn = "audio/sfx/core_siege_warn.mp3",
 }
 
 local scene_ = nil
@@ -54,8 +55,9 @@ local THROTTLE = {
     summon   = 0.055,
     coin     = 0.055,
     click     = 0.04,
-    slot_tick = 0.045,
-    slot_stop = 0.05,
+    slot_tick  = 0.045,
+    slot_stop  = 0.05,
+    siege_warn = 1.8,
 }
 
 local function ensureSources()
@@ -114,12 +116,26 @@ function Audio.ApplySettings(prefs)
         if SOUND_MUSIC then a:SetMasterGain(SOUND_MUSIC, settings_.music and 1.0 or 0.0) end
         if SOUND_EFFECT then a:SetMasterGain(SOUND_EFFECT, settings_.sfx and 1.0 or 0.0) end
     end
-    if musicSource_ then
-        if settings_.music and fadeDir_ == 0 then musicGain_ = Audio.MUSIC_GAIN end
-        applyMusicGain()
-        if settings_.music and unlocked_ and musicSource_.IsPlaying and not musicSource_:IsPlaying() then
-            Audio.PlayMusic()
+    if not settings_.sfx then
+        if effectSource_ and effectSource_.Stop then pcall(function() effectSource_:Stop() end) end
+        for i = 1, #fxPool_ do
+            local src = fxPool_[i]
+            if src and src.Stop then pcall(function() src:Stop() end) end
         end
+    end
+    if musicSource_ then
+        if settings_.music then
+            if fadeDir_ == 0 then musicGain_ = Audio.MUSIC_GAIN end
+            applyMusicGain()
+            if unlocked_ and musicSource_.IsPlaying and not musicSource_:IsPlaying() then
+                Audio.PlayMusic()
+            end
+        else
+            fadeDir_ = 0
+            applyMusicGain()
+        end
+    elseif settings_.music and unlocked_ then
+        Audio.PlayMusic()
     end
 end
 

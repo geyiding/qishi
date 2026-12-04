@@ -549,10 +549,10 @@ applySummon = function()
         local o = tray.items[t.idx]
         if o then o.lift = 0.001 end
     end
-    if not Game.isTutorial and (out.diceBonus or 0) >= (Config.BOX_COMBO_MIN_BONUS or 3) then
+    if not Game.isTutorial and (out.maxPip or 0) >= 6 then
         Game.mysteryBoxes = (Game.mysteryBoxes or 0) + 1
-        b:Float(Battle.W / 2, Battle.FRONT_Y - 76, "惊喜盲盒 +1!", Config.PAL.luck, 15)
-        Game.ShowToast("高阶组合！获得【惊喜盲盒】×1", true)
+        b:Float(Battle.W / 2, Battle.FRONT_Y - 76, "6点大吉 · 盲盒+1!", Config.PAL.luck, 15)
+        Game.ShowToast("掷出 6 点大吉！获得【惊喜盲盒】×1", true)
     end
     if out.total > 0 then Game.Emit("summon") end
     Game.summonT = 0
@@ -1312,6 +1312,11 @@ function Game.ImportRun(r)
     Game.endless = r.endless == true
     Game.canContinueEndless = r.canContinueEndless == true
     Game.bag = r.bag
+    local hasDie = false
+    for _, it in ipairs(Game.bag) do
+        if it.kind == "die" then hasDie = true break end
+    end
+    if not hasDie then Game.bag[#Game.bag + 1] = { kind = "die", type = "normal" } end
     Game.equipInventory = {}
     for _, eid in ipairs(r.equipInventory or {}) do
         if Config.EQUIPS and Config.EQUIPS[eid] then
