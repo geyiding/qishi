@@ -106,8 +106,8 @@ templates/
 tools/
 urhox-libs/
 # <<< TapTap Maker AI dev kit (local only) <<<
-/.cache/
 
 # Offline art preview outputs
 preview/node_modules/
 preview/out/
+/.cache/
