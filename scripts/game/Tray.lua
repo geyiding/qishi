@@ -368,7 +368,18 @@ local function stepItem(self, o, dt)
     if self.t > 4.0 and not o.settled then
         o.settled = true
         o.z = groundOffset(o)
-        if o.kind == "die" then o.value = o.value or o.vals[topFace(o)] end
+        if o.kind == "die" then
+            if not o.value then
+                local k = topFace(o)
+                if o.rigTo then
+                    for j = 1, 6 do
+                        if o.vals[j] == o.rigTo and j ~= k then o.vals[j], o.vals[k] = o.vals[k], o.vals[j] break end
+                    end
+                    o.vals[k] = o.rigTo
+                end
+                o.value = o.vals[k]
+            end
+        end
         if o.flipTarget then o.flip = o.flipTarget end
     end
     return o.settled
@@ -419,8 +430,8 @@ function Tray:Update(dt)
                                 local imp = -rel * 0.75
                                 a.vx, a.vy = a.vx - nx * imp, a.vy - ny * imp
                                 b.vx, b.vy = b.vx + nx * imp, b.vy + ny * imp
-                                if a.settled and imp > 20 then a.settled = false; a.snapping = false end
-                                if b.settled and imp > 20 then b.settled = false; b.snapping = false end
+                                if a.settled and imp > 20 then a.settled = false; a.snapping = false; a.value = nil end
+                                if b.settled and imp > 20 then b.settled = false; b.snapping = false; b.value = nil end
                             end
                         end
                     end

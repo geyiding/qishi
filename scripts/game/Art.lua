@@ -719,6 +719,10 @@ local ICON_TEX = {
     necro        = "unit_necro",
     priest       = "unit_priest",
     bard         = "unit_bard",
+    plague       = "unit_plague",
+    smith        = "unit_smith",
+    oracle       = "unit_oracle",
+    lich         = "unit_lich",
     myth_paladin     = "unit_myth_paladin",
     myth_frostbow    = "unit_myth_frostbow",
     myth_shadowblade = "unit_myth_shadowblade",
@@ -728,26 +732,48 @@ local ICON_TEX = {
     war_forge    = "field_forge",
     spike_trap   = "field_spike",
     arrow_tower  = "field_tower",
+    venom_mire   = "field_venom",
+    aegis_sanctum= "field_aegis",
+    sniper_perch = "field_perch",
+    storm_altar  = "field_storm",
+    blood_altar  = "field_blood",
+    crypt_altar  = "field_crypt",
     field_frost  = "field_frost",
     field_forge  = "field_forge",
     field_spike           = "field_spike",
     field_tower           = "field_tower",
+    field_venom           = "field_venom",
+    field_aegis           = "field_aegis",
+    field_perch           = "field_perch",
+    field_storm           = "field_storm",
+    field_blood           = "field_blood",
+    field_crypt           = "field_crypt",
     equip_blood_blade     = "equip_blood_blade",
     equip_swift_feather   = "equip_swift_feather",
     equip_titan_armor     = "equip_titan_armor",
     equip_crit_dagger     = "equip_crit_dagger",
     equip_arcane_tome     = "equip_arcane_tome",
     equip_thorns_crown    = "equip_thorns_crown",
+    equip_venom_blade     = "equip_venom_blade",
+    equip_frost_core      = "equip_frost_core",
+    equip_storm_coil      = "equip_storm_coil",
     relic_crimson_edge    = "relic_crimson_edge",
     relic_chrono_tome     = "relic_chrono_tome",
     relic_aegis_crown     = "relic_aegis_crown",
     relic_titan_cleaver   = "relic_titan_cleaver",
     relic_gale_fang       = "relic_gale_fang",
     relic_soul_scepter    = "relic_soul_scepter",
+    relic_plague_furnace  = "relic_plague_furnace",
+    relic_winter_heart    = "relic_winter_heart",
+    relic_thunder_wrath   = "relic_thunder_wrath",
     mount_warhorse        = "mount_warhorse",
     mount_bonedragon      = "mount_bonedragon",
     mount_griffin         = "mount_griffin",
     mount_goldcat         = "mount_goldcat",
+    mount_tortoise        = "mount_tortoise",
+    mount_frostwolf       = "mount_frostwolf",
+    mount_pegasus         = "mount_pegasus",
+    mount_bloodbear       = "mount_bloodbear",
     mystery_box           = "icon_mystery_box",
     mystery_box_open      = "icon_mystery_box_open",
     equip_bag             = "icon_equip_bag",
@@ -1098,7 +1124,11 @@ do
     for i = 1, 34 do EMBER[i] = { x = rnd(), ph = rnd(), sp = 0.45 + rnd() * 0.7, r = 1.0 + rnd() * 1.8, sw = 4 + rnd() * 8 } end
 end
 local FIELD_CHIP_TEXT = {}   -- [type][level] = "冰原 Lv2"，首次用到时生成一次
-local FIELD_SHORT = { frost_field = "冰原", war_forge = "战阵", spike_trap = "地刺", arrow_tower = "连弩" }
+local FIELD_SHORT = {
+    frost_field   = "冰原", war_forge     = "战阵", spike_trap  = "地刺", arrow_tower = "连弩",
+    venom_mire    = "毒沼", aegis_sanctum = "圣坛", sniper_perch= "狙台",
+    storm_altar   = "雷坛", blood_altar   = "血坛", crypt_altar = "亡灵",
+}
 
 local function fieldChipText(ft, lv)
     local t = FIELD_CHIP_TEXT[ft]
@@ -1380,13 +1410,47 @@ function Art.DrawAbsorbTargets(nvg, b, donor, ox, oy, sx, sy, s, t)
     end
 end
 
+--- 新增 6 种流派地形/祭坛视觉：按类型绘制区域光晕 + 徽记图标（零每帧表分配）
+local FIELD_ZONE_STYLE = {
+    venom_mire    = { y1 = 80,  y2 = 265, r = 90,  g = 215, b = 105, iconX = 28,  iconY = 175 },
+    aegis_sanctum = { y1 = 262, y2 = 345, r = 105, g = 185, b = 255, iconX = 28,  iconY = 304 },
+    sniper_perch  = { y1 = 335, y2 = 415, r = 248, g = 198, b = 96,  iconX = 28,  iconY = 374 },
+    storm_altar   = { y1 = 75,  y2 = 265, r = 115, g = 215, b = 255, iconX = 334, iconY = 175 },
+    blood_altar   = { y1 = 255, y2 = 360, r = 235, g = 75,  b = 75,  iconX = 334, iconY = 304 },
+    crypt_altar   = { y1 = 255, y2 = 410, r = 175, g = 115, b = 235, iconX = 334, iconY = 374 },
+}
+local function drawExtraField(nvg, f, ox, oy, sx, sy, s, t)
+    local st = FIELD_ZONE_STYLE[f.type]
+    if not st then return end
+    local lv = math.min(3, f.level or 1)
+    local k = 0.72 + 0.24 * lv
+    local y1, y2 = oy + st.y1 * sy, oy + st.y2 * sy
+    local pulse = 0.78 + 0.22 * sin((t or 0) * 2.2)
+    nvgBeginPath(nvg); nvgRect(nvg, ox, y1, 360 * sx, y2 - y1)
+    nvgFillPaint(nvg, nvgLinearGradient(nvg, ox, y1, ox, y2,
+        nvgRGBA(st.r, st.g, st.b, floor(26 * k * pulse)),
+        nvgRGBA(st.r, st.g, st.b, floor(10 * k))))
+    nvgFill(nvg)
+    nvgBeginPath(nvg); nvgMoveTo(nvg, ox + 10 * sx, y1); nvgLineTo(nvg, ox + 350 * sx, y1)
+    nvgStrokeColor(nvg, nvgRGBA(st.r, st.g, st.b, floor(90 * pulse))); nvgStrokeWidth(nvg, 1.4 * s); nvgStroke(nvg)
+    local ix, iy = ox + st.iconX * sx, oy + st.iconY * sy
+    nvgBeginPath(nvg); nvgCircle(nvg, ix, iy, 18 * s)
+    nvgFillPaint(nvg, nvgRadialGradient(nvg, ix, iy, 3 * s, 18 * s,
+        nvgRGBA(st.r, st.g, st.b, floor(80 * pulse)), nvgRGBA(st.r, st.g, st.b, 0)))
+    nvgFill(nvg)
+    Art.DrawIcon(nvg, f.type, ix, iy, 15 * s, 0.92)
+end
+
 function Art.DrawFieldLayer(nvg, b, ox, oy, sx, sy, s, t)
-    -- 先画全场氛围（冰 / 焰），再画机关，最后叠状态胶囊
+    -- 先画全场氛围（冰 / 焰 / 流派祭坛），再画机关，最后叠状态胶囊
     for _, f in ipairs(b.fields or {}) do
         if f.type == "frost_field" then drawFrostField(nvg, f, ox, oy, sx, sy, s, t) end
     end
     for _, f in ipairs(b.fields or {}) do
         if f.type == "war_forge" then drawWarForge(nvg, f, ox, oy, sx, sy, s, t) end
+    end
+    for _, f in ipairs(b.fields or {}) do
+        if FIELD_ZONE_STYLE[f.type] then drawExtraField(nvg, f, ox, oy, sx, sy, s, t) end
     end
     for _, f in ipairs(b.fields or {}) do
         if f.type == "spike_trap" then drawSpikeTrap(nvg, f, b, ox, oy, sx, sy, s, t)

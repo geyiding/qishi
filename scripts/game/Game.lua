@@ -125,6 +125,10 @@ function Game.Reset(opts)
     Game.autoThrowT = 0.6
     Game.summonQ, Game.summonIdx, Game.summonT = {}, 1, 0
     Game.rewardOptions = {}
+    Game.rewardRerolls = 0
+    Game.shopItems = {}
+    Game.shopRefreshes = 0
+    Game.shopDeletes = 0
     Game.equipInventory = {}
     Game.mountInventory = {}
     Game.mysteryBoxes = 0
@@ -134,6 +138,7 @@ function Game.Reset(opts)
     Game.canContinueEndless = false
     Game.pendingPromos = {}
     Game.pendingImprint = nil
+    Game.absorbDonor = nil
     Game.battle:Reset()
     Game.battle.wave = Game.wave
     Game.tray.count = 0
@@ -167,7 +172,13 @@ end
 function Game.ContinueOrStartRun()
     if Game.state == "title" then
         if Game.HasActiveRun() then
-            Game.state = Game.battle.active and "battle" or (#Game.rewardOptions > 0 and "reward" or "prep")
+            if Game.canContinueEndless and not Game.endless then
+                Game.state = "win"
+            else
+                Game.state = Game.battle.active and "battle"
+                    or (#Game.rewardOptions > 0 and "reward"
+                    or (#(Game.shopItems or {}) > 0 and "shop" or "prep"))
+            end
             Game.paused = false
             Game.dirty = true
             Game.Emit("state")
@@ -179,7 +190,7 @@ end
 
 function Game.HasActiveRun()
     if Game.isTutorial or Game.state == "over" or (Game.state == "win" and not Game.canContinueEndless) then return false end
-    return Game.endless or Game.wave > 1 or Game.gold > 0 or #Game.battle.units > 0 or Game.throwsLeft < Config.THROWS_PER_WAVE or #Game.rewardOptions > 0
+    return Game.endless or Game.wave > 1 or Game.gold > 0 or #Game.battle.units > 0 or Game.throwsLeft < Config.THROWS_PER_WAVE or #Game.rewardOptions > 0 or #(Game.shopItems or {}) > 0
 end
 
 function Game.MarkDirty() Game.dirty = true end
@@ -292,14 +303,20 @@ function Game.Throw()
             end
         end
         Game.tray:Throw(hand, heads)
-        Game.lucky = Game.luck >= Config.LUCK_MAX
-        if Game.lucky then
+        if Game.luck >= Config.LUCK_MAX then
+            local riggedDie = false
             for i = 1, Game.tray.count do
                 local o = Game.tray.items[i]
                 local def = Config.DICE_TYPES[o.src and o.src.type or "normal"]
-                if o.kind == "die" and not (def and def.curse) then o.rigTo = 6 end
+                if o.kind == "die" and not (def and def.curse) then
+                    o.rigTo = 6
+                    riggedDie = true
+                end
             end
-            Game.luck = 0
+            Game.lucky = riggedDie
+            if riggedDie then Game.luck = 0 end
+        else
+            Game.lucky = false
         end
     end
 
@@ -313,19 +330,11 @@ function Game.RaiseCost()
 end
 
 function Game.CanRaise()
-    if Game.isTutorial then return false end
-    return Game.state == "prep" and not Game.paused and Game.gold >= Game.RaiseCost()
+    return false
 end
 
 function Game.Raise()
-    if not Game.CanRaise() then return false end
-    Game.gold = Game.gold - Game.RaiseCost()
-    Game.raises = Game.raises + 1
-    Game.throwsLeft = Game.throwsLeft + 1
-    Game.autoStartT = -1
-    Game.dirty = true
-    Game.Emit("coin")
-    return true
+    return false
 end
 
 function Game.PurifyCost()
@@ -361,24 +370,48 @@ function Game.CanRemoveFromBag(bagIdx)
     local cards, dice = 0, 0
     for i, b in ipairs(Game.bag) do
         if i ~= bagIdx and not Combo.IsCurseItem(b) then
-            if b.kind == "card" then cards = cards + 1
+            if b.kind == "card" then
+                local rk = b.rank and Config.RANKS and Config.RANKS[b.rank]
+                if rk and rk.unit then cards = cards + 1 end
             elseif b.kind == "die" then dice = dice + 1 end
         end
     end
-    if cards < 2 then return false, "至少保留 2 张正常牌" end
+    if cards < 2 then return false, "至少保留 2 张英雄牌" end
     if dice < 1 then return false, "至少保留 1 颗正常骰" end
     return true
 end
 
-function Game.RemoveBagItemInReward(bagIdx)
-    if Game.state ~= "reward" then return false, "仅在进货阶段可精简卡组" end
-    local ok, reason = Game.CanRemoveFromBag(bagIdx)
-    if not ok then return false, reason end
-    table.remove(Game.bag, bagIdx)
-    Game.Emit("purify")
-    Game.ShowToast("已从卡组移除一张", true)
-    Game.NextWave()
+function Game.ShopDeleteCost()
+    return (Config.SHOP_DELETE_COST or 8) + (Game.shopDeletes or 0) * (Config.SHOP_DELETE_STEP or 4)
+end
+
+function Game.CanShopDelete(bagIdx)
+    if Game.state ~= "shop" then return false, "仅在战间商店可删卡" end
+    if bagIdx then
+        local ok, reason = Game.CanRemoveFromBag(bagIdx)
+        if not ok then return false, reason end
+    end
+    if Game.gold < Game.ShopDeleteCost() then return false, "金币不足" end
     return true
+end
+
+function Game.ShopRemoveBagItem(bagIdx)
+    local ok, reason = Game.CanShopDelete(bagIdx)
+    if not ok then return false, reason end
+    local cost = Game.ShopDeleteCost()
+    Game.gold = Game.gold - cost
+    Game.shopDeletes = (Game.shopDeletes or 0) + 1
+    table.remove(Game.bag, bagIdx)
+    Game.dirty = true
+    Game.Emit("purify")
+    Game.Emit("state")
+    Game.Emit("save")
+    Game.ShowToast("已从卡组移除 1 张", true)
+    return true
+end
+
+function Game.RemoveBagItemInReward(_)
+    return false, "删卡已移至波后战间商店"
 end
 
 ---------------------------------------------------------------------------
@@ -679,27 +712,84 @@ end
 
 local function rollRewards()
     local ownedRanks = {}
+    local factionHits = { royal = 0, ranger = 0, arcane = 0 }
+    local hasDot, hasFrost = false, false
+    local function noteUnit(uKey)
+        if not uKey then return end
+        local fk = Config.UNIT_FACTION and Config.UNIT_FACTION[uKey]
+        if fk then factionHits[fk] = (factionHits[fk] or 0) + 1 end
+        if uKey == "plague" or uKey == "cannon" or uKey == "myth_hellforge" then hasDot = true end
+        if uKey == "mage" or uKey == "lich" or uKey == "myth_frostbow" then hasFrost = true end
+    end
     for _, it in ipairs(Game.bag or {}) do
-        if it.kind == "card" and it.rank then ownedRanks[it.rank] = true end
+        if it.kind == "card" and it.rank then
+            ownedRanks[it.rank] = true
+            local rk = Config.RANKS[it.rank]
+            if rk and rk.unit then noteUnit(rk.unit) end
+            if rk and rk.field == "venom_mire" or (rk and rk.field == "war_forge") then hasDot = true end
+            if rk and rk.field == "frost_field" then hasFrost = true end
+        end
+    end
+    for _, u in ipairs((Game.battle and Game.battle.units) or {}) do
+        if not u.dead then noteUnit(u.type) end
     end
 
-    local unitPool, newUnitPool, fieldPool, utilPool = {}, {}, {}, {}
+    local unitPool, newUnitPool, fieldPool, utilPool, healPool = {}, {}, {}, {}, {}
     for _, r in ipairs(Config.REWARDS) do
         local lockedCoin = r.unlockCoin and not Game.meta.unlockedCoins[r.unlockCoin]
         if not lockedCoin and not (r.id == "hand" and Game.handSize >= Config.MAX_HAND) then
             if r.slot == "unit" then
                 unitPool[#unitPool + 1] = r
+                local rk = r.item and r.item.rank and Config.RANKS[r.item.rank]
+                local fk = rk and rk.unit and Config.UNIT_FACTION and Config.UNIT_FACTION[rk.unit]
+                if fk and (factionHits[fk] or 0) >= 1 and math.random() < 0.65 then
+                    unitPool[#unitPool + 1] = r
+                end
                 if r.item and r.item.rank and not ownedRanks[r.item.rank] then
                     newUnitPool[#newUnitPool + 1] = r
+                    if fk and (factionHits[fk] or 0) >= 1 and math.random() < 0.55 then
+                        newUnitPool[#newUnitPool + 1] = r
+                    end
                 end
             elseif r.slot == "field" then
                 fieldPool[#fieldPool + 1] = r
+                local rk = r.item and r.item.rank and Config.RANKS[r.item.rank]
+                local ft = rk and rk.field
+                local syn = (ft == "venom_mire" and hasDot)
+                    or (ft == "war_forge" and hasDot)
+                    or (ft == "frost_field" and hasFrost)
+                    or (ft == "aegis_sanctum" and factionHits.royal >= 1)
+                    or (ft == "sniper_perch" and factionHits.ranger >= 1)
+                    or (ft == "crypt_altar" and ownedRanks.N)
+                if syn and math.random() < 0.65 then
+                    fieldPool[#fieldPool + 1] = r
+                end
+            elseif r.slot == "heal" then
+                healPool[#healPool + 1] = r
             else
                 utilPool[#utilPool + 1] = r
             end
         end
     end
-    shuffle(unitPool); shuffle(newUnitPool); shuffle(fieldPool); shuffle(utilPool)
+    shuffle(unitPool); shuffle(newUnitPool); shuffle(fieldPool); shuffle(utilPool); shuffle(healPool)
+
+    local aliveCount, injuredCount, sumRatio, minHpRatio = 0, 0, 0, 1
+    for _, u in ipairs((Game.battle and Game.battle.units) or {}) do
+        if not u.dead and (u.hp or 0) > 0 then
+            aliveCount = aliveCount + 1
+            local mx = math.max(1, u.maxHp or 1)
+            local ratio = math.min(1, math.max(0, (u.hp or mx) / mx))
+            sumRatio = sumRatio + ratio
+            if ratio < minHpRatio then minHpRatio = ratio end
+            if (u.hp or mx) < mx then injuredCount = injuredCount + 1 end
+        end
+    end
+    local avgHpRatio = aliveCount > 0 and (sumRatio / aliveCount) or 1
+    local wallHurt = Game.battle and (Game.battle.wallHp < Game.battle.wallMax)
+    local preferHeal = #healPool > 0 and (
+        (injuredCount > 0 and (avgHpRatio < 0.78 or minHpRatio < 0.55 or injuredCount >= 2 or math.random() < 0.65))
+        or (wallHurt and math.random() < 0.45)
+    )
 
     local picked, used = {}, {}
     local function pickFrom(list)
@@ -720,31 +810,56 @@ local function rollRewards()
     else
         pickFrom(utilPool)
     end
-    -- 第 3 槽：硬币 / 骰子 / 扩容 或 再来一张新兵种
-    if not pickFrom(utilPool) then pickFrom(unitPool) end
+    -- 第 3 槽：队伍/城墙受伤时优先出现回血选项，否则出硬币 / 骰子 / 扩容
+    if not (preferHeal and pickFrom(healPool)) then
+        if not pickFrom(utilPool) then
+            if not pickFrom(unitPool) then pickFrom(healPool) end
+        end
+    end
     -- 兜底补齐 3 个
-    for _, pool in ipairs({ unitPool, fieldPool, utilPool }) do
+    for _, pool in ipairs({ unitPool, fieldPool, utilPool, healPool }) do
         while #picked < 3 and pickFrom(pool) do end
     end
     Game.rewardOptions = picked
 end
 
 local SUIT_KEYS = { "S", "H", "C", "D" }
-local RARE_BOX_RANKS = { "Q", "S", "G", "N", "P", "B" }
+local RARE_BOX_RANKS = { "Q", "S", "G", "N", "P", "B", "V", "M", "O", "L" }
+
+function Game.RewardRerollCost()
+    return (Config.REWARD_REROLL_COST or 6) + (Game.rewardRerolls or 0) * (Config.REWARD_REROLL_STEP or 4)
+end
+
+function Game.CanRerollRewards()
+    return Game.state == "reward" and not Game.isTutorial and Game.gold >= Game.RewardRerollCost()
+end
+
+function Game.RerollRewards()
+    if Game.state ~= "reward" then return false end
+    local cost = Game.RewardRerollCost()
+    if Game.gold < cost then return false end
+    Game.gold = Game.gold - cost
+    Game.rewardRerolls = (Game.rewardRerolls or 0) + 1
+    rollRewards()
+    Game.dirty = true
+    Game.Emit("click")
+    Game.Emit("state")
+    return true
+end
 
 function Game.BoxBuyCost()
     return (Config.BOX_BUY_COST or 15) + (Game.boxBuys or 0) * (Config.BOX_BUY_STEP or 5)
 end
 
 function Game.CanBuyMysteryBox()
-    return (Game.state == "prep" or Game.state == "reward")
+    return (Game.state == "prep" or Game.state == "reward" or Game.state == "shop")
         and not Game.isTutorial
         and Game.gold >= Game.BoxBuyCost()
 end
 
 function Game.BuyMysteryBox()
     if Game.isTutorial then return false, "教学关暂不可购置盲盒" end
-    if Game.state ~= "prep" and Game.state ~= "reward" then return false, "仅可在备战或结算阶段购买" end
+    if Game.state ~= "prep" and Game.state ~= "reward" and Game.state ~= "shop" then return false, "仅可在备战或商店阶段购买" end
     local cost = Game.BoxBuyCost()
     if Game.gold < cost then return false, "金币不足" end
     Game.gold = Game.gold - cost
@@ -808,7 +923,11 @@ function Game.NextPendingPromotion()
     local q = Game.pendingPromos or {}
     while #q > 0 do
         local u = q[1]
-        if u.promo or not unitIndex(u) then table.remove(q, 1) else return u end
+        if u.dead or u.promo or not Config.PROMOTIONS[u.type] or not unitIndex(u) then
+            table.remove(q, 1)
+        else
+            return u
+        end
     end
     return nil
 end
@@ -1088,11 +1207,183 @@ function Game.PickReward(i)
     elseif r.id == "wall" then
         Game.battle.wallMax = Game.battle.wallMax + 6
         Game.battle.wallHp = Game.battle.wallMax
+    elseif r.id == "healSpring" then
+        Game.battle:HealAllUnits(0.60)
+        Game.gold = Game.gold + 6
+        Game.Emit("purify")
+    elseif r.id == "healFull" then
+        Game.battle:HealAllUnits(1.0)
+        Game.battle:HealWall(4)
+        Game.Emit("purify")
     end
     if Game.tutorialStep == 3 then
         Game.tutorialStep = 0
         Game.meta.tutorialDone = true
+        Game.NextWave()
+        return true
     end
+    Game.EnterShop()
+    return true
+end
+
+---------------------------------------------------------------------------
+-- 战间商店（购卡 / 购地形 / 购装备与红装 / 购坐骑 / 花金币删卡与刷新）
+---------------------------------------------------------------------------
+local function buildShopEntryForReward(r, catLabel, price)
+    local it = copyItem(r.item)
+    if it.kind == "card" and not it.suit then it.suit = SUIT_KEYS[math.random(4)] end
+    local rk = (it.kind == "card" and it.rank) and Config.RANKS[it.rank] or nil
+    local sDef = (it.kind == "card" and it.suit) and Config.SUITS[it.suit] or nil
+    local desc = r.desc or ""
+    if sDef then desc = desc .. "（花色：" .. sDef.name .. "·" .. sDef.desc .. "）" end
+    return {
+        kind = it.kind, id = r.id, unitKey = rk and rk.unit or nil,
+        name = r.name, cat = catLabel or "卡牌", icon = r.icon,
+        desc = desc, price = price, sold = false, item = it,
+    }
+end
+
+local function rollShopItems()
+    local unitRewards, tacticRewards = {}, {}
+    for _, r in ipairs(Config.REWARDS) do
+        local lockedCoin = r.unlockCoin and not Game.meta.unlockedCoins[r.unlockCoin]
+        if not lockedCoin and r.item then
+            if r.slot == "unit" and r.item.rank ~= "W" then
+                unitRewards[#unitRewards + 1] = r
+            elseif r.slot == "field" or r.item.kind == "die" or r.item.kind == "coin" then
+                tacticRewards[#tacticRewards + 1] = r
+            end
+        end
+    end
+    shuffle(unitRewards)
+    shuffle(tacticRewards)
+
+    local equipPool = {}
+    for _, eid in ipairs(Config.EQUIP_ORDER or {}) do equipPool[#equipPool + 1] = eid end
+    shuffle(equipPool)
+    local relicPool = {}
+    for _, rid in ipairs(Config.RELIC_ORDER or {}) do relicPool[#relicPool + 1] = rid end
+    shuffle(relicPool)
+    local mountPool = {}
+    for _, mid in ipairs(Config.MOUNT_ORDER or {}) do mountPool[#mountPool + 1] = mid end
+    shuffle(mountPool)
+
+    local items = {}
+    -- 槽 1 & 槽 3：两名不重复英雄牌
+    if unitRewards[1] then
+        items[#items + 1] = buildShopEntryForReward(unitRewards[1], "英雄", Config.SHOP_CARD_COST or 10)
+    end
+    -- 槽 2：地形 / 特殊骰 / 硬币战术牌
+    if tacticRewards[1] then
+        local tr = tacticRewards[1]
+        local cat = tr.slot == "field" and "地形" or (tr.item.kind == "die" and "骰子" or "硬币")
+        items[#items + 1] = buildShopEntryForReward(tr, cat, Config.SHOP_FIELD_COST or 12)
+    end
+    if unitRewards[2] or unitRewards[1] then
+        items[#items + 1] = buildShopEntryForReward(unitRewards[2] or unitRewards[1], "英雄", Config.SHOP_CARD_COST or 10)
+    end
+    -- 槽 4：基础装备
+    if equipPool[1] then
+        local eq = Config.EQUIPS[equipPool[1]]
+        items[#items + 1] = {
+            kind = "equip", equipId = eq.id, name = eq.name, cat = "装备",
+            icon = eq.icon or eq.id, desc = eq.desc, price = Config.SHOP_EQUIP_COST or 16, sold = false,
+        }
+    end
+    -- 槽 5：第 5 波起 25% 刷出传世红装，其余刷第 2 件不同基础装备
+    if Game.wave >= 5 and #relicPool > 0 and math.random() < 0.25 then
+        local rq = Config.EQUIPS[relicPool[1]]
+        items[#items + 1] = {
+            kind = "equip", equipId = rq.id, name = rq.name, cat = "红装",
+            icon = rq.icon or rq.id, desc = rq.desc, price = Config.SHOP_RELIC_COST or 32, sold = false,
+        }
+    elseif equipPool[2] or equipPool[1] then
+        local eq2 = Config.EQUIPS[equipPool[2] or equipPool[1]]
+        items[#items + 1] = {
+            kind = "equip", equipId = eq2.id, name = eq2.name, cat = "装备",
+            icon = eq2.icon or eq2.id, desc = eq2.desc, price = Config.SHOP_EQUIP_COST or 16, sold = false,
+        }
+    end
+    -- 槽 6：战魂坐骑
+    if mountPool[1] then
+        local mt = Config.MOUNTS[mountPool[1]]
+        items[#items + 1] = {
+            kind = "mount", mountId = mt.id, name = mt.name, cat = "坐骑",
+            icon = mt.icon or mt.id, desc = mt.desc, price = Config.SHOP_MOUNT_COST or 26, sold = false,
+        }
+    end
+    Game.shopItems = items
+end
+
+function Game.EnterShop()
+    Game.rewardOptions = {}
+    Game.rewardRerolls = 0
+    Game.shopRefreshes = 0
+    Game.shopDeletes = 0
+    Game.state = "shop"
+    rollShopItems()
+    Game.dirty = true
+    Game.Emit("state")
+    Game.Emit("save")
+end
+
+function Game.ShopRefreshCost()
+    return (Config.SHOP_REFRESH_COST or 6) + (Game.shopRefreshes or 0) * (Config.SHOP_REFRESH_STEP or 4)
+end
+
+function Game.CanRefreshShop()
+    return Game.state == "shop" and not Game.isTutorial and Game.gold >= Game.ShopRefreshCost()
+end
+
+function Game.RefreshShop()
+    if Game.state ~= "shop" then return false end
+    local cost = Game.ShopRefreshCost()
+    if Game.gold < cost then return false, "金币不足" end
+    Game.gold = Game.gold - cost
+    Game.shopRefreshes = (Game.shopRefreshes or 0) + 1
+    rollShopItems()
+    Game.dirty = true
+    Game.Emit("click")
+    Game.Emit("state")
+    Game.Emit("save")
+    return true
+end
+
+function Game.ShopBuyItem(idx)
+    if Game.state ~= "shop" then return false, "当前不在商店阶段" end
+    local entry = Game.shopItems and Game.shopItems[idx]
+    if not entry then return false, "无效商品" end
+    if entry.sold then return false, "已售罄" end
+    local price = entry.price or 0
+    if Game.gold < price then return false, "金币不足" end
+    Game.gold = Game.gold - price
+    entry.sold = true
+    if entry.kind == "equip" and entry.equipId and Config.EQUIPS[entry.equipId] then
+        Game.equipInventory = Game.equipInventory or {}
+        Game.equipInventory[#Game.equipInventory + 1] = entry.equipId
+    elseif entry.kind == "mount" and entry.mountId and Config.MOUNTS[entry.mountId] then
+        Game.mountInventory = Game.mountInventory or {}
+        Game.mountInventory[#Game.mountInventory + 1] = entry.mountId
+    elseif entry.item then
+        local it = copyItem(entry.item)
+        Game.bag[#Game.bag + 1] = it
+        if it.kind == "coin" and it.type then
+            Game.meta.discoveredCoins[it.type] = true
+        end
+    end
+    Game.dirty = true
+    Game.Emit("click")
+    Game.Emit("state")
+    Game.Emit("save")
+    Game.ShowToast("已购买「" .. (entry.name or "") .. "」", true)
+    return true
+end
+
+function Game.LeaveShop()
+    if Game.state ~= "shop" then return false end
+    Game.shopItems = {}
+    Game.shopRefreshes = 0
+    Game.shopDeletes = 0
     Game.NextWave()
     return true
 end
@@ -1120,6 +1411,10 @@ function Game.NextWave()
     Game.throwsLeft = Config.THROWS_PER_WAVE
     Game.raises = 0
     Game.rewardOptions = {}
+    Game.rewardRerolls = 0
+    Game.shopItems = {}
+    Game.shopRefreshes = 0
+    Game.shopDeletes = 0
     Game.state = "prep"
     injectCursesForWave(Game.wave)
     Game.dirty = true
@@ -1259,15 +1554,18 @@ function Game.ExportRun()
     if Game.battle and Game.battle.FlushMerges then Game.battle:FlushMerges() end
     local units = {}
     for _, u in ipairs(Game.battle.units) do
-        local eq = {}
-        for _, eid in ipairs(u.equips or {}) do eq[#eq + 1] = eid end
-        units[#units + 1] = {
-            type = u.type, star = u.star, suit = u.suit, suit2 = u.suit2, gilded = u.gilded == true,
-            mount = u.mount, row = u.row, slot = u.slot,
-            divine = u.divine == true, equips = eq,
-            absorbHp = u.absorbHp, absorbAtk = u.absorbAtk, absorbLv = u.absorbLv,
-            imprints = u.imprints, imprintTiers = u.imprintTiers, promo = u.promo, promoPending = u.promoPending == true,
-        }
+        if not u.dead and (u.hp or 0) > 0 then
+            local eq = {}
+            for _, eid in ipairs(u.equips or {}) do eq[#eq + 1] = eid end
+            units[#units + 1] = {
+                type = u.type, star = u.star, suit = u.suit, suit2 = u.suit2, gilded = u.gilded == true,
+                mount = u.mount, row = u.row, slot = u.slot,
+                divine = u.divine == true, equips = eq,
+                hp = math.floor((u.hp or u.maxHp or 1) + 0.5),
+                absorbHp = u.absorbHp, absorbAtk = u.absorbAtk, absorbLv = u.absorbLv,
+                imprints = u.imprints, imprintTiers = u.imprintTiers, promo = u.promo, promoPending = u.promoPending == true,
+            }
+        end
     end
     local eqInv, mInv = {}, {}
     for _, eid in ipairs(Game.equipInventory or {}) do eqInv[#eqInv + 1] = eid end
@@ -1289,6 +1587,10 @@ function Game.ExportRun()
         mountInventory = mInv,
         mysteryBoxes = Game.mysteryBoxes or 0,
         boxBuys = Game.boxBuys or 0,
+        rewardRerolls = Game.rewardRerolls or 0,
+        shopItems = Game.shopItems or {},
+        shopRefreshes = Game.shopRefreshes or 0,
+        shopDeletes = Game.shopDeletes or 0,
         units = units,
         rewardIds = (function()
             local ids = {}
@@ -1331,6 +1633,15 @@ function Game.ImportRun(r)
     end
     Game.mysteryBoxes = math.max(0, tonumber(r.mysteryBoxes) or 0)
     Game.boxBuys = math.max(0, tonumber(r.boxBuys) or 0)
+    Game.rewardRerolls = math.max(0, tonumber(r.rewardRerolls) or 0)
+    Game.shopRefreshes = math.max(0, tonumber(r.shopRefreshes) or 0)
+    Game.shopDeletes = math.max(0, tonumber(r.shopDeletes) or 0)
+    Game.shopItems = {}
+    for _, si in ipairs(r.shopItems or {}) do
+        if type(si) == "table" and si.kind then
+            Game.shopItems[#Game.shopItems + 1] = si
+        end
+    end
     Game.battle.wave = Game.wave
     Game.battle.wallMax = math.max(1, tonumber(r.wallMax) or Config.WALL_HP)
     Game.battle.wallHp = math.max(1, math.min(Game.battle.wallMax, tonumber(r.wallHp) or Game.battle.wallMax))
@@ -1338,7 +1649,7 @@ function Game.ImportRun(r)
         if Config.UNITS[su.type] then
             local base = Config.UNITS[su.type]
             local row = su.row or base.row
-            local slot = su.slot or 3
+            local slot = (su.slot and su.slot > 0) and su.slot or 3
             local hx = Battle.SLOT_X[slot] or Battle.SLOT_X[3]
             local hy = row == "front" and Battle.FRONT_Y or Battle.BACK_Y
             local eq = {}
@@ -1366,8 +1677,9 @@ function Game.ImportRun(r)
                 end
             end
             if su.promo and Config.PROMO_BY_ID[su.promo] then u.promo = su.promo end
-            local hp = Game.battle:GetUnitStats(u)
-            u.hp, u.maxHp = hp, hp
+            local maxHp = Game.battle:GetUnitStats(u)
+            u.maxHp = maxHp
+            u.hp = su.hp and math.max(1, math.min(maxHp, math.floor(tonumber(su.hp) + 0.5))) or maxHp
             Game.battle.units[#Game.battle.units + 1] = u
             if not base.mythic and not u.promo and (u.star or 1) >= 3 then Battle.CheckPromotion(Game.battle, u) end
         end

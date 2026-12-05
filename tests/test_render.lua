@@ -97,7 +97,7 @@ local function runSuite(prefix)
             assert(Game.Throw(), "throw refused " .. hi)
             Combo.Grab = orig
             local frames = 0
-            for _ = 1, 60 * 16 do
+            for _ = 1, 60 * 24 do
                 Game.Update(1 / 60)
                 Screens.Refresh(1 / 60)
                 renderAll()
@@ -190,17 +190,36 @@ local function runSuite(prefix)
         Game.battle:Summon("shield", 3, "S")
         Game.battle:Summon("priest", 3, "H")
         Game.FuseMythic("myth_paladin")
+        Game.battle:Summon("plague", 2, "C")
+        Game.battle:Summon("smith", 2, "S")
+        Game.battle:Summon("oracle", 2, "D")
+        Game.battle:Summon("lich", 2, "H")
+        Game.battle:DeployField("venom_mire", 1)
+        Game.battle:DeployField("storm_altar", 1)
         local mp = Game.battle.units[#Game.battle.units]
-        mp.equips = { "relic_chrono_tome" }
-        mp.mount = "mount_bonedragon"
+        mp.equips = { "relic_plague_furnace", "venom_blade" }
+        mp.mount = "mount_frostwolf"
         mp.gilded = true; mp.suit2 = "D"
         Screens.OpenEquipModal("equip")
         Screens.SetEquipTab("relic")
         Screens.SetEquipTab("mount")
         Screens.OpenMythicModal()
-        Screens.OpenHeroDetail(mp.type, 4, mp)
+        Screens.OpenHeroDetail(mp.type, 3, mp)
         Screens.OpenHeroDetail("myth_hellforge", 4)
         Screens.OpenHeroDetail("myth_frostbow", 4)
+        Screens.OpenCombos("heroes")
+        Screens.SetCombosHeroPage(2)
+        Screens.OpenCodex("heroes")
+        Screens.SetCodexHeroPage(2)
+        Screens.OpenLineups(1)
+        Screens.OpenLineups(4)
+        Game.EnterShop()
+        Screens.OnState()
+        renderAll()
+        Screens.OpenBagModal("shop_delete")
+        renderAll()
+        if Screens.Refs and Screens.Refs.bagOverlay then Screens.Refs.bagOverlay:Hide() end
+        Game.LeaveShop()
         Game.wave = 7; Game.state = "prep"; Game.absorbDonor = nil
         Game.battle.fields = {}
         renderAll()

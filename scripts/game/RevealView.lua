@@ -677,7 +677,7 @@ function RevealView:Render(nvg)
                     local cy = row == 0 and R.row1 or R.row2
                     local sc = pop(t - at)
                     local removed = P.removedAt[j] and t >= P.removedAt[j]
-                    local starNow = (P.starAt[j] and t >= P.starAt[j]) and r.star or (r.star or 1)
+                    local starNow = (P.starAt[j] and t < P.starAt[j]) and math.max(1, (r.star or 1) - 1) or (r.star or 1)
                     pushHit(self.hits, cx - R.cell / 2, cy - R.cell / 2, R.cell, R.cell, P.resInfo[j])
                     nvgSave(nvg); nvgTranslate(nvg, cx, cy); nvgScale(nvg, sc, sc)
                     resultCell(nvg, r, starNow, 0, 0, R.cell, 1, (t - at < 0.5), removed)

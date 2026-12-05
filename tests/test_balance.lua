@@ -41,13 +41,38 @@ for run = 1, N do
                     if Game.PurifyItem(i) then break end
                 end
             end
-            if Game.CanRaise() and Game.throwsLeft == 0 and Game.gold >= Game.RaiseCost() then
-                Game.Raise()
-            elseif Game.CanThrow() then
+            if Game.CanThrow() then
                 Game.Throw()
             end
         elseif Game.state == "reward" then
-            Game.PickReward(math.random(3))
+            local pickIdx
+            local sumRatio, cnt = 0, 0
+            for _, u in ipairs((Game.battle and Game.battle.units) or {}) do
+                if not u.dead and (u.maxHp or 0) > 0 then
+                    sumRatio = sumRatio + (u.hp or u.maxHp) / u.maxHp
+                    cnt = cnt + 1
+                end
+            end
+            if cnt > 0 and (sumRatio / cnt) < 0.72 then
+                for idx, opt in ipairs(Game.rewardOptions or {}) do
+                    if opt.slot == "heal" then pickIdx = idx break end
+                end
+            end
+            Game.PickReward(pickIdx or math.random(3))
+        elseif Game.state == "shop" then
+            -- 在战间商店花钱买坐骑 / 装备 / 英雄牌，多余金币可删诅咒
+            for idx, it in ipairs(Game.shopItems or {}) do
+                if not it.sold and (it.kind == "mount" or it.kind == "equip" or it.kind == "card") and Game.gold >= (it.price or 0) then
+                    Game.ShopBuyItem(idx)
+                end
+            end
+            if Game.CountCurses() > 0 and Game.gold >= Game.ShopDeleteCost() then
+                for i = #Game.bag, 1, -1 do
+                    local it = Game.bag[i]
+                    if it and it.curse then Game.ShopRemoveBagItem(i) break end
+                end
+            end
+            Game.LeaveShop()
         end
         if Game.IsWaitingRevealConfirm and Game.IsWaitingRevealConfirm() then
             Game.ConfirmReveal()

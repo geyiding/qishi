@@ -127,7 +127,7 @@ function Audio.ApplySettings(prefs)
         if settings_.music then
             if fadeDir_ == 0 then musicGain_ = Audio.MUSIC_GAIN end
             applyMusicGain()
-            if unlocked_ and musicSource_.IsPlaying and not musicSource_:IsPlaying() then
+            if unlocked_ and (playingKey_ ~= musicKey_ or (musicSource_.IsPlaying and not musicSource_:IsPlaying())) then
                 Audio.PlayMusic()
             end
         else

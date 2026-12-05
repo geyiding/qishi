@@ -316,8 +316,10 @@ end
 -- 云端同步（clientCloud 三键 + dk_prefs）
 ---------------------------------------------------------------------------
 local function newRequest(onTimeout)
+    local prev = Save.pending
     Save.reqId = Save.reqId + 1
     Save.pending = { id = Save.reqId, t = 0, onTimeout = onTimeout }
+    if prev and prev.onTimeout then prev.onTimeout() end
     return Save.reqId
 end
 

@@ -201,8 +201,16 @@ do
 
     Game.state = "reward"
     local beforeBag = #Game.bag
-    local okDel = Game.RemoveBagItemInReward(beforeBag)
-    check("reward bag delete reduces bag and advances wave", okDel and #Game.bag == beforeBag - 1 and Game.wave == 2 and Game.state == "prep")
+    local okDelOld = Game.RemoveBagItemInReward(beforeBag)
+    check("reward bag delete is retired", okDelOld == false and #Game.bag == beforeBag)
+
+    Game.EnterShop()
+    Game.gold = 30
+    local okShopDel = Game.ShopRemoveBagItem(beforeBag)
+    check("shop bag delete removes card, spends gold, stays in shop",
+        okShopDel and #Game.bag == beforeBag - 1 and Game.gold == 30 - Config.SHOP_DELETE_COST and Game.state == "shop")
+    Game.LeaveShop()
+    check("LeaveShop advances wave to prep", Game.wave == 2 and Game.state == "prep")
 
     Game.meta.medals = 200
     local okCoin = Game.UnlockCoin("holy")
@@ -317,6 +325,7 @@ do
         if Game.CanThrow() then Game.Throw() end
         if Game.IsWaitingRevealConfirm() then Game.ConfirmReveal() end
         if Game.state == "reward" then Game.PickReward(math.random(3)) end
+        if Game.state == "shop" then Game.LeaveShop() end
         if Game.state == "over" or Game.state == "win" then maxWave = math.max(maxWave, Game.wave); Game.Reset({ skipTutorial = true }) end
         Game.Update(frame % 200 == 0 and 5.0 or 1 / 30)
         maxWave = math.max(maxWave, Game.wave)
@@ -763,7 +772,7 @@ do
     local jumped2 = Game.SkipReveal()
     check("second SkipReveal triggers ConfirmReveal into close fade-out",
         jumped2 and Game.revealConfirmed and Game.resolveT >= Game.reveal.close - 0.4)
-    for _ = 1, 60 do Game.Update(1 / 60) end
+    for _ = 1, 120 do Game.Update(1 / 60) end
     check("summon units land after second tap fade-out", Game.resolveT < 0 and #Game.battle.units > 0)
 end
 
@@ -1190,7 +1199,9 @@ do
         Game.EnterEndless() and Game.endless and Game.state == "reward"
         and Game.mysteryBoxes >= 1 and #(Game.mountInventory or {}) >= 1)
     Game.PickReward(1)
-    check("After Wave 10 reward, Endless advances into Wave 11+", Game.wave == 11 and Game.state == "prep")
+    check("After Wave 10 reward, Endless enters shop before Wave 11", Game.state == "shop")
+    Game.LeaveShop()
+    check("After Wave 10 shop, Endless advances into Wave 11+", Game.wave == 11 and Game.state == "prep")
     local w12 = Config.WaveList(12)
     check("Endless Wave 12 includes Boss", w12[#w12] == "boss")
 
@@ -1425,6 +1436,329 @@ do
     b:SpawnEnemy("slime")
     Game.listeners.siege_warn = nil
     check("SpawnEnemy emits siege_warn only for wall-rushers (siege/air)", siegeWarned == 2)
+end
+
+-- 26. v13.1：取消增援、战死不复活（返还装备坐骑）、残血延续与合成满血、三选一全队回血
+do
+    Game.Init()
+    Game.Reset({ skipTutorial = true })
+    Game.gold = 999
+    check("Raise is removed/disabled", Game.CanRaise() == false and Game.Raise() == false)
+
+    local b = Game.battle
+    b:Summon("sword", 1, "H")
+    b:Summon("bow", 3, "S")
+    local survivor = b.units[1]
+    local fallen = b.units[2]
+    survivor.hp = math.max(1, math.floor(survivor.maxHp * 0.4))
+    local keptHp = survivor.hp
+    fallen.equips = { "blood_blade" }
+    fallen.mount = "mount_warhorse"
+    fallen.hp = 0
+    fallen.dead = true
+
+    b:EndWave()
+    check("Dead hero permanently removed after EndWave", #b.units == 1 and b.units[1] == survivor)
+    check("Fallen hero equips and mount return to inventory",
+        #Game.equipInventory == 1 and Game.equipInventory[1] == "blood_blade"
+        and #Game.mountInventory == 1 and Game.mountInventory[1] == "mount_warhorse")
+    check("Surviving injured hero keeps remaining HP after EndWave", math.abs(survivor.hp - keptHp) <= 1 and survivor.hp < survivor.maxHp)
+
+    -- 残血英雄通过 ExportRun/ImportRun 读档保留血量
+    local snap = Game.ExportRun()
+    Game.ImportRun(snap)
+    check("ImportRun preserves injured survivor HP and excludes dead heroes",
+        #Game.battle.units == 1 and math.abs(Game.battle.units[1].hp - keptHp) <= 1)
+
+    -- 残血参与合成升星恢复满血
+    b = Game.battle
+    b:Summon("sword", 1, "H")
+    b:Summon("sword", 1, "S")
+    check("Merging injured hero restores full HP",
+        #b.units == 1 and b.units[1].star == 2 and b.units[1].hp == b.units[1].maxHp)
+
+    -- 三选一受伤时推出回血选项，选择翡翠甘露 / 圣泉复苏生效
+    b.units[1].hp = math.max(1, math.floor(b.units[1].maxHp * 0.25))
+    b.wallHp = b.wallMax - 5
+    Game.state = "battle"; Game.wave = 2
+    Game.battle.enemies = {}; Game.battle.queue = {}; Game.battle.queueIdx = 1
+    Game.battle.active = true
+    Game.Update(0.05) -- IsWaveClear -> Battle:EndWave -> state = "reward" -> rollRewards
+    local healIdx
+    for i, opt in ipairs(Game.rewardOptions or {}) do
+        if opt.slot == "heal" then healIdx = i break end
+    end
+    check("Reward modal offers heal option when units are injured", Game.state == "reward" and healIdx ~= nil)
+
+    local u = Game.battle.units[1]
+    local preHp = math.max(1, math.floor(u.maxHp * 0.20))
+    u.hp = preHp
+    local oldGold = Game.gold
+    local springOpt, fullOpt
+    for _, r in ipairs(Config.REWARDS) do
+        if r.id == "healSpring" then springOpt = r elseif r.id == "healFull" then fullOpt = r end
+    end
+    Game.rewardOptions = { springOpt, fullOpt, Config.REWARDS[1] }
+    Game.state = "reward"
+    check("PickReward healSpring heals ~60% maxHp and grants +6 gold",
+        Game.PickReward(1) and u.hp > preHp and u.hp < u.maxHp and Game.gold == oldGold + 6)
+
+    u.hp = preHp
+    Game.battle.wallHp = Game.battle.wallMax - 5
+    Game.rewardOptions = { springOpt, fullOpt, Config.REWARDS[1] }
+    Game.state = "reward"
+    check("PickReward healFull restores 100% unit HP and +4 wall HP",
+        Game.PickReward(2) and u.hp == u.maxHp and Game.battle.wallHp == Game.battle.wallMax - 1)
+end
+
+-- 27. 全盘排查 Bug 修复回归（地狱火死循环 / 引爆双杀 / DoT死后撞墙 / 满员slot0 / 10波重进 / 吸收重置 / 神话晋升 / 保留英雄牌 / 厄运骰不吞转运 / 重叠云请求 / 融合站位）
+do
+    local Battle = require("game/Battle")
+    Game.Init()
+    Game.Reset({ skipTutorial = true })
+    local b = Game.battle
+    b.active = true; b.queue = {}; b.queueIdx = 1
+
+    -- 1) 满16只骸卫时 myth_hellforge 放必杀不死循环
+    b:Summon("shield", 3, "H")
+    b:Summon("priest", 3, "S")
+    local okFuse = b:FuseMythic("myth_paladin")
+    check("FuseMythic moves myth_paladin to front row even from lower-idx back slot",
+        okFuse and b.units[1].type == "myth_paladin" and b.units[1].row == "front" and b.units[1].slot > 0)
+
+    b.units = {}
+    b:Summon("necro", 3, "S"); b:Summon("cannon", 3, "S")
+    assert(b:FuseMythic("myth_hellforge"))
+    local hf = b.units[1]
+    b:Summon("necro", 3, "H")
+    local nc = b.units[2]
+    b.minions = {}
+    for i = 1, 16 do
+        b.minions[i] = { type = "minion", owner = nc, dead = false, x = 100, y = 240, hp = 30, maxHp = 30, row = "front", slot = 0, equips = {}, flash = 0, atkAnim = 0, cdT = 0.2 }
+    end
+    b:SpawnEnemy("slime")
+    hf.mana = 100
+    b:Update(0.05)
+    check("myth_hellforge ultimate terminates cleanly at 16 minions cap", hf.mana == 0 and #b.minions == 16)
+
+    -- 2) 炼狱炮匠/2★炮手引爆不触发自身二次死亡
+    Game.Reset({ skipTutorial = true })
+    b = Game.battle; b.active = true; b.queue = {}; b.queueIdx = 1
+    b:Summon("cannon", 2, "S")
+    local cn = b.units[1]
+    b:SpawnEnemy("boss")
+    local bs = b.enemies[1]
+    bs.hp = 20; bs.maxHp = 20; bs.burnT = 2.0; bs.burnDps = 50
+    local killsBefore = b.killed
+    b:DamageEnemy(bs, 30, cn, false)
+    check("Detonation kill increments b.killed exactly once", b.killed == killsBefore + 1 and bs.dead)
+
+    -- 3) DoT 击杀怪物当帧不再撞城墙扣血
+    b.enemies = {}; b.killed = 0; b.wallHp = b.wallMax
+    b:SpawnEnemy("slime")
+    local dotSl = b.enemies[1]
+    dotSl.x = 180; dotSl.y = Battle.WALL_Y - 1; dotSl.hp = 1; dotSl.maxHp = 100; dotSl.burnT = 1.0; dotSl.burnDps = 200
+    b:Update(0.05)
+    check("Enemy killed by DoT near wall does not deal wall damage or double-count kill",
+        b.wallHp == b.wallMax and b.killed == 1)
+
+    -- 4) ContinueOrStartRun 保留 Wave 10 通关状态；Game.Reset 清除 absorbDonor
+    Game.Reset({ skipTutorial = true })
+    Game.wave = 10; Game.canContinueEndless = true; Game.endless = false; Game.state = "title"
+    Game.ContinueOrStartRun()
+    check("ContinueOrStartRun restores win state when canContinueEndless=true", Game.state == "win")
+    Game.absorbDonor = { type = "sword", star = 1 }
+    Game.Reset({ skipTutorial = true })
+    check("Game.Reset clears stale absorbDonor", Game.absorbDonor == nil)
+
+    -- 5) NextPendingPromotion 自动清理已融合为 4★ 神话的英雄
+    b = Game.battle
+    b:Summon("sword", 3, "H"); b:Summon("assassin", 3, "S")
+    local fusedBefore = b.units[1]
+    check("3★ hero queued for promotion", Game.NextPendingPromotion() == fusedBefore)
+    b:FuseMythic("myth_shadowblade")
+    check("NextPendingPromotion skips hero fused into 4★ mythic", Game.NextPendingPromotion() == nil)
+
+    -- 6) CanRemoveFromBag 保护英雄牌不被地形牌替代；厄运骰不空耗满格转运
+    Game.Reset({ skipTutorial = true })
+    Game.bag = {
+        { kind = "card", rank = "J", suit = "S" },
+        { kind = "card", rank = "A", suit = "H" },
+        { kind = "card", rank = "TF", suit = "C" },
+        { kind = "card", rank = "TW", suit = "S" },
+        { kind = "die", type = "normal" },
+    }
+    local canRm = Game.CanRemoveFromBag(1)
+    check("CanRemoveFromBag requires at least 2 hero unit cards", canRm == false)
+
+    Game.bag = {
+        { kind = "card", rank = "J", suit = "S" },
+        { kind = "card", rank = "A", suit = "H" },
+        { kind = "die", type = "doom", curse = true },
+    }
+    Game.luck = Config.LUCK_MAX
+    Game.throwsLeft = 1
+    assert(Game.Throw())
+    check("Full luck not consumed when only doom die is drawn", Game.luck == Config.LUCK_MAX and Game.lucky == false)
+
+    -- 7) 重叠云请求会触发旧请求 timeout 回调（不锁死按钮）；Audio 切回时同步新曲目
+    Save.ResetForTest()
+    local firstReleased = false
+    Save.backend = {
+        dir = "mem/",
+        read = function() return nil end,
+        write = function() return true end,
+        cloud = {
+            userId = "u1001",
+            BatchGet = function() return { Key = function(self) return self end, Fetch = function() end } end,
+            BatchSet = function() return { SetInt = function(self) return self end, Set = function(self) return self end, Save = function() end } end,
+        },
+    }
+    Save.FetchCloud(function() firstReleased = true end)
+    Save.FetchCloud(function() end)
+    check("Overlapping cloud request releases prior caller callback", firstReleased == true)
+
+    local Audio = require("game/Audio")
+    Audio.Init({ music = false, sfx = true, vibrate = true })
+    Audio.SetMusicTrack("boss")
+    local wantKey = Audio.CurrentTrack()
+    check("Audio tracks pending music change while muted", wantKey == "boss")
+end
+
+-- 28. v14.0 跨层流派扩充包：4 新英雄 / 6 新地形 / 6 新装备红装 / 4 新坐骑 / 三选一重随 / 经典阵容百科
+do
+    local Assets = require("game/Assets")
+    local Battle = require("game/Battle")
+    local Lineups = require("data/Lineups")
+
+    for _, k in ipairs({ "plague", "smith", "oracle", "lich" }) do
+        check("New unit registered in Config & Assets: " .. k,
+            Config.UNITS[k] ~= nil and Config.HERO_PASSIVES[k] ~= nil and Config.HERO_ULTIMATES[k] ~= nil
+            and Config.PROMOTIONS[k] ~= nil and Assets.Path("unit_" .. k) ~= nil and Assets.Path("unit_" .. k .. "_awaken") ~= nil)
+    end
+    check("UNIT_RANK_ORDER expanded to 13 heroes", #Config.UNIT_RANK_ORDER == 13)
+    for _, fKey in ipairs({ "venom_mire", "aegis_sanctum", "sniper_perch", "storm_altar", "blood_altar", "crypt_altar" }) do
+        local fd = Config.FIELDS[fKey]
+        check("New field registered: " .. fKey, fd ~= nil and fd.icon ~= nil and Assets.Path(fd.icon) ~= nil)
+    end
+    for _, eKey in ipairs({ "venom_blade", "frost_core", "storm_coil", "relic_plague_furnace", "relic_winter_heart", "relic_thunder_wrath" }) do
+        local eq = Config.EQUIPS[eKey]
+        check("New equip/relic registered: " .. eKey, eq ~= nil and Assets.Path(eq.icon) ~= nil)
+    end
+    for _, mKey in ipairs({ "mount_tortoise", "mount_frostwolf", "mount_pegasus", "mount_bloodbear" }) do
+        local mt = Config.MOUNTS[mKey]
+        check("New mount registered: " .. mKey, mt ~= nil and Assets.Path(mt.icon) ~= nil)
+    end
+
+    -- 阵容百科完整性检查
+    check("Lineups has 7 builds", type(Lineups.LIST) == "table" and #Lineups.LIST == 7)
+    for _, l in ipairs(Lineups.LIST) do
+        local valid = #l.coreUnits >= 3
+        for _, uk in ipairs(l.coreUnits) do if not Config.UNITS[uk] then valid = false end end
+        for _, fk in ipairs(l.fields or {}) do if not Config.FIELDS[fk] then valid = false end end
+        for _, ek in ipairs(l.equips or {}) do if not Config.EQUIPS[ek] then valid = false end end
+        for _, mk in ipairs(l.mounts or {}) do if not Config.MOUNTS[mk] then valid = false end end
+        check("Lineup valid: " .. l.id, valid)
+    end
+
+    -- 铁壁圣匠前排减伤 + 星陨督军后排增益 + 玄铁圣龟嘲讽 + 血熊锁血 + 巫妖 3 层冰冻 + 瘟疫易伤
+    Game.Init()
+    Game.Reset({ skipTutorial = true })
+    local b = Game.battle
+    b:Reset()
+    b:Summon("sword", 1, "S")
+    b:Summon("bow", 1, "A")
+    b:Summon("smith", 2, "S")
+    b:Summon("oracle", 2, "S")
+    b:Update(0.016)
+    local front = b.units[1]
+    local back = b.units[2]
+    local frontB = Battle.UnitBonuses(front)
+    local backB = Battle.UnitBonuses(back)
+    check("Smith grants front-row dmgRed aura (>=0.28 at 2*)", (frontB.dmgRed or 0) >= 0.279)
+    check("Oracle grants back-row atk & crit aura (>=0.38 atk, >=0.22 crit at 2*)",
+        (backB.atkPct or 0) >= 0.379 and (backB.critChance or 0) >= 0.219)
+
+    front.mount = "mount_tortoise"
+    check("Tortoise mount grants >=150 taunt radius", Battle.UnitTauntRadius(front) >= 150)
+    front.mount = "mount_bloodbear"
+    front.undyingUsed = false
+    front.undyingT = 0
+    front.shield = 0
+    front.hp = 10
+    b.active = true
+    Battle.DamageUnit(b, front, 9999, nil)
+    check("Bloodbear mount prevents lethal hit once with hp == 1", not front.dead and front.hp == 1 and front.undyingUsed == true)
+
+    -- 巫妖 3 层霜寒触发冰冻 + 易伤，瘟疫药师挂毒 + 易伤
+    b:Reset()
+    b.active = true
+    b:Summon("lich", 1, "S")
+    b:Summon("plague", 1, "C")
+    local lichU, plagueU = b.units[1], b.units[2]
+    b:SpawnEnemy("armored")
+    local en = b.enemies[1]
+    en.y = 140
+    en.hp = 5000; en.maxHp = 5000
+    for _ = 1, 3 do b:DamageEnemy(en, 10, lichU) end
+    check("Lich 3 stacks freeze enemy", (en.freezeT or 0) > 1.0 and (en.vulnPct or 0) >= 0.25)
+    b:DamageEnemy(en, 10, plagueU)
+    check("Plague applies poison & vulnPct", (en.poisonT or 0) > 0 and (en.vulnPct or 0) >= 0.25)
+
+    -- 三选一金币重随
+    Game.Reset({ skipTutorial = true })
+    Game.state = "reward"
+    Game.gold = 20
+    Game.rewardRerolls = 0
+    local cost0 = Game.RewardRerollCost()
+    local okReroll = Game.RerollRewards()
+    check("RerollRewards deducts gold & increments cost", okReroll and Game.gold == (20 - cost0) and Game.RewardRerollCost() > cost0 and #Game.rewardOptions == 3)
+end
+
+-- 29. 战间商店（三选一后进店，买卡/买装/买坐骑/删卡/刷新/读档恢复，离店进下波）
+do
+    Game.Init()
+    Game.Reset({ skipTutorial = true })
+    Game.gold = 120
+    Game.wave = 5
+    Game.rewardOptions = { Config.REWARDS[1], Config.REWARDS[2], Config.REWARDS[3] }
+    Game.state = "reward"
+    local bagBefore = #Game.bag
+    assert(Game.PickReward(1))
+    check("PickReward enters shop after non-tutorial reward", Game.state == "shop" and #(Game.shopItems or {}) == 6 and #Game.bag == bagBefore + 1)
+
+    local cardIdx, eqIdx, mtIdx
+    for idx, it in ipairs(Game.shopItems) do
+        if it.kind == "card" and not cardIdx then cardIdx = idx
+        elseif it.kind == "equip" and not eqIdx then eqIdx = idx
+        elseif it.kind == "mount" and not mtIdx then mtIdx = idx end
+    end
+    check("Shop offers card, equip, and mount", cardIdx ~= nil and eqIdx ~= nil and mtIdx ~= nil)
+
+    local gBefore = Game.gold
+    local eqInvBefore = #(Game.equipInventory or {})
+    local mtInvBefore = #(Game.mountInventory or {})
+    check("Buy shop card", Game.ShopBuyItem(cardIdx) and #Game.bag == bagBefore + 2)
+    check("Buy shop equip", Game.ShopBuyItem(eqIdx) and #(Game.equipInventory or {}) == eqInvBefore + 1)
+    check("Buy shop mount", Game.ShopBuyItem(mtIdx) and #(Game.mountInventory or {}) == mtInvBefore + 1)
+    check("Cannot re-buy sold slot", Game.ShopBuyItem(cardIdx) == false)
+    check("Gold deducted accurately after multiple purchases", Game.gold < gBefore)
+
+    local refCost = Game.ShopRefreshCost()
+    check("RefreshShop rolls new 6 items & bumps refresh cost", Game.RefreshShop() and Game.ShopRefreshCost() > refCost and #Game.shopItems == 6)
+
+    local delCost0 = Game.ShopDeleteCost()
+    local curBagLen = #Game.bag
+    check("ShopRemoveBagItem deletes last card & bumps delete cost",
+        Game.ShopRemoveBagItem(curBagLen) and #Game.bag == curBagLen - 1 and Game.ShopDeleteCost() > delCost0 and Game.state == "shop")
+
+    local snap = Game.ExportRun()
+    Game.Init()
+    assert(Game.ImportRun(snap))
+    Game.ContinueOrStartRun()
+    check("ExportRun/ImportRun restores shop state cleanly", Game.state == "shop" and #(Game.shopItems or {}) == 6)
+
+    check("LeaveShop clears shop & starts next wave", Game.LeaveShop() and Game.state == "prep" and Game.wave == 6 and #(Game.shopItems or {}) == 0)
 end
 
 realPrint(string.format("test_logic: %d passed, %d failed", pass, fail))

@@ -51,15 +51,25 @@ Config.FACES = {
     necro       = { name = "灵", color = { 150, 74, 198, 255 } },
     priest      = { name = "牧", color = { 242, 206, 86, 255 } },
     bard        = { name = "乐", color = { 218, 62, 92, 255 } },
+    plague      = { name = "毒", color = { 96, 206, 108, 255 } },
+    smith       = { name = "匠", color = { 236, 166, 72, 255 } },
+    oracle      = { name = "星", color = { 244, 214, 112, 255 } },
+    lich        = { name = "霜", color = { 92, 212, 246, 255 } },
     myth_paladin     = { name = "神", color = { 255, 220, 108, 255 } },
     myth_frostbow    = { name = "霜", color = { 106, 224, 255, 255 } },
     myth_shadowblade = { name = "刃", color = { 236, 76, 134, 255 } },
     myth_hellforge   = { name = "狱", color = { 255, 118, 56, 255 } },
     minion      = { name = "骨", color = { 166, 152, 182, 255 } },
-    frost_field = { name = "冰", color = { 76, 174, 240, 255 } },
-    war_forge   = { name = "焰", color = { 244, 118, 42, 255 } },
-    spike_trap  = { name = "刺", color = { 168, 176, 190, 255 } },
-    arrow_tower = { name = "弩", color = { 212, 168, 72, 255 } },
+    frost_field   = { name = "冰", color = { 76, 174, 240, 255 } },
+    war_forge     = { name = "焰", color = { 244, 118, 42, 255 } },
+    spike_trap    = { name = "刺", color = { 168, 176, 190, 255 } },
+    arrow_tower   = { name = "弩", color = { 212, 168, 72, 255 } },
+    venom_mire    = { name = "毒", color = { 98, 212, 104, 255 } },
+    aegis_sanctum = { name = "圣", color = { 112, 190, 255, 255 } },
+    sniper_perch  = { name = "狙", color = { 244, 198, 92, 255 } },
+    storm_altar   = { name = "雷", color = { 106, 216, 255, 255 } },
+    blood_altar   = { name = "血", color = { 232, 82, 82, 255 } },
+    crypt_altar   = { name = "亡", color = { 174, 116, 232, 255 } },
     gold        = { name = "金", color = { 230, 168, 30, 255 } },
     star        = { name = "星", color = { 232, 84, 160, 255 } },
 }
@@ -132,9 +142,9 @@ Config.UNITS = {
         lore = "曾掌管王室古墓的守夜术士，能唤醒沉睡的古墓骸卫重披战甲护卫城邦。",
         skillDesc = "每 3.2 秒召唤同星「古墓骸卫」扛线，并射出对空暗影箭",
         starDesc = {
-            [1] = "召唤 1★ 古墓骸卫（HP 38 / ATK 8），最多同时存在 2 名",
-            [2] = "战力 ×3.4、攻速 +15%，召唤 2★ 古墓骸卫（HP 129 / ATK 27），上限增至 3 名",
-            [3] = "战力 ×11.2、攻速 +35%，觉醒形态，召唤 3★ 古墓骸卫（HP 426 / ATK 90），上限增至 4 名",
+            [1] = "召唤 1★ 古墓骸卫（HP 34 / ATK 8），最多同时存在 2 名",
+            [2] = "战力 ×3.4、攻速 +15%，召唤 2★ 古墓骸卫（HP 116 / ATK 27），上限增至 3 名",
+            [3] = "战力 ×11.2、攻速 +35%，觉醒形态，召唤 3★ 古墓骸卫（HP 381 / ATK 90），上限增至 4 名",
         } },
     priest   = { name = "圣咏艾琳", shortName = "艾琳", archetype = "圣光牧师", rank = "P", role = "辅助",   starter = false, row = "back",  hp = 44,  atk = 10, cd = 1.15, range = 260, kind = "heal", healAmt = 22,
         canHitAir = true, pierce = false, counterTag = "对空圣光 · 奶盾保核心", weaknessTag = "自身输出极低",
@@ -155,6 +165,46 @@ Config.UNITS = {
             [1] = "鼓舞周围友军：攻击 +28%、攻速 +25%（持续 3.2 秒）",
             [2] = "战力 ×3.4、攻速 +15%，鼓舞倍率 ×1.45（攻击 +41%、攻速 +36%）",
             [3] = "战力 ×11.2、攻速 +35%，觉醒形态，鼓舞倍率 ×1.90（攻击 +53%、攻速 +48%）",
+        } },
+    plague   = { name = "瘟疫药师", shortName = "莫德", archetype = "炼金毒师", rank = "V", role = "远程",   starter = false, row = "back",  hp = 38,  atk = 11, cd = 1.15, range = 255, kind = "orb", splash = 48, poisonStacks = 2, poisonT = 4.0, vulnPct = 0.25, vulnT = 3.5,
+        canHitAir = true, pierce = false, counterTag = "对空群毒 · 剧毒叠加与 25% 易伤", weaknessTag = "身板脆、需引爆手收割",
+        desc = "投掷炼金瘟疫瓶：范围叠毒并附加 25% 易伤（可对空），与炮手/火枪引爆形成绝配",
+        lore = "穿行在幽暗药坊间的疯狂炼金师，一瓶墨绿毒雾便可瓦解整片敌阵护甲与生机。",
+        skillDesc = "对空/对地投掷瘟疫瓶（半径 48 溅射）：施加 2 层剧毒与 25% 易伤（3.5 秒）",
+        starDesc = {
+            [1] = "范围附毒（2 层）并附加 25% 易伤，极大放大全队输出",
+            [2] = "战力 ×3.4、攻速 +15%，命中已中毒目标立即引爆剩余毒伤并扩散 2 层",
+            [3] = "战力 ×11.2、攻速 +35%，觉醒炼金瘟疫罐全屏挂毒引爆",
+        } },
+    smith    = { name = "铁壁圣匠", shortName = "巴尔", archetype = "锻甲辅匠", rank = "M", role = "辅助",   starter = false, row = "back",  hp = 56,  atk = 9,  cd = 1.35, range = 240, kind = "smith_aura", frontRed = 0.18, shieldAmt = 24,
+        canHitAir = true, pierce = false, counterTag = "前排守护 · 18%~38% 光环免伤 + 锻盾", weaknessTag = "自身输出较低、依赖前排",
+        desc = "站在后排为全部前排与骸卫提供高额直接免伤光环，并持续为最低血前排锻造护盾",
+        lore = "王城皇家铁匠宗师，虽守在后阵熔炉旁，千锤百炼的符文护光却时刻护佑前线骑士。",
+        skillDesc = "在场时令全部前排获 18%/28%/38% 受伤减免，每次出手为残血前排套盾并震击敌人",
+        starDesc = {
+            [1] = "在场期间全体前排免伤 +18%，定期为最低血前排铸造护盾",
+            [2] = "前排免伤升至 28% 且攻击 +18%；前排跌破半血立刻急救 20% 护盾",
+            [3] = "战力 ×11.2，前排免伤 38%，觉醒铁壁阵全前排 +60% 护盾",
+        } },
+    oracle   = { name = "星陨督军", shortName = "赛琳", archetype = "后排督军", rank = "O", role = "辅助",   starter = false, row = "back",  hp = 40,  atk = 13, cd = 1.15, range = 265, kind = "star_command", backAtk = 0.25, backCrit = 0.15,
+        canHitAir = true, pierce = true, counterTag = "后排增幅 · 攻击+25%~50% + 暴击+15%~30%", weaknessTag = "仅增幅后排、怕切后刺客",
+        desc = "后排火力指挥核心：大幅拔高全部后排友军攻击与暴击率，并射出对空破甲星光弹",
+        lore = "星象高塔的女督军，以星辰坐标校准神射、女巫与火炮弹道，令后排火力质变。",
+        skillDesc = "在场时令全部后排攻击 +25%/38%/50%、暴击 +15%/22%/30%，普攻对空破甲",
+        starDesc = {
+            [1] = "后排友军攻击 +25%、暴击率 +15%，射出对空破甲星光束",
+            [2] = "后排增幅升至 +38% 攻/+22% 暴，且全后排攻速 +15% 射程 +35；暴击触发星弹追击",
+            [3] = "后排增幅 +50% 攻/+30% 暴，觉醒天星裁决令后排 4 秒狂暴必暴",
+        } },
+    lich     = { name = "寒霜巫妖", shortName = "艾尔", archetype = "冰脉巫妖", rank = "L", role = "远程",   starter = false, row = "back",  hp = 36,  atk = 15, cd = 1.25, range = 270, kind = "frost_nova", splash = 50, slowMul = 0.70, slowT = 1.8, freezeDur = 1.5,
+        canHitAir = true, pierce = false, counterTag = "对空叠霜 · 3层触发 1.5秒范围冻结", weaknessTag = "单发启动慢、依赖冻结碎冰链",
+        desc = "极寒领域法师：范围叠加霜寒层数，叠满 3 层瞬间冻结周围 1.5 秒并碎冰爆发",
+        lore = "封印在北境冰棺中的千年巫妖，吟唱间雪雾漫天，将成群敌军化作一触即碎的冰雕。",
+        skillDesc = "对空/对地寒霜新星（半径 50）：叠 1 层霜寒，满 3 层范围冻结 1.5 秒并碎冰爆发",
+        starDesc = {
+            [1] = "范围减速并叠加霜寒，每 3 层触发 1.5 秒范围冻结与碎冰爆裂",
+            [2] = "战力 ×3.4、攻速 +15%，场上任意冻结均炸裂 85% 冲击波，对冻敌必暴",
+            [3] = "战力 ×11.2、攻速 +35%，觉醒永冬凛冽全屏叠满 3 层强制冰封",
         } },
     minion   = { name = "古墓骸卫", shortName = "骸卫", archetype = "召唤物", role = "召唤物", starter = false, row = "front", hp = 34, atk = 8,  cd = 0.90, range = 38,  aggroRange = 100, moveSpd = 84, cleaveR = 24, maxTargets = 1, kind = "melee_cleave", isMinion = true,
         canHitAir = false, pierce = false, taunt = true, tauntR = 80,
@@ -201,6 +251,10 @@ Config.UNITS.cannon.fxPreset   = "cannoneer"
 Config.UNITS.necro.fxPreset    = "necromancer"
 Config.UNITS.priest.fxPreset   = "priest"
 Config.UNITS.bard.fxPreset     = "bard"
+Config.UNITS.plague.fxPreset   = "plaguebearer"
+Config.UNITS.smith.fxPreset    = "templar"
+Config.UNITS.oracle.fxPreset   = "arcane_mage"
+Config.UNITS.lich.fxPreset     = "frost_mage"
 Config.UNITS.minion.fxPreset   = "beast"
 Config.UNITS.myth_paladin.fxPreset     = "paladin"
 Config.UNITS.myth_frostbow.fxPreset    = "arcane_mage"
@@ -209,14 +263,20 @@ Config.UNITS.myth_hellforge.fxPreset   = "cannoneer"
 
 -- 地形牌 / 机关牌（抓到后在本波战场立即生效，不占卡池名额，多张同种可叠加等级）
 Config.FIELDS = {
-    frost_field = { name = "寒冰沼泽", category = "terrain", rank = "TF", label = "冰", icon = "field_frost", slowMul = 0.58, dps = 4, desc = "地形牌：敌军进入冰原移速 -42% 并持续受到霜冻伤害" },
-    war_forge   = { name = "烈焰战阵", category = "terrain", rank = "TW", label = "焰", icon = "field_forge", atkBonus = 0.28, burnDps = 5, desc = "地形牌：本波我方攻击 +28%，攻击附带持续灼烧" },
-    spike_trap  = { name = "穿刺地刺", category = "trap",    rank = "TS", label = "刺", icon = "field_spike", cd = 1.8, dmg = 24, knockback = 8, desc = "机关牌：前线周期弹出尖刺，重创并震退地面敌军" },
-    arrow_tower = { name = "齿轮连弩", category = "trap",    rank = "TT", label = "弩", icon = "field_tower", cd = 0.68, dmg = 13, range = 270, desc = "机关牌：部署自动机械连弩，持续点射地面与飞行敌军" },
+    frost_field   = { name = "寒冰沼泽", category = "terrain", rank = "TF", label = "冰", icon = "field_frost", slowMul = 0.58, dps = 4, desc = "地形牌：敌军进入冰原移速 -42% 并持续受到霜冻伤害" },
+    war_forge     = { name = "烈焰战阵", category = "terrain", rank = "TW", label = "焰", icon = "field_forge", atkBonus = 0.28, burnDps = 5, desc = "地形牌：本波我方攻击 +28%，攻击附带持续灼烧" },
+    spike_trap    = { name = "穿刺地刺", category = "trap",    rank = "TS", label = "刺", icon = "field_spike", cd = 1.8, dmg = 24, knockback = 8, desc = "机关牌：前线周期弹出尖刺，重创并震退地面敌军" },
+    arrow_tower   = { name = "齿轮连弩", category = "trap",    rank = "TT", label = "弩", icon = "field_tower", cd = 0.68, dmg = 13, range = 270, desc = "机关牌：部署自动机械连弩，持续点射地面与飞行敌军" },
+    venom_mire    = { name = "腐毒泥潭", category = "terrain", rank = "TV", label = "毒", icon = "field_venom", slowMul = 0.72, dps = 7, vulnPct = 0.15, desc = "地形牌：敌军入场持续叠毒并承受 +15% 易伤，可触发引爆联动" },
+    aegis_sanctum = { name = "圣壁祭坛", category = "terrain", rank = "TA", label = "圣", icon = "field_aegis", frontRed = 0.15, shieldPct = 0.10, shieldCd = 4.5, desc = "地形牌：我方前排受伤 -15%，每 4.5 秒全体前排获得 10% 护盾" },
+    sniper_perch  = { name = "鹰眼高台", category = "terrain", rank = "TP", label = "狙", icon = "field_perch", backAtk = 0.25, backRange = 45, desc = "地形牌：我方后排攻击 +25% 且射程 +45，强化防空与远程点杀" },
+    storm_altar   = { name = "雷鸣祭坛", category = "trap",    rank = "TL", label = "雷", icon = "field_storm", cd = 3.2, dmg = 26, chains = 3, vulnPct = 0.20, desc = "机关牌：每 3.2 秒降下 3 段连锁闪电劈击敌阵并附带 20% 易伤" },
+    blood_altar   = { name = "血战祭坛", category = "terrain", rank = "TB", label = "血", icon = "field_blood", lifesteal = 0.15, lowHpAtk = 0.35, desc = "地形牌：全军普攻吸血 15%，生命低于 50% 时攻击额外 +35%" },
+    crypt_altar   = { name = "幽冥坟冢", category = "terrain", rank = "TC", label = "亡", icon = "field_crypt", minionStat = 0.30, minionCd = 6.5, maxExtra = 2, desc = "地形牌：每 6.5 秒自动召出古墓骸卫，且全场召唤物血攻 +30%" },
 }
 
-Config.UNIT_RANK_ORDER = { "J", "K", "A", "Q", "S", "G", "N", "P", "B" }
-Config.FIELD_RANK_ORDER = { "TF", "TW", "TS", "TT" }
+Config.UNIT_RANK_ORDER = { "J", "K", "A", "Q", "S", "G", "N", "P", "B", "V", "M", "O", "L" }
+Config.FIELD_RANK_ORDER = { "TF", "TW", "TS", "TT", "TV", "TA", "TP", "TL", "TB", "TC" }
 
 Config.STAR_MUL = { 1.0, 3.4, 11.2, 28.0 }
 Config.STAR_SPD_MUL = { 1.0, 1.15, 1.35, 1.52 }
@@ -385,6 +445,10 @@ Config.HERO_PASSIVES = {
     necro    = { name = "亡灵狂潮", desc = "骸卫阵亡自爆，并使己方唤灵与骸卫本波攻速 +12%" },
     priest   = { name = "圣辉折射", desc = "任意友军获得护盾时，立即降下圣光惩戒最近敌军" },
     bard     = { name = "狂想协奏", desc = "每次鼓舞额外为周围 3★ 友军回复 35 点必杀能量" },
+    plague   = { name = "毒爆扩散", desc = "命中已中毒目标立刻引爆剩余毒伤（1.25×），并向周围扩散 2 层剧毒" },
+    smith    = { name = "圣匠护体", desc = "在场令前排攻击 +18%；任意前排跌破 50% 血立刻获 20% 护盾（4秒冷却）" },
+    oracle   = { name = "星辰共鸣", desc = "后排攻速 +15% 且射程 +35；后排每次暴击触发督军追加 60% 星光追踪弹" },
+    lich     = { name = "极寒共鸣", desc = "场上任意敌军被冻结瞬间炸裂 85% 碎冰冲击；自身攻击冻结目标必暴(1.8×)" },
     myth_paladin     = { name = "圣壁惩戒", desc = "持盾反伤升至 70%，受击为全队套 10% 护盾；任意友军获盾降地面惩戒" },
     myth_frostbow    = { name = "极寒猎印", desc = "连射每箭+20%伤且<35%血必暴；对减速/冰原目标+70%伤，击杀触发冰爆" },
     myth_shadowblade = { name = "斩魂瞬影", desc = "每损10%血+12%速+4%减伤；击杀回10%血，暴击或击杀刷新闪袭（不对空）" },
@@ -402,6 +466,10 @@ Config.HERO_ULTIMATES = {
     necro    = { name = "亡灵天灾",   desc = "瞬间补满古墓骸卫，并令全部骸卫攻速与攻击 +45%" },
     priest   = { name = "圣域降临",   desc = "全队回血 45% 并套 25% 护盾，同时圣光轰击 3 敌（可对空）" },
     bard     = { name = "终焉交响",   desc = "拉满周围 3★ 友军必杀能量，全队 4 秒攻击/攻速 +50%" },
+    plague   = { name = "瘟疫终焉",   desc = "全场敌军叠加 4 层剧毒与 40% 易伤(5秒)，立即引爆全部毒伤(1.6×)" },
+    smith    = { name = "不灭铁壁阵", desc = "全体前排获得 60% 最大生命超级护盾，4 秒内前排受伤额外 -25%" },
+    oracle   = { name = "天星裁决令", desc = "降下 6 道天星圣光(1.4×破甲对空)，全体后排 4 秒暴击 +70% 攻速 +35%" },
+    lich     = { name = "永冬凛冽",   desc = "全屏敌军直接叠满 3 层霜寒，触发全场冻结 2.2 秒与 1.7× 碎冰爆发" },
     myth_paladin     = { name = "神圣天穹",   desc = "全队回血45%+50%护盾，冻结地面近敌2.2秒并降5道地面圣光(1.2×)" },
     myth_frostbow    = { name = "极寒星雨",   desc = "冻结全场敌军2.2秒并齐射10支对空破甲冰箭（每箭1.35×大范围溅射）" },
     myth_shadowblade = { name = "瞬影万剑诀", desc = "对地面高血敌军5连瞬斩(2.0×破甲必暴+溅射)，回复15%生命（不对空）" },
@@ -439,13 +507,24 @@ function Config.HeroSkillSummary(unitKey, star)
         baseSkill = "重型榴弹半径 52 大范围轰炸并击退 20 距"
     elseif unitKey == "necro" then
         baseSkill = string.format("每 3.2 秒召唤 %d★ 古墓骸卫（上限 %d 名，%d血/%d攻）",
-            st, st + 1, math.floor(38 * mul + 0.5), math.floor(8 * mul + 0.5))
+            st, st + 1, math.floor(34 * mul + 0.5), math.floor(8 * mul + 0.5))
     elseif unitKey == "priest" then
         baseSkill = string.format("治疗 <85%% 血友军 %d 点（溢出 80%% 转护盾），满血射圣光弹", math.floor(22 * mul + 0.5))
     elseif unitKey == "bard" then
         local buffMul = 1 + (st - 1) * 0.45
         baseSkill = string.format("每 2.6 秒鼓舞半径 160 内友军 +%d%% 攻、+%d%% 速",
             math.floor(28 * buffMul + 0.5), math.floor(25 * buffMul + 0.5))
+    elseif unitKey == "plague" then
+        baseSkill = "投掷剧毒瓶（半径 48）：对空/对地叠 2 层毒并附加 25% 易伤（3.5 秒）"
+    elseif unitKey == "smith" then
+        local fr = (st >= 3 and 38) or (st == 2 and 28) or 18
+        baseSkill = string.format("令全体前排受伤 -%d%%，每次出手为残血前排铸盾 %d", fr, math.floor(24 * mul + 0.5))
+    elseif unitKey == "oracle" then
+        local ba = (st >= 3 and 50) or (st == 2 and 38) or 25
+        local bc = (st >= 3 and 30) or (st == 2 and 22) or 15
+        baseSkill = string.format("令全体后排攻击 +%d%%、暴击 +%d%%，普攻对空破甲星束", ba, bc)
+    elseif unitKey == "lich" then
+        baseSkill = "寒霜新星（半径 50）：叠霜寒与 30% 减速，满 3 层范围冻结 1.5 秒并碎冰"
     else
         baseSkill = u.skillDesc or u.desc or ""
     end
@@ -482,7 +561,7 @@ Config.FACTION_ORDER = { "royal", "ranger", "arcane" }
 Config.FACTIONS = {
     royal = {
         name = "王城骑士团", short = "骑士团", col = { 96, 150, 230, 255 }, icon = "shield",
-        members = { "sword", "shield", "bard" },
+        members = { "sword", "shield", "bard", "smith" },
         tiers = {
             { need = 2, dmgRed = 0.08, desc = "全队受到伤害 -8%" },
             { need = 4, dmgRed = 0.15, startShield = 0.15, desc = "全队受伤 -15%，开战护盾 15%" },
@@ -491,7 +570,7 @@ Config.FACTIONS = {
     },
     ranger = {
         name = "翡翠游侠", short = "游侠", col = { 110, 200, 120, 255 }, icon = "bow",
-        members = { "bow", "assassin", "cannon" },
+        members = { "bow", "assassin", "cannon", "oracle" },
         tiers = {
             { need = 2, critChance = 0.10, critMul = 1.8, desc = "全队暴击率 +10%" },
             { need = 4, critChance = 0.18, critMul = 1.9, spdPct = 0.10, desc = "全队暴击 +18%，攻速 +10%" },
@@ -500,7 +579,7 @@ Config.FACTIONS = {
     },
     arcane = {
         name = "星辉秘社", short = "秘社", col = { 160, 120, 250, 255 }, icon = "mage",
-        members = { "mage", "necro", "priest" },
+        members = { "mage", "necro", "priest", "plague", "lich" },
         tiers = {
             { need = 2, skillPct = 0.20, desc = "全队技能强度 +20%" },
             { need = 4, skillPct = 0.40, regenPct = 0.01, desc = "技能 +40%，每秒回血 1%" },
@@ -559,6 +638,22 @@ Config.PROMOTIONS = {
         { id = "bard_marshal", name = "战争指挥官", auraSpd = 0.15, skillPct = 0.40, desc = "周围友军攻速 +15%，鼓舞 +40%" },
         { id = "bard_rhapsody", name = "狂想诗人", doubleEvery = 3, atkPct = 0.40, desc = "每 3 次出手连击，攻击 +40%" },
     },
+    plague   = {
+        { id = "plague_alchemist", name = "炼金剧毒", skillPct = 0.45, poisonMul = 0.50, vulnBonus = 0.15, desc = "技能 +45%，剧毒伤 +50%，易伤额外 +15%" },
+        { id = "plague_corrode",   name = "蚀骨蔓延", atkPct = 0.35, spdPct = 0.25, splashPct = 0.25, desc = "攻击 +35%，攻速 +25%，溅射 +25%" },
+    },
+    smith    = {
+        { id = "smith_bulwark", name = "神盾铸造", hpPct = 0.40, skillPct = 0.50, frontRedBonus = 0.12, desc = "生命 +40%，护盾 +50%，前排光环再免伤 +12%" },
+        { id = "smith_hammer",  name = "战锤督锻", atkPct = 0.50, spdPct = 0.25, frontAtkBonus = 0.20, desc = "攻击 +50%，攻速 +25%，前排光环攻击 +20%" },
+    },
+    oracle   = {
+        { id = "oracle_celestial", name = "苍穹主宰", backAtkBonus = 0.25, backCritBonus = 0.15, skillPct = 0.35, desc = "后排光环额外 +25% 攻/+15% 暴击，技能 +35%" },
+        { id = "oracle_meteor",    name = "陨星齐射", atkPct = 0.55, spdPct = 0.30, critChance = 0.25, critMul = 2.1, desc = "自身攻击 +55%，攻速 +30%，暴击 +25%(2.1×)" },
+    },
+    lich     = {
+        { id = "lich_glacier", name = "永冻灾厄", skillPct = 0.50, slowOnHit = 0.55, freezeDurBonus = 0.60, desc = "技能 +50%，强化减速，冻结时长 +0.6 秒" },
+        { id = "lich_shatter", name = "碎冰裂魂", atkPct = 0.45, critChance = 0.30, critMul = 2.2, desc = "攻击 +45%，暴击率 +30%(2.2×)" },
+    },
 }
 Config.PROMO_BY_ID = {}
 for uk, list in pairs(Config.PROMOTIONS) do
@@ -567,10 +662,14 @@ end
 
 -- 装备牌（自走棋式直接佩戴在场上角色牌上，不进入卡组避免污染抽牌）
 Config.MAX_UNIT_EQUIPS = 2
-Config.FIELD_ORDER = { "frost_field", "war_forge", "spike_trap", "arrow_tower" }
+Config.FIELD_ORDER = {
+    "frost_field", "war_forge", "spike_trap", "arrow_tower",
+    "venom_mire", "aegis_sanctum", "sniper_perch", "storm_altar", "blood_altar", "crypt_altar",
+}
 Config.EQUIP_ORDER = {
     "blood_blade", "swift_feather", "titan_armor",
     "crit_dagger", "arcane_tome", "thorns_crown",
+    "venom_blade", "frost_core", "storm_coil",
 }
 Config.EQUIPS = {
     blood_blade = {
@@ -609,6 +708,24 @@ Config.EQUIPS = {
         hpPct = 0.25, thorns = 0.35, deathBlastPct = 0.40, taunt = true, tauntR = 110,
         desc = "HP+25%，110 半径嘲讽光环，反伤 35%；阵亡爆裂 40% 最大生命真伤",
     },
+    venom_blade = {
+        id = "venom_blade", name = "剧毒淬刃", tag = "叠毒·易伤",
+        icon = "equip_venom_blade", col = { 104, 212, 110, 255 },
+        atkPct = 0.22, poisonOnHit = 2, vulnOnHit = 0.12,
+        desc = "ATK+22%，普攻附带 2 层剧毒并附加 12% 易伤（2.5 秒）",
+    },
+    frost_core = {
+        id = "frost_core", name = "极寒霜核", tag = "叠霜·冰冻",
+        icon = "equip_frost_core", col = { 98, 212, 246, 255 },
+        skillPct = 0.28, frostOnHit = 1, slowOnHit = 0.72,
+        desc = "技能+28%，攻击附带 28% 减速并叠加 1 层霜寒（3 层冻结 1.4 秒）",
+    },
+    storm_coil = {
+        id = "storm_coil", name = "雷鸣线圈", tag = "感电·弹射",
+        icon = "equip_storm_coil", col = { 126, 214, 255, 255 },
+        spdPct = 0.20, manaBonus = 8, chainEvery = 3,
+        desc = "攻速+20%，出手+8蓝；每 3 次攻击触发 3 段连锁闪电（75% 攻击）",
+    },
     -- 传世红装（2 件基础装备锻造合成，仅占 1 格装备槽，带质变词条）
     relic_crimson_edge = {
         id = "relic_crimson_edge", name = "饮血魔剑", tag = "红装·魔剑", tier = "relic",
@@ -646,23 +763,48 @@ Config.EQUIPS = {
         skillPct = 0.70, hpPct = 0.45, slowOnHit = 0.65, manaBonus = 16, deathSummon = 2,
         desc = "技能+70%，HP+45%，命中减速35%，出手+16蓝，亡语召2骸卫",
     },
+    relic_plague_furnace = {
+        id = "relic_plague_furnace", name = "瘟疫熔炉", tag = "红装·熔炉", tier = "relic",
+        icon = "relic_plague_furnace", col = { 124, 236, 118, 255 },
+        atkPct = 0.35, skillPct = 0.60, poisonOnHit = 3, vulnOnHit = 0.22, detonateDot = 1.4,
+        desc = "ATK+35%，技能+60%，命中叠3毒+22%易伤并直接引爆持续伤(1.4×)",
+    },
+    relic_winter_heart = {
+        id = "relic_winter_heart", name = "永冬之心", tag = "红装·冰心", tier = "relic",
+        icon = "relic_winter_heart", col = { 112, 226, 255, 255 },
+        skillPct = 0.55, spdPct = 0.40, doubleEvery = 3, frostOnHit = 2, slowOnHit = 0.60, frozenCrit = true,
+        desc = "技能+55%，攻速+40%，3连击，叠2层霜寒且对减速/冻结目标必暴(2.0×)",
+    },
+    relic_thunder_wrath = {
+        id = "relic_thunder_wrath", name = "雷神之怒", tag = "红装·雷锤", tier = "relic",
+        icon = "relic_thunder_wrath", col = { 138, 224, 255, 255 },
+        atkPct = 0.30, spdPct = 0.35, critChance = 0.40, critMul = 2.2, manaBonus = 12, chainEvery = 2, chainSplash = 4,
+        desc = "ATK+30%，攻速+35%，40%暴击(2.2×)，每2次攻击唤4段天雷暴击电链",
+    },
 }
 
 Config.RELIC_ORDER = {
     "relic_crimson_edge", "relic_chrono_tome", "relic_aegis_crown",
     "relic_titan_cleaver", "relic_gale_fang", "relic_soul_scepter",
+    "relic_plague_furnace", "relic_winter_heart", "relic_thunder_wrath",
 }
 Config.RELIC_RECIPES = {
-    { id = "relic_crimson_edge",  a = "blood_blade",   b = "crit_dagger" },
-    { id = "relic_chrono_tome",   a = "arcane_tome",   b = "swift_feather" },
-    { id = "relic_aegis_crown",   a = "titan_armor",   b = "thorns_crown" },
-    { id = "relic_titan_cleaver", a = "blood_blade",   b = "titan_armor" },
-    { id = "relic_gale_fang",     a = "swift_feather", b = "crit_dagger" },
-    { id = "relic_soul_scepter",  a = "arcane_tome",   b = "thorns_crown" },
+    { id = "relic_crimson_edge",   a = "blood_blade",   b = "crit_dagger" },
+    { id = "relic_chrono_tome",    a = "arcane_tome",   b = "swift_feather" },
+    { id = "relic_aegis_crown",    a = "titan_armor",   b = "thorns_crown" },
+    { id = "relic_titan_cleaver",  a = "blood_blade",   b = "titan_armor" },
+    { id = "relic_gale_fang",      a = "swift_feather", b = "crit_dagger" },
+    { id = "relic_soul_scepter",   a = "arcane_tome",   b = "thorns_crown" },
+    { id = "relic_plague_furnace", a = "venom_blade",   b = "arcane_tome" },
+    { id = "relic_winter_heart",   a = "frost_core",    b = "swift_feather" },
+    { id = "relic_thunder_wrath",  a = "storm_coil",    b = "crit_dagger" },
 }
 
 -- 战魂坐骑（仅 3★ / 4★ 英雄可骑乘，独立坐骑槽，不占装备格）
-Config.MOUNT_ORDER = { "mount_warhorse", "mount_bonedragon", "mount_griffin", "mount_goldcat" }
+Config.MOUNT_ORDER = {
+    "mount_warhorse", "mount_bonedragon", "mount_griffin", "mount_goldcat",
+    "mount_tortoise", "mount_frostwolf", "mount_pegasus", "mount_bloodbear",
+}
 Config.MOUNT_MILESTONE_WAVES = { [4] = 1, [8] = 1 }
 Config.MOUNTS = {
     mount_warhorse = {
@@ -689,13 +831,48 @@ Config.MOUNTS = {
         critChance = 0.22, critMul = 2.0, manaBonus = 10, ultGold = 6,
         desc = "暴击+22%(2.0×)，出手+10蓝；每次施放必杀技额外爆出+6金币",
     },
+    mount_tortoise = {
+        id = "mount_tortoise", name = "玄铁圣龟", tag = "坚盾",
+        icon = "mount_tortoise", col = { 112, 204, 152, 255 },
+        hpPct = 0.55, dmgRed = 0.25, taunt = true, tauntR = 150, shieldPulse = true,
+        desc = "HP+55%，免伤+25%，赋予150半径嘲讽且受击为全队铸造6%护盾",
+    },
+    mount_frostwolf = {
+        id = "mount_frostwolf", name = "冰原霜狼", tag = "霜噬",
+        icon = "mount_frostwolf", col = { 118, 224, 255, 255 },
+        spdPct = 0.25, critChance = 0.20, critMul = 2.0, frostOnHit = 1, frostAura = true,
+        desc = "攻速+25%，暴击+20%；普攻叠霜寒，对减速/冻结敌人伤害+35%",
+    },
+    mount_pegasus = {
+        id = "mount_pegasus", name = "雷霆天马", tag = "迅雷",
+        icon = "mount_pegasus", col = { 140, 218, 255, 255 },
+        spdPct = 0.35, doubleEvery = 3, manaBonus = 10, chainEvery = 4,
+        desc = "攻速+35%，出手+10蓝，3连击；每4次攻击触发落雷暴击",
+    },
+    mount_bloodbear = {
+        id = "mount_bloodbear", name = "血狱战熊", tag = "不屈",
+        icon = "mount_bloodbear", col = { 242, 92, 82, 255 },
+        hpPct = 0.45, atkPct = 0.35, lifesteal = 0.25, undyingWave = 2.5,
+        desc = "HP+45%，ATK+35%，吸血25%；每波首次致命伤锁定1血不死2.5秒且攻速+60%",
+    },
 }
 
--- 惊喜盲盒触发与抽奖配置
+-- 惊喜盲盒触发与抽奖配置 + 三选一金币重随费用
 Config.BOX_COMBO_MIN_BONUS = 3
 Config.BOX_MILESTONE_WAVES = { [2] = 1, [4] = 1, [5] = 1, [6] = 1, [8] = 1 }
 Config.BOX_BUY_COST = 15
 Config.BOX_BUY_STEP = 5
+Config.REWARD_REROLL_COST = 6
+Config.REWARD_REROLL_STEP = 4
+Config.SHOP_CARD_COST = 10
+Config.SHOP_FIELD_COST = 12
+Config.SHOP_EQUIP_COST = 16
+Config.SHOP_RELIC_COST = 32
+Config.SHOP_MOUNT_COST = 26
+Config.SHOP_REFRESH_COST = 6
+Config.SHOP_REFRESH_STEP = 4
+Config.SHOP_DELETE_COST = 8
+Config.SHOP_DELETE_STEP = 4
 
 ---------------------------------------------------------------------------
 -- 人头牌、地形/机关牌与诅咒牌
@@ -710,10 +887,20 @@ Config.RANKS = {
     N  = { unit = "necro",    label = "N",  name = "幽灯莉丝" },
     P  = { unit = "priest",   label = "P",  name = "圣咏艾琳" },
     B  = { unit = "bard",     label = "B",  name = "金号里奥" },
-    TF = { field = "frost_field", label = "冰", name = "寒冰沼泽" },
-    TW = { field = "war_forge",   label = "焰", name = "烈焰战阵" },
-    TS = { field = "spike_trap",  label = "刺", name = "穿刺地刺" },
-    TT = { field = "arrow_tower", label = "弩", name = "齿轮连弩" },
+    V  = { unit = "plague",   label = "V",  name = "瘟疫药师" },
+    M  = { unit = "smith",    label = "M",  name = "铁壁圣匠" },
+    O  = { unit = "oracle",   label = "O",  name = "星陨督军" },
+    L  = { unit = "lich",     label = "L",  name = "寒霜巫妖" },
+    TF = { field = "frost_field",   label = "冰", name = "寒冰沼泽" },
+    TW = { field = "war_forge",     label = "焰", name = "烈焰战阵" },
+    TS = { field = "spike_trap",    label = "刺", name = "穿刺地刺" },
+    TT = { field = "arrow_tower",   label = "弩", name = "齿轮连弩" },
+    TV = { field = "venom_mire",    label = "毒", name = "腐毒泥潭" },
+    TA = { field = "aegis_sanctum", label = "圣", name = "圣壁祭坛" },
+    TP = { field = "sniper_perch",  label = "狙", name = "鹰眼高台" },
+    TL = { field = "storm_altar",   label = "雷", name = "雷鸣祭坛" },
+    TB = { field = "blood_altar",   label = "血", name = "血战祭坛" },
+    TC = { field = "crypt_altar",   label = "亡", name = "幽冥坟冢" },
     W  = { unit = nil,        label = "王", name = "大王" },
     X  = { unit = nil,        label = "☠", name = "骷髅诅咒", curse = true },
 }
@@ -857,8 +1044,8 @@ Config.ENEMIES.armored.fxPreset  = "guardian"
 Config.ENEMIES.drake.fxPreset    = "fire_mage"
 Config.ENEMIES.burrower.fxPreset = "assassin"
 Config.ENEMIES.boss.fxPreset     = "guardian"      -- 骰魔重锤：震地冲击
-Config.WAVE_HP_GROWTH = 1.73    -- v6 交战纵深修复后（远程怪不再白嫖）重新调平（目标随机自动玩 30%-55% 通关）
-Config.WAVE_ATK_GROWTH = 1.41
+Config.WAVE_HP_GROWTH = 1.63    -- v13.1 取消增援+战损延续后微调后期成长曲线（保持前5波节奏，目标 N=60 通关率 20%-85%）
+Config.WAVE_ATK_GROWTH = 1.27
 Config.BOSS_EVERY = 5
 Config.RUN_WAVES = 10
 Config.WALL_HP = 20
@@ -967,12 +1154,22 @@ Config.REWARDS = {
     { id = "cardN",       name = "幽灯莉丝",   tag = "召唤·N",  slot = "unit",  icon = "necro",       desc = "唤灵术士：持续召唤古墓骸卫参战", item = { kind = "card", rank = "N" } },
     { id = "cardP",       name = "圣咏艾琳",   tag = "辅助·P",  slot = "unit",  icon = "priest",      desc = "圣光牧师：治疗友军并将溢出治疗转为护盾", item = { kind = "card", rank = "P" } },
     { id = "cardB",       name = "金号里奥",   tag = "辅助·B",  slot = "unit",  icon = "bard",        desc = "战旗乐手：战旗号角提升周围友军攻速与攻击", item = { kind = "card", rank = "B" } },
+    { id = "cardV",       name = "瘟疫药师",   tag = "远程·V",  slot = "unit",  icon = "plague",      desc = "炼金毒师：范围叠毒并附加 25% 易伤（可对空）", item = { kind = "card", rank = "V" } },
+    { id = "cardM",       name = "铁壁圣匠",   tag = "前排辅·M", slot = "unit", icon = "smith",       desc = "铁壁圣匠：后排为全部前排提供 18%~38% 免伤与护盾", item = { kind = "card", rank = "M" } },
+    { id = "cardO",       name = "星陨督军",   tag = "后排辅·O", slot = "unit", icon = "oracle",      desc = "星陨督军：为全部后排增幅 +25%~50% 攻与暴击率", item = { kind = "card", rank = "O" } },
+    { id = "cardL",       name = "寒霜巫妖",   tag = "远程·L",  slot = "unit",  icon = "lich",        desc = "寒霜巫妖：叠加霜寒满 3 层触发 1.5 秒范围冻结", item = { kind = "card", rank = "L" } },
     { id = "joker",       name = "大王",       tag = "万能",    slot = "unit",  icon = "star",        desc = "万能牌：自动变成本把最多的兵种牌", item = { kind = "card", rank = "W", suit = "S" } },
-    -- 4 张地形 / 机关牌
+    -- 10 张地形 / 机关牌
     { id = "fieldFrost",  name = "寒冰沼泽",   tag = "地形·冰", slot = "field", icon = "field_frost", desc = "抓到即生效：冰原使敌军移速 -42% 并持续霜伤", item = { kind = "card", rank = "TF", suit = "C" } },
     { id = "fieldForge",  name = "烈焰战阵",   tag = "地形·焰", slot = "field", icon = "field_forge", desc = "抓到即生效：战阵使我方攻击 +28% 且附带灼烧", item = { kind = "card", rank = "TW", suit = "S" } },
     { id = "fieldSpike",  name = "穿刺地刺",   tag = "机关·刺", slot = "field", icon = "field_spike", desc = "抓到即生效：前线周期弹出尖刺重创并震退敌军", item = { kind = "card", rank = "TS", suit = "D" } },
     { id = "fieldTower",  name = "齿轮连弩",   tag = "机关·弩", slot = "field", icon = "field_tower", desc = "抓到即生效：架设自动连弩塔持续点射地面与空中敌军", item = { kind = "card", rank = "TT", suit = "H" } },
+    { id = "fieldVenom",  name = "腐毒泥潭",   tag = "地形·毒", slot = "field", icon = "field_venom", desc = "抓到即生效：敌军持续叠毒并承受 +15% 易伤", item = { kind = "card", rank = "TV", suit = "C" } },
+    { id = "fieldAegis",  name = "圣壁祭坛",   tag = "地形·圣", slot = "field", icon = "field_aegis", desc = "抓到即生效：前排受伤 -15%，每 4.5 秒前排套 10% 盾", item = { kind = "card", rank = "TA", suit = "H" } },
+    { id = "fieldPerch",  name = "鹰眼高台",   tag = "地形·狙", slot = "field", icon = "field_perch", desc = "抓到即生效：后排攻击 +25% 且射程 +45，防空更远", item = { kind = "card", rank = "TP", suit = "D" } },
+    { id = "fieldStorm",  name = "雷鸣祭坛",   tag = "机关·雷", slot = "field", icon = "field_storm", desc = "抓到即生效：每 3.2 秒降下 3 段连锁闪电与 20% 易伤", item = { kind = "card", rank = "TL", suit = "S" } },
+    { id = "fieldBlood",  name = "血战祭坛",   tag = "地形·血", slot = "field", icon = "field_blood", desc = "抓到即生效：全军吸血 15%，半血以下攻击额外 +35%", item = { kind = "card", rank = "TB", suit = "S" } },
+    { id = "fieldCrypt",  name = "幽冥坟冢",   tag = "地形·亡", slot = "field", icon = "field_crypt", desc = "抓到即生效：定期召出古墓骸卫，且召唤物血攻 +30%", item = { kind = "card", rank = "TC", suit = "C" } },
     -- 骰子 / 硬币 / 强化（放入独立骰子池或卡池）
     { id = "dieLead",     name = "灌铅骰",     tag = "骰·4~6",   slot = "util",  icon = "die",         desc = "加入骰子池：只出 4~6 点，稳出高召唤数", item = { kind = "die", type = "lead" } },
     { id = "dieGold",     name = "黄金骰",     tag = "骰·生金",  slot = "util",  icon = "die",         desc = "加入骰子池：按点数召唤并同步获得等额金币", item = { kind = "die", type = "gold" } },
@@ -987,6 +1184,8 @@ Config.REWARDS = {
     { id = "coinCrown",   name = "皇冠币",     tag = "升星",    slot = "util",  icon = "coin_crown",   unlockCoin = "crown",   desc = "正面最多兵种 1 个 +1★，反面 +4 金", item = { kind = "coin", type = "crown" } },
     { id = "hand",        name = "大手",       tag = "抓+1",    slot = "util",  icon = "bolt",        desc = "每把多抓 1 件（上限 7）" },
     { id = "wall",        name = "加固城墙",   tag = "+6",      slot = "util",  icon = "heart",       desc = "城墙上限 +6 并回满" },
+    { id = "healSpring",  name = "翡翠甘露",   tag = "全队+60%", slot = "heal", icon = "clover",      desc = "所有存活英雄恢复 60% 最大生命，并额外 +6 金币" },
+    { id = "healFull",    name = "圣泉复苏",   tag = "全队满血", slot = "heal", icon = "heart",       desc = "所有存活英雄回满生命，并回复城墙 +4 生命" },
 }
 
 return Config
