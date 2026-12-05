@@ -26,7 +26,7 @@ local PAL = Config.PAL
 local refs = {}
 local shown = {}
 local OpenHeroDetail
-local refreshShopModal, OpenShop
+local OpenReward, refreshShopModal, OpenShop
 
 local OVERLAY_BG = { 16, 10, 24, 120 }
 local TRANSPARENT = { 0, 0, 0, 0 }
@@ -620,7 +620,7 @@ local function BuildReward()
     return refs.rewardOverlay
 end
 
-local function OpenReward()
+OpenReward = function()
     for i, cell in ipairs(refs.rewardCells) do
         local r = Game.rewardOptions[i]
         cell.panel:SetVisible(r ~= nil)
